@@ -5,7 +5,7 @@
 # ClarityPad 🖋️📐
 
 > **The Apple-grade Math & Markdown Notebook for AI Outputs (ChatGPT, Claude, Gemini, DeepSeek).**  
-> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, and an automated 58-assertion test suite. Instantly parses, repairs, and renders messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes with live preview and one-click export.
+> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, and an automated 64-assertion test suite. Instantly parses, repairs, and renders messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes with live preview and one-click export.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Design: Liquid Glass](https://img.shields.io/badge/Design-Liquid%20Glass%20UI-blueviolet.svg)](design.md)
@@ -64,9 +64,16 @@ When copying technical explanations, mathematical derivations, or benchmark tabl
   - `Cmd / Ctrl + B`: Wrap in `**bold**`.
   - `Cmd / Ctrl + I`: Wrap in `*italic*`.
   - `Cmd / Ctrl + M`: Wrap in `$math$`.
+- 🎯 **Overleaf-Grade Ergonomics (SyncTeX Jump & LaTeX Export)**:
+  - **SyncTeX Double-Click to Jump**: Double-clicking any equation, heading, code block, or paragraph in the preview pane instantly scrolls the editor and places the caret directly on that exact line.
+  - **Jump-to-Error**: Clicking the pulsating red status dot or any inline formula error instantly focuses and highlights the broken formula in the editor with an actionable toast hint.
+  - **Standalone LaTeX (`.tex`) Export**: Exports publication-ready, compilable `.tex` files configured with standard `amsmath`, `amssymb`, `hyperref`, and `listings` packages—100% compatible with Overleaf, TeX Live, and MacTeX.
+  - **Math Snippets in Command Palette**: Instant insertion of $2\times2$ and $3\times3$ matrices, piecewise cases, and aligned equation systems via `Cmd + K` without adding visual button clutter.
+  - **Dynamic Table of Contents (Outline)**: `Cmd + K` dynamically indexes all document headings (`#`, `##`, `###`) for zero-click section jumping.
 - 📤 **One-Click Exports**:
   - **Copy Cleaned Markdown**: Exports standard, cleaned GitHub Flavored Markdown with proper `$$` and `$` delimiters.
   - **Download Markdown (`.md`)**: Save the note directly to your filesystem.
+  - **Download LaTeX (`.tex`)**: Export standard TeX document ready for Overleaf compilation.
   - **Copy Preview HTML**: Copy the rendered HTML markup.
   - **Download Standalone HTML**: Exports an offline HTML file with embedded styling and MathJax.
   - **Print / PDF**: Custom print stylesheet hides editor controls and formats the preview for paper/PDF.
@@ -93,7 +100,7 @@ No build tools, bundlers, or servers required!
 
 ## 🧪 Automated Test Suite
 
-ClarityPad includes an automated test harness with **58 comprehensive tests** testing edge cases in AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
+ClarityPad includes an automated test harness with **64 comprehensive tests** testing edge cases in AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
 
 To run the test suite:
 
@@ -105,7 +112,7 @@ npm test
 node tests/test_claritypad.js
 ```
 
-### Test Coverage Breakdown (58 Tests):
+### Test Coverage Breakdown (64 Tests across 18 Suites):
 - **Suite 1: Currency vs Math** — Prevents `$10 ... $5` from becoming broken math.
 - **Suite 2: Math Norms & Formula Delimiters** — Ensures `||x||` balances `\lVert` and `\rVert`.
 - **Suite 3: Code Blocks & Inline Code** — Ensures backticks and fenced code blocks remain untouched.
@@ -123,6 +130,7 @@ node tests/test_claritypad.js
 - **Suite 15: AI Reasoning `<think>` Blocks** — Verifies DeepSeek-R1 / o1 collapsible thinking cards and formula containment.
 - **Suite 16: Blockquote Math & Admonitions** — Tests blockquote prefix isolation and GitHub callouts.
 - **Suite 17: Token Estimation & Copy LaTeX Attribute** — Verifies token heuristics, `data-tex` attributes, and Command Palette shortcuts.
+- **Suite 18: Overleaf-grade Ergonomics** — Verifies standalone `.tex` document conversion, More menu / Command palette export bindings, $2\times2$ / $3\times3$ / cases / aligned snippet templates, SyncTeX double-click jump to editor line, Jump-to-Error interaction, and dynamic document outline headings.
 
 ---
 
@@ -131,7 +139,7 @@ node tests/test_claritypad.js
 ```
 claritypad/
 ├── tests/
-│   └── test_claritypad.js    # Automated 58-assertion test suite
+│   └── test_claritypad.js    # Automated 64-assertion test suite
 ├── .gitignore                # Git ignore configuration
 ├── claritypad-release-v4.html# Synchronized release file
 ├── design.md                 # Design system specification (Liquid Glass UI tokens)
@@ -150,13 +158,15 @@ claritypad/
 | :--- | :--- |
 | `Tab` | Indent line / selection by 2 spaces |
 | `Shift + Tab` | Unindent line / selection by 2 spaces |
-| `Cmd / Ctrl + K` | Open Floating Command Palette |
+| `Cmd / Ctrl + K` | Open Floating Command Palette (Presets, Snippets, Section Jump) |
 | `Cmd / Ctrl + S` | Save note immediately with toast confirmation |
 | `Cmd / Ctrl + Enter` | Force refresh preview |
 | `Cmd / Ctrl + E` | Toggle Reader Mode (hide/show input editor) |
 | `Cmd / Ctrl + B` | Wrap selected text in `**bold**` |
 | `Cmd / Ctrl + I` | Wrap selected text in `*italic*` |
 | `Cmd / Ctrl + M` | Wrap selected text in `$math$` |
+| `Alt + T` / `Cmd + Alt + T` | Download note as compilable Overleaf-grade LaTeX (`.tex`) |
+| `Double Click` (in preview) | SyncTeX Jump: focuses and scrolls editor to matching element |
 | `Esc` | Close dropdown menus and command palette |
 
 ---

@@ -163,3 +163,24 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 - Every `.math-display` element stores the unparsed, pristine LaTeX equation in `data-tex`.
 - On cursor hover, a smooth $H/2$ capsule button floats at the top-right corner (`opacity: 1`, `z-index: 5`), providing 1-click clipboard copy of raw LaTeX.
 
+---
+
+## 7. Overleaf-Grade Ergonomics (Zero-Clutter Interaction Design)
+
+### 7.1 SyncTeX Double-Click Jump
+- Double-clicking any compiled element (math display, equation, heading, code block, or blockquote) in the preview pane instantly computes the corresponding markdown location, moves the textarea cursor, and smoothly scrolls the editor to that exact line.
+- Avoids UI buttons entirely, relying on native gesture interaction.
+
+### 7.2 Jump-to-Error Telemetry & Navigation
+- When a MathJax syntax error occurs, the preview status dot (`#mathStatusDot`) enters an error state with a gentle pulsing ambient shadow (`animation: pulse-dot 1.8s infinite`).
+- Clicking the status dot or clicking directly on any inline `mjx-merror` element focuses and highlights the exact broken formula inside the textarea with an actionable toast alert.
+
+### 7.3 Standalone Compilable LaTeX (`.tex`) Export
+- Exports publication-grade, self-contained `.tex` files with standard preamble packages (`amsmath`, `amssymb`, `mathtools`, `bm`, `booktabs`, `hyperref`, `listings`).
+- Directly openable and compilable in Overleaf, TeX Live, and MacTeX.
+
+### 7.4 In-Palette Math Templates & Dynamic Outline
+- Quick mathematical snippets ($2\times2$ matrix, $3\times3$ matrix, piecewise cases, and aligned systems) are accessible via `Cmd + K`, keeping the main editing interface 100% clean.
+- The Command Palette dynamically indexes all `#`, `##`, `###` headings from the current document, enabling instant fuzzy search and zero-click section jumping.
+
+

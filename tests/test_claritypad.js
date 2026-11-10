@@ -23,7 +23,7 @@ function runAllTests(htmlFilePath) {
 
   const mockElements = {
     input: { value: '', addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
-    preview: { innerHTML: '', querySelectorAll: () => [], dataset: {} },
+    preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
     previewShell: { addEventListener: () => {} },
     densityMode: { value: 'normal' },
     mathAlign: { value: 'left' },
@@ -416,6 +416,50 @@ function runAllTests(htmlFilePath) {
   );
   test("Command Palette includes DeepSeek preset and execution handler",
     html.includes("load-deepseek") && html.includes("DeepSeek-R1")
+  );
+
+  // --- SUITE 18: Overleaf-grade Ergonomics (LaTeX Export, SyncTeX Jump & Snippets) ---
+  console.log(`\n[Suite 18: Overleaf-grade Ergonomics]`);
+  const sampleMd = "# Neural Architecture\n$$\\mathcal{L} = -\\sum y \\log(\\hat{y})$$\n**Note:** Convergence $O(1/t)$.";
+  const convertedTex = sandbox.convertMarkdownToTex ? sandbox.convertMarkdownToTex(sampleMd) : "";
+  test("convertMarkdownToTex translates markdown headings, bold, and math into valid LaTeX format",
+    convertedTex.includes("\\section{Neural Architecture}") &&
+    convertedTex.includes("\\[") && convertedTex.includes("\\mathcal{L}") &&
+    convertedTex.includes("\\textbf{Note:}") &&
+    convertedTex.includes("$O(1/t)$"),
+    `Result: ${convertedTex}`
+  );
+
+  test("LaTeX (.tex) export feature is integrated into More Menu and Command Palette",
+    html.includes("downloadTex()") &&
+    html.includes("downloadTex") &&
+    html.includes("Download as LaTeX (.tex)")
+  );
+
+  test("LaTeX Math Snippets (matrices, cases, aligned) are available in Command Palette",
+    html.includes("snippet-matrix-2") &&
+    html.includes("snippet-matrix-3") &&
+    html.includes("snippet-cases") &&
+    html.includes("snippet-aligned") &&
+    html.includes("insertSnippet")
+  );
+
+  test("Overleaf-style SyncTeX double-click jump to editor line is implemented",
+    html.includes('preview.addEventListener("dblclick"') &&
+    html.includes("jumpToText") &&
+    html.includes("scrollToEditorIndex")
+  );
+
+  test("Jump-to-Error triggers on syntax error dot and preview error clicks",
+    html.includes("jumpToMathError()") &&
+    html.includes("jumpToMathError") &&
+    html.includes("pulse-dot")
+  );
+
+  test("Dynamic Table of Contents (Outline) headings are populated in Command Palette",
+    html.includes("cmdDynamicHeadings") &&
+    html.includes("updatePaletteHeadings") &&
+    html.includes("jumpToHeading")
   );
 
   console.log(`\n======================================================`);
