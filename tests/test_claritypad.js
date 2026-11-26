@@ -571,6 +571,10 @@ function runAllTests(htmlFilePath) {
     !html.includes(">Refresh</button>") && !html.includes('title="Refresh Preview') && html.includes('e.key === "Enter"')
   );
 
+  test("Toolbar Command Palette button clutter is removed while Cmd+K shortcut stays active",
+    !html.includes(">⌘K</button>") && html.includes("toggleCommandPalette") && html.includes('e.key === "k"')
+  );
+
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
   console.log(`======================================================\n`);
