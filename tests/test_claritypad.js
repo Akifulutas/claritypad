@@ -608,6 +608,35 @@ function runAllTests(htmlFilePath) {
     !html.includes("brand-badge") && !html.includes("AI Math & Note") && html.includes('class="brand-title">ClarityPad</h1>')
   );
 
+  test("Preview shell disables CSS scroll anchoring and guards deferred Mermaid load renders",
+    Boolean(previewShellCssMatch && previewShellCssMatch[0].includes("overflow-anchor: none")) &&
+    html.includes("pendingRenderScrollTop") &&
+    !html.includes('mermaidScript.addEventListener("load", () => renderMermaidDiagrams(renderSequence))')
+  );
+
+  let smoothScrollOwnedOk = false;
+  if (typeof sandbox.scrollPreviewTo === "function" && typeof sandbox.syncScroll === "function") {
+    const origRaf = sandbox.window.requestAnimationFrame;
+    sandbox.window.requestAnimationFrame = fn => fn();
+    try {
+      mockElements.input.scrollTop = 250;
+      mockElements.previewShell.scrollTop = 0;
+      sandbox.scrollPreviewTo(600, true);
+      // Even if preview sync suppression is cleared early, programmaticPreviewScrollUntil protects input
+      sandbox.syncScroll(mockElements.previewShell, mockElements.input);
+      smoothScrollOwnedOk = mockElements.previewShell.scrollTop === 600 && mockElements.input.scrollTop === 250;
+    } finally {
+      sandbox.window.requestAnimationFrame = origRaf;
+    }
+  }
+  test("Programmatic preview smooth scroll never triggers reverse editor syncScroll", smoothScrollOwnedOk);
+
+  test("Overlapping renderPreview calls preserve initial scrollTop without jumping upward",
+    html.includes("if (activeRenderCount === 0 && previewShell)") &&
+    html.includes("pendingRenderScrollTop = null") &&
+    html.includes("scrollElementInPreview(")
+  );
+
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
   console.log(`======================================================\n`);

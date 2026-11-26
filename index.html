@@ -489,6 +489,7 @@
 
     .preview-shell {
       overflow-y: auto;
+      overflow-anchor: none;
       flex: 1;
       min-width: 0;
       min-height: 0;
@@ -1750,7 +1751,7 @@
   <!-- Command + K Floating Palette -->
   <div class="cmd-backdrop" id="cmdBackdrop" onclick="toggleCommandPalette(false)">
     <div class="cmd-palette" onclick="event.stopPropagation()">
-      <input type="text" class="cmd-input" id="cmdInput" placeholder="Type a command, snippet, or search headings..." autofocus />
+      <input type="text" class="cmd-input" id="cmdInput" placeholder="Type a command, snippet, or search headings..." />
       <div class="cmd-list">
         <div class="cmd-item" onclick="executeCmd('open-file')">
           <span>📂 Open Markdown File (.md)</span>
@@ -2650,9 +2651,8 @@
         target = Array.from(preview.querySelectorAll("h1, h2, h3, h4, h5, h6"))
           .find(h => (h.id || "").toLowerCase() === lower) || null;
       }
-      if (target && typeof target.scrollIntoView === "function") {
-        suppressScrollSync("both", 650);
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (target) {
+        scrollElementInPreview(target, "start");
       }
     }
 
@@ -3037,7 +3037,9 @@
       let raw = marked.parse(doc.markdown);
       raw = restoreMathHtml(raw, doc.tokens);
 
-      const prevPreviewScrollTop = previewShell ? (previewShell.scrollTop || 0) : 0;
+      if (activeRenderCount === 0 && previewShell) {
+        pendingRenderScrollTop = previewShell.scrollTop || 0;
+      }
       activeRenderCount++;
       suppressScrollSync("preview", 300);
       try {
@@ -3050,8 +3052,8 @@
         });
 
         enhancePreview();
-        if (previewShell && prevPreviewScrollTop > 0) {
-          previewShell.scrollTop = prevPreviewScrollTop;
+        if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
+          previewShell.scrollTop = pendingRenderScrollTop;
         }
 
         const tasks = [];
@@ -3078,9 +3080,9 @@
         }
         await Promise.all(tasks);
         if (sequence !== renderSequence) return;
-        suppressScrollSync("preview", 200);
-        if (previewShell && prevPreviewScrollTop > 0) {
-          previewShell.scrollTop = prevPreviewScrollTop;
+        suppressScrollSync("preview", 250);
+        if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
+          previewShell.scrollTop = pendingRenderScrollTop;
         }
         const findInputEl = document.getElementById("findInput");
         if (findInputEl && findInputEl.value && document.getElementById("findBar")?.classList.contains("open")) {
@@ -3088,7 +3090,10 @@
         }
       } finally {
         activeRenderCount = Math.max(0, activeRenderCount - 1);
-        suppressScrollSync("preview", 200);
+        if (activeRenderCount === 0) {
+          pendingRenderScrollTop = null;
+        }
+        suppressScrollSync("preview", 250);
       }
     }
 
@@ -3499,8 +3504,11 @@ ${bodyTex}
         if (text.length > 300 || /\.md$/i.test(name)) {
           hideEditor();
         }
+        suppressScrollSync("both", 300);
+        if (input) input.scrollTop = 0;
+        if (previewShell) previewShell.scrollTop = 0;
         await renderPreview();
-        suppressScrollSync("both", 150);
+        suppressScrollSync("both", 200);
         if (input) input.scrollTop = 0;
         if (previewShell) previewShell.scrollTop = 0;
         showToast(`✓ Opened ${name} (Cmd+E to edit)`, 3500);
@@ -3594,9 +3602,8 @@ ${bodyTex}
     function highlightCurrentFindMatch(shouldScroll = true) {
       findMatches.forEach((m, i) => m.classList.toggle("current", i === findCurrentIdx));
       const active = findMatches[findCurrentIdx];
-      if (shouldScroll && active && typeof active.scrollIntoView === "function") {
-        suppressScrollSync("preview", 650);
-        active.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (shouldScroll && active) {
+        scrollElementInPreview(active, "center");
       }
       updateFindCounter();
     }
@@ -3694,13 +3701,39 @@ ${bodyTex}
     }
 
     // Preview Reading Progress, Back-to-Top & Outline Scroll-Spy
-    function scrollToPreviewTop() {
-      suppressScrollSync("both", 650);
-      if (previewShell && typeof previewShell.scrollTo === "function") {
-        previewShell.scrollTo({ top: 0, behavior: "smooth" });
-      } else if (previewShell) {
-        previewShell.scrollTop = 0;
+    function scrollPreviewTo(top, smooth = true) {
+      if (!previewShell) return;
+      const targetTop = Math.max(0, top);
+      programmaticPreviewScrollUntil = smooth ? Date.now() + 1400 : 0;
+      suppressScrollSync("both", smooth ? 1400 : 250);
+      if (typeof previewShell.scrollTo === "function") {
+        previewShell.scrollTo({ top: targetTop, behavior: smooth ? "smooth" : "auto" });
+      } else {
+        previewShell.scrollTop = targetTop;
       }
+    }
+
+    function scrollElementInPreview(el, block = "start") {
+      if (!el) return;
+      if (!previewShell || typeof el.getBoundingClientRect !== "function" || typeof previewShell.getBoundingClientRect !== "function") {
+        if (typeof el.scrollIntoView === "function") {
+          programmaticPreviewScrollUntil = Date.now() + 1200;
+          suppressScrollSync("both", 1200);
+          el.scrollIntoView({ behavior: "smooth", block });
+        }
+        return;
+      }
+      const shellRect = previewShell.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const currentTop = previewShell.scrollTop || 0;
+      const offset = block === "center"
+        ? (elRect.top - shellRect.top) - Math.max(0, (previewShell.clientHeight - elRect.height) / 2)
+        : (elRect.top - shellRect.top) - 24;
+      scrollPreviewTo(currentTop + offset, true);
+    }
+
+    function scrollToPreviewTop() {
+      scrollPreviewTo(0, true);
     }
 
     let scrollUiQueued = false;
@@ -3738,6 +3771,8 @@ ${bodyTex}
     // Synchronized scrolling (with loop & render-clamp suppression)
     let isSyncing = false;
     let activeRenderCount = 0;
+    let pendingRenderScrollTop = null;
+    let programmaticPreviewScrollUntil = 0;
     const syncSuppressUntil = { input: 0, preview: 0 };
 
     function suppressScrollSync(pane, durationMs = 150) {
@@ -3753,7 +3788,7 @@ ${bodyTex}
     function syncScroll(source, target) {
       const syncToggle = document.getElementById("syncScroll");
       if (!syncToggle || !syncToggle.checked || isSyncing) return;
-      if (source === previewShell && activeRenderCount > 0) return;
+      if (source === previewShell && (activeRenderCount > 0 || Date.now() < programmaticPreviewScrollUntil)) return;
       const sourceKey = source === input ? "input" : "preview";
       const targetKey = target === input ? "input" : "preview";
       if (Date.now() < syncSuppressUntil[sourceKey]) return;
@@ -3761,14 +3796,14 @@ ${bodyTex}
       isSyncing = true;
       window.requestAnimationFrame(() => {
         try {
-          if (source === previewShell && activeRenderCount > 0) return;
+          if (source === previewShell && (activeRenderCount > 0 || Date.now() < programmaticPreviewScrollUntil)) return;
           if (Date.now() < syncSuppressUntil[sourceKey]) return;
           const maxS = source.scrollHeight - source.clientHeight;
           const maxT = target.scrollHeight - target.clientHeight;
           if (maxS > 0 && maxT > 0) {
             const nextTop = (source.scrollTop / maxS) * maxT;
             if (Math.abs(target.scrollTop - nextTop) >= 1) {
-              suppressScrollSync(targetKey, 120);
+              suppressScrollSync(targetKey, 200);
               target.scrollTop = nextTop;
             }
           }
@@ -3935,6 +3970,7 @@ ${bodyTex}
         if (document.getElementById("wrap")?.classList.contains("reading-only")) {
           showEditor();
         }
+        suppressScrollSync("input", 200);
         input.focus();
         if (typeof input.setSelectionRange === "function") {
           input.setSelectionRange(idx, idx + Math.min(firstLine.length, input.value.length - idx));
@@ -3970,6 +4006,7 @@ ${bodyTex}
       }
 
       if (idx !== -1) {
+        suppressScrollSync("input", 200);
         input.focus();
         input.setSelectionRange(idx, idx + (targetTex ? targetTex.length : 10));
         scrollToEditorIndex(idx);
@@ -4225,6 +4262,19 @@ ${bodyTex}
       syncScroll(previewShell, input);
       updatePreviewScrollUi();
     });
+    if (previewShell.addEventListener) {
+      const cancelAutoScrollOwnership = () => {
+        if (activeRenderCount > 0) pendingRenderScrollTop = null;
+        programmaticPreviewScrollUntil = 0;
+      };
+      previewShell.addEventListener("wheel", cancelAutoScrollOwnership, { passive: true });
+      previewShell.addEventListener("touchstart", cancelAutoScrollOwnership, { passive: true });
+      previewShell.addEventListener("pointerdown", cancelAutoScrollOwnership, { passive: true });
+      previewShell.addEventListener("scrollend", () => {
+        programmaticPreviewScrollUntil = 0;
+        suppressScrollSync("preview", 120);
+      });
+    }
 
     input.addEventListener("input", () => {
       saveDot.classList.add("saving");
@@ -4246,7 +4296,20 @@ ${bodyTex}
 
     const mermaidScript = document.getElementById("mermaid-script");
     if (mermaidScript) {
-      mermaidScript.addEventListener("load", () => renderMermaidDiagrams(renderSequence));
+      mermaidScript.addEventListener("load", async () => {
+        const savedTop = previewShell ? (previewShell.scrollTop || 0) : 0;
+        activeRenderCount++;
+        suppressScrollSync("preview", 300);
+        try {
+          await renderMermaidDiagrams(renderSequence);
+          if (previewShell && savedTop > 0) {
+            previewShell.scrollTop = savedTop;
+          }
+        } finally {
+          activeRenderCount = Math.max(0, activeRenderCount - 1);
+          suppressScrollSync("preview", 250);
+        }
+      });
     }
 
     const hljsScript = document.getElementById("hljs-script");
