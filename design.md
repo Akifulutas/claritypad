@@ -62,10 +62,10 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
 ```css
 :root {
-  --bg-canvas: #f4f4f7;
-  --glass-surface: rgba(255, 255, 255, 0.74);
-  --glass-surface-raised: rgba(255, 255, 255, 0.90);
-  --glass-panel: rgba(255, 255, 255, 0.60);
+  --bg-canvas: #f4f5f8;
+  --glass-surface: rgba(255, 255, 255, 0.78);
+  --glass-surface-raised: rgba(255, 255, 255, 0.92);
+  --glass-panel: rgba(255, 255, 255, 0.64);
   --glass-input: rgba(255, 255, 255, 0.98);
 
   --glass-border: rgba(0, 0, 0, 0.08);
@@ -73,46 +73,53 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
   --glass-border-strong: rgba(0, 0, 0, 0.16);
 
   --text-primary: #121214;
-  --text-secondary: #58585e;
-  --text-tertiary: #8a8a92;
+  --text-secondary: #52525b;
+  --text-tertiary: #66666e;
 
-  --accent: #0071e3;
-  --accent-hover: #0062c4;
-  --accent-glow: rgba(0, 113, 227, 0.22);
-  --accent-gradient: linear-gradient(135deg, #0071e3 0%, #af52de 100%);
+  --accent: #0066cc;
+  --accent-hover: #004e9e;
+  --accent-text: #004c9e;
+  --accent-surface: rgba(0, 102, 204, 0.12);
+  --accent-border: rgba(0, 102, 204, 0.34);
+  --accent-gradient: linear-gradient(90deg, #0058b8 0%, #1e78ff 100%);
 
-  --status-success: #34c759;
-  --status-success-bg: rgba(52, 199, 89, 0.12);
-  --status-warning: #ff9500;
-  --status-warning-bg: rgba(255, 149, 0, 0.12);
-  --status-error: #ff3b30;
-  --status-error-bg: rgba(255, 59, 48, 0.12);
+  --status-success: #16a34a;
+  --status-success-ink: #15803d;
+  --status-success-bg: rgba(22, 163, 74, 0.12);
+  --status-warning: #d97706;
+  --status-warning-ink: #9a3412;
+  --status-warning-bg: rgba(217, 119, 6, 0.12);
+  --status-error: #dc2626;
+  --status-error-ink: #b91c1c;
+  --status-error-bg: rgba(220, 38, 38, 0.12);
 
-  --shadow-ambient: 0 16px 48px -4px rgba(0, 0, 0, 0.07);
-  --shadow-floating: 0 24px 60px -8px rgba(0, 0, 0, 0.14);
+  --shadow-ambient: 0 12px 36px -6px rgba(0, 0, 0, 0.07);
+  --shadow-floating: 0 20px 52px -10px rgba(0, 0, 0, 0.14);
 }
 
 .dark {
   --bg-canvas: #09090b;
-  --glass-surface: rgba(22, 22, 26, 0.74);
-  --glass-surface-raised: rgba(30, 30, 36, 0.88);
-  --glass-panel: rgba(18, 18, 22, 0.60);
+  --glass-surface: rgba(22, 22, 26, 0.78);
+  --glass-surface-raised: rgba(30, 30, 36, 0.90);
+  --glass-panel: rgba(18, 18, 22, 0.66);
   --glass-input: rgba(16, 16, 18, 0.98);
 
   --glass-border: rgba(255, 255, 255, 0.11);
-  --glass-border-specular: rgba(255, 255, 255, 0.22);
+  --glass-border-specular: rgba(255, 255, 255, 0.20);
   --glass-border-strong: rgba(255, 255, 255, 0.24);
 
   --text-primary: #f5f5f7;
-  --text-secondary: #a1a1a6;
-  --text-tertiary: #6b6b72;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #9898a1;
 
-  --accent: #0a84ff;
-  --accent-hover: #409cff;
-  --accent-glow: rgba(10, 132, 255, 0.30);
+  --accent: #2f8cff;
+  --accent-hover: #5aa6ff;
+  --accent-text: #85c2ff;
+  --accent-surface: rgba(47, 140, 255, 0.20);
+  --accent-border: rgba(90, 166, 255, 0.44);
 
-  --shadow-ambient: 0 16px 48px -4px rgba(0, 0, 0, 0.45);
-  --shadow-floating: 0 24px 60px -8px rgba(0, 0, 0, 0.65);
+  --shadow-ambient: 0 14px 40px -6px rgba(0, 0, 0, 0.45);
+  --shadow-floating: 0 24px 60px -10px rgba(0, 0, 0, 0.65);
 }
 ```
 
@@ -135,10 +142,10 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
 | State | Design & Behavioral Rule | ClarityPad AI Notebook Implementation |
 | :--- | :--- | :--- |
-| **1. Empty** | Minimalist focused greeting and onboarding state. | *"Paste AI math or Markdown in the editor to preview instantly."* |
+| **1. Empty** | Minimalist focused greeting and onboarding state. | Icon, `Open .md File` action, and shortcut hints (`Cmd+O`, `Cmd+K`, `Cmd+E`). |
 | **2. Loading** | Real-time live compilation & save state. | Debounced amber status dot indicator (`saving` / `rendering`). |
 | **3. Success** | Emerald status badge and formula counter. | `● All Formulas Compiled Cleanly (14 Formulas)` |
-| **4. Error** | Actionable LaTeX syntax error badge and hints. | Red status dot warning and `2 Formula Syntax Errors (Review)`. |
+| **4. Error** | Actionable LaTeX syntax error badge and hints. | Pulsing error dot + clickable `#mathErrorBtn` pill (`2 syntax errors`) jumping straight to the broken formula. |
 | **5. No Results** | Search / filter empty state. | Live in-preview Find Bar (`Cmd+Shift+F`) showing *"No results"* badge when no match exists in document. |
 | **6. Disabled** | Micro-hint when editing is locked. | Read-only lock indicator when full-width Reader Mode is engaged. |
 | **7. Confirmation** | 5-second non-blocking Undo window for destructive actions. | **5-Second "Undo (5s)"** floating toast notification when note is cleared. |
@@ -150,13 +157,13 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
 ### 6.1 AI Chain of Thought (`.think-card`)
 - Used for raw `<think>...</think>` reasoning outputs (DeepSeek-R1, OpenAI o1, Claude 3.7 Sonnet).
-- Optical token: `background: rgba(147, 51, 234, 0.04)` (Dark: `rgba(168, 85, 247, 0.07)`), border `1px solid rgba(147, 51, 234, 0.18)`.
-- Collapsible interactive `<details open>` with `<summary class="think-summary">` header and purple capsule badge.
+- Optical token: neutral frosted glass surface (`--glass-panel`) with `1px solid var(--glass-border-strong)`, avoiding generic purple AI gradients.
+- Collapsible interactive `<details open>` with `<summary class="think-summary">` header, monochrome vector icon, and restrained capsule badge.
 - Inner text italicized with 1.65 line-height and math delimiters preserved.
 
 ### 6.2 GitHub / AI Admonitions (`.callout`)
 - Parses `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, and `> [!CAUTION]`.
-- 4px vertical accent stripe on left edge with color-coded typography and emoji icons.
+- Full semantic border and subtle surface tint (`--callout-border`) with uniform `1.75`-stroke monochrome SVG icons.
 - Avoids double-nesting by styling markdown `blockquote` elements directly into Liquid Glass cards.
 
 ### 6.3 Formula Copy & Math Actions (`.math-copy-btn`)

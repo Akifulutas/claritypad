@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ClarityPad — The Apple-grade Math & Markdown Notebook for AI Outputs</title>
   <meta name="description" content="Intelligent notebook converting messy formulas, bare LaTeX commands, and mangled tables from ChatGPT, Claude, Gemini, and DeepSeek into publication-quality notes with a Liquid Glass interface." />
+  <link rel="icon" type="image/png" href="Liquid%20Glass%20Math%20Note%20Icon.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="apple-touch-icon" href="favicon.svg" />
+  <link rel="apple-touch-icon" href="Liquid%20Glass%20Math%20Note%20Icon.png" />
 
   <!-- External Libraries for Math, Markdown, Diagrams & Syntax Highlighting -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -35,13 +36,13 @@
        CLARITYPAD LIQUID GLASS DESIGN TOKENS (macOS 13pt Standards)
        ========================================================================== */
     :root {
-      --bg-canvas: #f4f4f7;
-      --bg-ambient-1: rgba(0, 113, 227, 0.08);
-      --bg-ambient-2: rgba(175, 82, 222, 0.07);
+      --bg-canvas: #f4f5f8;
+      --bg-ambient-1: rgba(11, 59, 140, 0.06);
+      --bg-ambient-2: rgba(30, 120, 255, 0.05);
 
-      --glass-surface: rgba(255, 255, 255, 0.74);
-      --glass-surface-raised: rgba(255, 255, 255, 0.90);
-      --glass-panel: rgba(255, 255, 255, 0.60);
+      --glass-surface: rgba(255, 255, 255, 0.78);
+      --glass-surface-raised: rgba(255, 255, 255, 0.92);
+      --glass-panel: rgba(255, 255, 255, 0.64);
       --glass-input: rgba(255, 255, 255, 0.98);
 
       --glass-border: rgba(0, 0, 0, 0.08);
@@ -49,26 +50,33 @@
       --glass-border-strong: rgba(0, 0, 0, 0.16);
 
       --text-primary: #121214;
-      --text-secondary: #58585e;
-      --text-tertiary: #8a8a92;
+      --text-secondary: #52525b;
+      --text-tertiary: #66666e;
       --code-bg: #eaeaf0;
       --code-block: #0d1117;
       --code-block-text: #e6edf3;
 
-      --accent: #0071e3;
-      --accent-hover: #0062c4;
-      --accent-glow: rgba(0, 113, 227, 0.22);
-      --accent-gradient: linear-gradient(135deg, #0071e3 0%, #af52de 100%);
+      --accent: #0066cc;
+      --accent-hover: #004e9e;
+      --accent-text: #004c9e;
+      --accent-surface: rgba(0, 102, 204, 0.12);
+      --accent-surface-hover: rgba(0, 102, 204, 0.18);
+      --accent-border: rgba(0, 102, 204, 0.34);
+      --accent-glow: rgba(0, 102, 204, 0.18);
+      --accent-gradient: linear-gradient(90deg, #0058b8 0%, #1e78ff 100%);
 
-      --status-success: #34c759;
-      --status-success-bg: rgba(52, 199, 89, 0.12);
-      --status-warning: #ff9500;
-      --status-warning-bg: rgba(255, 149, 0, 0.12);
-      --status-error: #ff3b30;
-      --status-error-bg: rgba(255, 59, 48, 0.12);
+      --status-success: #16a34a;
+      --status-success-ink: #15803d;
+      --status-success-bg: rgba(22, 163, 74, 0.12);
+      --status-warning: #d97706;
+      --status-warning-ink: #9a3412;
+      --status-warning-bg: rgba(217, 119, 6, 0.12);
+      --status-error: #dc2626;
+      --status-error-ink: #b91c1c;
+      --status-error-bg: rgba(220, 38, 38, 0.12);
 
-      --shadow-ambient: 0 16px 48px -4px rgba(0, 0, 0, 0.07);
-      --shadow-floating: 0 24px 60px -8px rgba(0, 0, 0, 0.14);
+      --shadow-ambient: 0 12px 36px -6px rgba(0, 0, 0, 0.07);
+      --shadow-floating: 0 20px 52px -10px rgba(0, 0, 0, 0.14);
       --spring: cubic-bezier(0.16, 1, 0.3, 1);
 
       color-scheme: light;
@@ -76,37 +84,66 @@
 
     .dark {
       --bg-canvas: #09090b;
-      --bg-ambient-1: rgba(10, 132, 255, 0.10);
-      --bg-ambient-2: rgba(191, 90, 242, 0.08);
+      --bg-ambient-1: rgba(30, 120, 255, 0.09);
+      --bg-ambient-2: rgba(59, 130, 246, 0.06);
 
-      --glass-surface: rgba(22, 22, 26, 0.74);
-      --glass-surface-raised: rgba(30, 30, 36, 0.88);
-      --glass-panel: rgba(18, 18, 22, 0.60);
+      --glass-surface: rgba(22, 22, 26, 0.78);
+      --glass-surface-raised: rgba(30, 30, 36, 0.90);
+      --glass-panel: rgba(18, 18, 22, 0.66);
       --glass-input: rgba(16, 16, 18, 0.98);
 
       --glass-border: rgba(255, 255, 255, 0.11);
-      --glass-border-specular: rgba(255, 255, 255, 0.22);
+      --glass-border-specular: rgba(255, 255, 255, 0.20);
       --glass-border-strong: rgba(255, 255, 255, 0.24);
 
       --text-primary: #f5f5f7;
-      --text-secondary: #a1a1a6;
-      --text-tertiary: #6b6b72;
+      --text-secondary: #a1a1aa;
+      --text-tertiary: #9898a1;
       --code-bg: #222226;
       --code-block: #161b22;
       --code-block-text: #f0f6fc;
 
-      --accent: #0a84ff;
-      --accent-hover: #409cff;
-      --accent-glow: rgba(10, 132, 255, 0.30);
+      --accent: #2f8cff;
+      --accent-hover: #5aa6ff;
+      --accent-text: #85c2ff;
+      --accent-surface: rgba(47, 140, 255, 0.20);
+      --accent-surface-hover: rgba(47, 140, 255, 0.28);
+      --accent-border: rgba(90, 166, 255, 0.44);
+      --accent-glow: rgba(47, 140, 255, 0.24);
 
-      --shadow-ambient: 0 16px 48px -4px rgba(0, 0, 0, 0.45);
-      --shadow-floating: 0 24px 60px -8px rgba(0, 0, 0, 0.65);
+      --status-success: #22c55e;
+      --status-success-ink: #86efac;
+      --status-warning: #f59e0b;
+      --status-warning-ink: #fcd34d;
+      --status-error: #ef4444;
+      --status-error-ink: #fca5a5;
+
+      --shadow-ambient: 0 14px 40px -6px rgba(0, 0, 0, 0.45);
+      --shadow-floating: 0 24px 60px -10px rgba(0, 0, 0, 0.65);
 
       color-scheme: dark;
     }
 
     * { box-sizing: border-box; }
     html, body { min-height: 100%; margin: 0; }
+
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--glass-border-strong) transparent;
+    }
+    *::-webkit-scrollbar { width: 8px; height: 8px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb {
+      background: var(--glass-border-strong);
+      border-radius: 9999px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
 
     body {
       background:
@@ -174,26 +211,38 @@
       height: 7px;
       border-radius: 50%;
       background: var(--text-tertiary);
-      transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.18s var(--spring);
+      transition: background 0.18s ease, transform 0.18s var(--spring);
       flex-shrink: 0;
     }
 
     button.toggle-btn.active {
-      background: color-mix(in srgb, var(--accent) 18%, var(--glass-surface-raised));
-      border-color: color-mix(in srgb, var(--accent) 52%, transparent);
-      color: var(--accent);
-      box-shadow: inset 0 1px 0.8px 0 var(--glass-border-specular), 0 4px 14px var(--accent-glow);
+      background: var(--accent-surface);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+      box-shadow: inset 0 1px 0.8px 0 var(--glass-border-specular), 0 2px 8px rgba(0, 0, 0, 0.06);
     }
 
     button.toggle-btn.active:hover {
-      background: color-mix(in srgb, var(--accent) 24%, var(--glass-surface-raised));
+      background: var(--accent-surface-hover);
       border-color: var(--accent);
     }
 
     button.toggle-btn.active .sync-dot {
-      background: var(--accent);
-      box-shadow: 0 0 8px var(--accent);
+      background: var(--accent-text);
       transform: scale(1.08);
+    }
+
+    .ui-icon {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     /* Sticky Liquid Glass App Header */
@@ -229,18 +278,21 @@
       display: grid;
       place-items: center;
       flex-shrink: 0;
-      filter: drop-shadow(0 3px 10px var(--accent-glow));
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.16));
       transition: transform 0.2s var(--spring);
     }
 
     .brand-mark:hover {
-      transform: scale(1.08);
+      transform: scale(1.06);
     }
 
+    .brand-mark img,
     .brand-mark svg {
       width: 100%;
       height: 100%;
       display: block;
+      object-fit: contain;
+      border-radius: 8px;
     }
 
     .brand-title {
@@ -290,6 +342,7 @@
     .menu button {
       width: 100%;
       justify-content: flex-start;
+      gap: 9px;
       border: 0;
       border-radius: 10px;
       background: transparent;
@@ -312,11 +365,11 @@
     }
 
     .menu-header {
-      font-size: 10.5px;
+      font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--text-tertiary);
-      padding: 6px 12px 2px;
+      padding: 8px 12px 4px;
       font-weight: 750;
     }
 
@@ -343,8 +396,8 @@
     }
 
     .pane-title {
-      height: 42px;
-      padding: 0 16px;
+      min-height: 44px;
+      padding: 8px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -363,29 +416,51 @@
     }
 
     .status-dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--status-success);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-success) 20%, transparent);
-      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+      border: 1px solid color-mix(in srgb, var(--status-success) 60%, black 20%);
+      transition: background-color 0.2s ease, transform 0.2s ease;
     }
 
     .status-dot.error {
       background: var(--status-error);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-error) 25%, transparent);
+      border-color: var(--status-error);
       cursor: pointer;
       animation: pulse-dot 1.8s infinite;
     }
 
     @keyframes pulse-dot {
       0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.28); }
+      50% { transform: scale(1.24); }
     }
 
     .status-dot.saving {
       background: var(--status-warning);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warning) 25%, transparent);
+      border-color: var(--status-warning);
+    }
+
+    .error-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 650;
+      border-radius: 9999px;
+      background: var(--status-error-bg);
+      color: var(--status-error-ink);
+      border: 1px solid color-mix(in srgb, var(--status-error) 35%, transparent);
+      box-shadow: none;
+    }
+
+    .error-pill[hidden] { display: none; }
+
+    .error-pill:hover {
+      background: color-mix(in srgb, var(--status-error) 20%, transparent);
+      border-color: var(--status-error);
+      box-shadow: none;
     }
 
     .collapse-editor {
@@ -483,6 +558,7 @@
       gap: 12px;
       font-size: 11.5px;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
     /* Preview Shell & Outline Container */
@@ -645,14 +721,14 @@
     }
 
     .preview a {
-      color: var(--accent);
+      color: var(--accent-text);
       text-decoration: none;
-      border-bottom: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--accent-text) 34%, transparent);
       transition: border-color 0.15s ease, color 0.15s ease;
     }
 
     .preview a:hover {
-      border-bottom-color: var(--accent);
+      border-bottom-color: var(--accent-text);
     }
 
     .preview img {
@@ -729,8 +805,8 @@
       font-size: 11px;
       padding: 2px 8px;
       border-radius: 9999px;
-      background: var(--accent-glow);
-      color: var(--accent);
+      background: var(--accent-surface);
+      color: var(--accent-text);
     }
 
     .yaml-grid {
@@ -797,12 +873,12 @@
     }
 
     .code-copy-btn {
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.14);
       border: 0;
-      color: #c9d1d9;
+      color: #e2e8f0;
       border-radius: 6px;
-      padding: 2px 8px;
-      font-size: 10.5px;
+      padding: 3px 9px;
+      font-size: 11px;
       cursor: pointer;
     }
 
@@ -932,31 +1008,23 @@
 
     /* GitHub / AI Callouts & Admonitions */
     .callout {
+      --callout-color: var(--accent-text);
+      --callout-border: var(--accent);
       border-radius: 14px;
       margin: 18px 0;
       padding: 14px 18px;
-      background: var(--glass-surface);
-      border: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--callout-border) 6%, var(--glass-surface));
+      border: 1px solid color-mix(in srgb, var(--callout-border) 28%, var(--glass-border));
       box-shadow: inset 0 1px 1px 0 var(--glass-border-specular), var(--shadow-ambient);
       position: relative;
-      overflow: hidden;
     }
 
-    .callout::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 4px;
-      height: 100%;
-      border-radius: 4px 0 0 4px;
-    }
-
-    .callout-note::before { background: var(--accent); }
-    .callout-tip::before { background: var(--status-success); }
-    .callout-important::before { background: #af52de; }
-    .callout-warning::before { background: var(--status-warning); }
-    .callout-caution::before { background: var(--status-error); }
+    .callout-note { --callout-color: var(--accent-text); --callout-border: var(--accent); }
+    .callout-tip { --callout-color: var(--status-success-ink); --callout-border: var(--status-success); }
+    .callout-important { --callout-color: #1e40af; --callout-border: #2563eb; }
+    .dark .callout-important { --callout-color: #93c5fd; --callout-border: #3b82f6; }
+    .callout-warning { --callout-color: var(--status-warning-ink); --callout-border: var(--status-warning); }
+    .callout-caution { --callout-color: var(--status-error-ink); --callout-border: var(--status-error); }
 
     .callout-header {
       display: flex;
@@ -967,13 +1035,13 @@
       margin-bottom: 8px;
       text-transform: uppercase;
       letter-spacing: 0.04em;
+      color: var(--callout-color);
     }
 
-    .callout-note .callout-header { color: var(--accent); }
-    .callout-tip .callout-header { color: var(--status-success); }
-    .callout-important .callout-header { color: #af52de; }
-    .callout-warning .callout-header { color: var(--status-warning); }
-    .callout-caution .callout-header { color: var(--status-error); }
+    .callout-icon {
+      display: inline-flex;
+      align-items: center;
+    }
 
     .callout-body {
       font-size: 14px;
@@ -986,16 +1054,11 @@
     .think-card {
       border-radius: 14px;
       margin: 18px 0;
-      background: rgba(147, 51, 234, 0.04);
-      border: 1px solid rgba(147, 51, 234, 0.18);
+      background: var(--glass-panel);
+      border: 1px solid var(--glass-border-strong);
       box-shadow: inset 0 1px 1px 0 var(--glass-border-specular), var(--shadow-ambient);
       overflow: hidden;
-      transition: all 0.25s ease;
-    }
-
-    .dark .think-card {
-      background: rgba(168, 85, 247, 0.07);
-      border-color: rgba(168, 85, 247, 0.25);
+      transition: background 0.25s ease, border-color 0.25s ease;
     }
 
     .think-summary {
@@ -1007,31 +1070,29 @@
       user-select: none;
       font-weight: 600;
       font-size: 12.5px;
-      color: #9333ea;
-      background: rgba(147, 51, 234, 0.07);
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--text-primary) 4%, transparent);
       transition: background 0.15s ease;
     }
 
-    .dark .think-summary {
-      color: #c084fc;
-      background: rgba(168, 85, 247, 0.12);
+    .think-summary > span:first-child {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .think-card[open] .think-summary {
-      border-bottom: 1px solid rgba(147, 51, 234, 0.15);
+      border-bottom: 1px solid var(--glass-border);
     }
 
     .think-badge {
       font-size: 11px;
-      font-weight: 700;
-      padding: 2px 8px;
+      font-weight: 650;
+      padding: 2px 9px;
       border-radius: 9999px;
-      background: rgba(147, 51, 234, 0.14);
-      color: #9333ea;
-    }
-    .dark .think-badge {
-      background: rgba(168, 85, 247, 0.22);
-      color: #e9d5ff;
+      background: var(--glass-surface-raised);
+      border: 1px solid var(--glass-border);
+      color: var(--text-secondary);
     }
 
     .think-body {
@@ -1051,17 +1112,25 @@
       justify-content: center;
       min-height: 55vh;
       text-align: center;
-      color: var(--text-tertiary);
+      color: var(--text-secondary);
       padding: 32px 20px;
-      user-select: none;
+      gap: 10px;
+    }
+
+    .empty-state-icon {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      display: block;
+      margin-bottom: 4px;
+      filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.14));
     }
 
     .empty-state-title {
       font-size: 20px;
       font-weight: 700;
       letter-spacing: -0.02em;
-      color: var(--text-secondary);
-      margin-bottom: 6px;
+      color: var(--text-primary);
     }
 
     .empty-state-subtitle {
@@ -1069,6 +1138,27 @@
       margin: 0;
       max-width: 360px;
       line-height: 1.5;
+      color: var(--text-secondary);
+    }
+
+    .empty-state-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .empty-state-shortcuts {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-tertiary);
     }
 
     /* 5-Second Undo Toast (Confirmation State) */
@@ -1338,7 +1428,7 @@
     }
 
     .outline-header {
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 750;
       text-transform: uppercase;
       letter-spacing: 0.06em;
@@ -1347,6 +1437,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      font-variant-numeric: tabular-nums;
     }
 
     .outline-list {
@@ -1375,8 +1466,8 @@
     }
 
     .outline-item.active {
-      background: color-mix(in srgb, var(--accent) 15%, transparent);
-      color: var(--accent);
+      background: var(--accent-surface);
+      color: var(--accent-text);
       font-weight: 650;
     }
 
@@ -1427,9 +1518,10 @@
       min-width: 58px;
       text-align: center;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
-    .find-count.none { color: var(--status-warning); font-weight: 600; }
+    .find-count.none { color: var(--status-warning-ink); font-weight: 650; }
 
     .find-bar button {
       padding: 4px 8px;
@@ -1492,9 +1584,9 @@
     }
 
     .mini-title-btn.active {
-      background: color-mix(in srgb, var(--accent) 16%, transparent);
-      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-      color: var(--accent);
+      background: var(--accent-surface);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
     }
 
     /* Drag & Drop File Overlay */
@@ -1591,41 +1683,7 @@
     <div class="topbar">
       <div class="brand-group">
         <div class="brand-mark" title="ClarityPad">
-          <svg viewBox="0 0 128 128" width="32" height="32" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="cpBg" x1="15%" y1="0%" x2="85%" y2="100%">
-                <stop offset="0%" stop-color="#0071e3" />
-                <stop offset="50%" stop-color="#5856d6" />
-                <stop offset="100%" stop-color="#af52de" />
-              </linearGradient>
-              <linearGradient id="cpSheen" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.38" />
-                <stop offset="35%" stop-color="#ffffff" stop-opacity="0.08" />
-                <stop offset="100%" stop-color="#000000" stop-opacity="0.18" />
-              </linearGradient>
-              <linearGradient id="cpTablet" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28" />
-                <stop offset="100%" stop-color="#ffffff" stop-opacity="0.10" />
-              </linearGradient>
-              <linearGradient id="cpGold" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#ffd60a" />
-                <stop offset="100%" stop-color="#ff9f0a" />
-              </linearGradient>
-            </defs>
-            <rect x="6" y="6" width="116" height="116" rx="27" fill="url(#cpBg)" />
-            <rect x="6" y="6" width="116" height="116" rx="27" fill="url(#cpSheen)" />
-            <rect x="6.75" y="6.75" width="114.5" height="114.5" rx="26.25" stroke="rgba(255,255,255,0.42)" stroke-width="1.5" />
-            <rect x="22" y="20" width="84" height="88" rx="18" fill="url(#cpTablet)" stroke="rgba(255,255,255,0.48)" stroke-width="1.2" />
-            <line x1="33" y1="20" x2="33" y2="108" stroke="rgba(255,255,255,0.18)" stroke-width="1" stroke-dasharray="3 3" />
-            <line x1="22" y1="36" x2="106" y2="36" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
-            <path d="M 76,46 C 73,43 68,41 62,41 C 49,41 41,51 41,64 C 41,77 49,87 62,87 C 69,87 74,84 78,80" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="76" cy="46" r="3.2" fill="url(#cpGold)" />
-            <circle cx="78" cy="80" r="3.2" fill="url(#cpGold)" />
-            <path d="M 52,55 L 63,55 L 56,64 L 64,73 L 52,73" stroke="rgba(255,255,255,0.92)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M 92,26 C 92,30 96,33 100,33 C 96,33 92,36 92,40 C 92,36 88,33 84,33 C 88,33 92,30 92,26 Z" fill="url(#cpGold)" />
-            <circle cx="92" cy="33" r="1.5" fill="#ffffff" />
-            <path d="M 29,88 C 29,90 31,91.5 33,91.5 C 31,91.5 29,93 29,95 C 29,93 27,91.5 25,91.5 C 27,91.5 29,90 29,88 Z" fill="rgba(255,255,255,0.7)" />
-          </svg>
+          <img src="Liquid%20Glass%20Math%20Note%20Icon.png" width="32" height="32" alt="ClarityPad" onerror="this.onerror=null;this.src='favicon.svg';" />
         </div>
         <div>
           <h1 class="brand-title">ClarityPad</h1>
@@ -1633,35 +1691,38 @@
       </div>
 
       <div class="toolbar">
-        <button onclick="triggerFileOpen()" title="Open Markdown File (Cmd/Ctrl + O)">Open .md</button>
+        <button onclick="triggerFileOpen()" title="Open Markdown File (Cmd/Ctrl + O)">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Open .md</span>
+        </button>
 
         <button id="syncScroll" type="button" class="toggle-btn desktop-only active" aria-pressed="true" onclick="toggleSyncScroll()" title="Synchronize editor and preview scroll">
           <span class="sync-dot" aria-hidden="true"></span>
-          Sync
+          <span>Sync</span>
         </button>
 
         <div class="menu-wrap">
           <button class="icon-btn" id="moreButton" onclick="toggleMoreMenu(event)" aria-label="More options" aria-expanded="false">…</button>
           <div class="menu" id="moreMenu">
-            <div class="menu-header">File & Export</div>
-            <button onclick="triggerFileOpen()">📂 Open Markdown File (.md)</button>
-            <button onclick="copyCleanMarkdown()">⌘ Copy Clean GFM Markdown</button>
-            <button onclick="downloadMarkdown()">⇩ Download Markdown (.md)</button>
-            <button onclick="downloadTex()">⇩ Download LaTeX (.tex)</button>
-            <button onclick="copyPreviewHtml()">⌥ Copy Preview HTML</button>
-            <button onclick="downloadHtml()">⇩ Download Standalone HTML</button>
-            <button onclick="window.print()">⌁ Print / PDF</button>
+            <div class="menu-header">File &amp; Export</div>
+            <button onclick="triggerFileOpen()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Open Markdown File (.md)</span></button>
+            <button onclick="copyCleanMarkdown()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>Copy Clean GFM Markdown</span></button>
+            <button onclick="downloadMarkdown()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Download Markdown (.md)</span></button>
+            <button onclick="downloadTex()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Download LaTeX (.tex)</span></button>
+            <button onclick="copyPreviewHtml()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg><span>Copy Preview HTML</span></button>
+            <button onclick="downloadHtml()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Download Standalone HTML</span></button>
+            <button onclick="window.print()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>Print / PDF</span></button>
 
             <div class="menu-separator"></div>
-            <div class="menu-header">View & Layout</div>
-            <button onclick="toggleOutline()">📑 Toggle Document Outline</button>
-            <button onclick="toggleFindBar(true)">🔍 Find in Preview (Cmd+Shift+F)</button>
-            <button onclick="toggleReaderMode()">📖 Toggle Reader Mode (Cmd+E)</button>
-            <button onclick="toggleTheme()">◐ Toggle Dark / Light Mode</button>
-            <button id="mdModeBtn" onclick="toggleMarkdownMode()">⚡ AI Repair: Auto</button>
-            <button id="mathAlignBtn" onclick="cycleMathAlign()">📐 Math Alignment: Left</button>
+            <div class="menu-header">View &amp; Layout</div>
+            <button onclick="toggleOutline()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span>Toggle Document Outline</span></button>
+            <button onclick="toggleFindBar(true)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span>Find in Preview (Cmd+Shift+F)</span></button>
+            <button onclick="toggleReaderMode()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span>Toggle Reader Mode (Cmd+E)</span></button>
+            <button onclick="toggleTheme()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg><span>Toggle Dark / Light Mode</span></button>
+            <button id="mdModeBtn" onclick="toggleMarkdownMode()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span class="btn-label">AI Repair: Auto</span></button>
+            <button id="mathAlignBtn" onclick="cycleMathAlign()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg><span class="btn-label">Math Alignment: Left</span></button>
             <div class="menu-separator"></div>
-            <button onclick="clearNote()">⌫ Clear Note</button>
+            <button onclick="clearNote()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span>Clear Note</span></button>
           </div>
         </div>
       </div>
@@ -1704,6 +1765,7 @@
         <div class="pane-title-right">
           <button class="mini-title-btn" id="outlineBtn" onclick="toggleOutline()" title="Toggle Outline (Cmd+Shift+O)">Outline</button>
           <button class="mini-title-btn" onclick="toggleFindBar(true)" title="Find in Document (Cmd+Shift+F)">Find</button>
+          <button class="error-pill" id="mathErrorBtn" type="button" onclick="jumpToMathError()" title="Jump to formula syntax error" hidden></button>
           <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
         </div>
       </div>
@@ -1774,55 +1836,55 @@
       <input type="text" class="cmd-input" id="cmdInput" placeholder="Type a command, snippet, or search headings..." />
       <div class="cmd-list">
         <div class="cmd-item" onclick="executeCmd('open-file')">
-          <span>📂 Open Markdown File (.md)</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Open Markdown File (.md)</span>
           <span class="cmd-shortcut">Cmd+O</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('toggle-outline')">
-          <span>📑 Toggle Document Outline</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Toggle Document Outline</span>
           <span class="cmd-shortcut">Cmd+Shift+O</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('find-in-doc')">
-          <span>🔍 Find in Preview</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Find in Preview</span>
           <span class="cmd-shortcut">Cmd+Shift+F</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('copy-md')">
-          <span>⌘ Copy Clean GFM Markdown</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Clean GFM Markdown</span>
           <span class="cmd-shortcut">Cmd+Shift+C</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('dl-md')">
-          <span>⇩ Download as Markdown (.md)</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download as Markdown (.md)</span>
           <span class="cmd-shortcut">Cmd+D</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('dl-tex')">
-          <span>⇩ Download as LaTeX (.tex)</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download as LaTeX (.tex)</span>
           <span class="cmd-shortcut">Overleaf</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('snippet-matrix-2')">
-          <span>📐 Insert 2×2 Matrix Template</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg> Insert 2×2 Matrix Template</span>
           <span class="cmd-shortcut">Snippet</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('snippet-matrix-3')">
-          <span>📐 Insert 3×3 Matrix Template</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg> Insert 3×3 Matrix Template</span>
           <span class="cmd-shortcut">Snippet</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('snippet-cases')">
-          <span>📐 Insert Piecewise Cases Template</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><line x1="12" y1="9" x2="20" y2="9"/><line x1="12" y1="15" x2="20" y2="15"/></svg> Insert Piecewise Cases Template</span>
           <span class="cmd-shortcut">Snippet</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('snippet-aligned')">
-          <span>📐 Insert Aligned System Template</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/></svg> Insert Aligned System Template</span>
           <span class="cmd-shortcut">Snippet</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('clear-note')">
-          <span>⌫ Clear Note</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg> Clear Note</span>
           <span class="cmd-shortcut">Undo 5s</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('toggle-reader')">
-          <span>📖 Toggle Reader Mode</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> Toggle Reader Mode</span>
           <span class="cmd-shortcut">Cmd+E</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('toggle-theme')">
-          <span>◐ Toggle Theme (Light / Dark)</span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg> Toggle Theme (Light / Dark)</span>
           <span class="cmd-shortcut">T</span>
         </div>
         <div id="cmdDynamicHeadings"></div>
@@ -2527,7 +2589,10 @@
       strictMarkdownMode = !strictMarkdownMode;
       const btn = document.getElementById("mdModeBtn");
       if (btn) {
-        btn.textContent = strictMarkdownMode ? "⚡ AI Repair: Off (Strict .md)" : "⚡ AI Repair: Auto";
+        const label = btn.querySelector ? btn.querySelector(".btn-label") : null;
+        const nextText = strictMarkdownMode ? "AI Repair: Off (Strict .md)" : "AI Repair: Auto";
+        if (label) label.textContent = nextText;
+        else btn.textContent = nextText;
       }
       closeMoreMenu();
       renderPreview();
@@ -2537,7 +2602,7 @@
     function preprocessCore(text, fencedInfo) {
       // Automatic conversion of <think>...</think> reasoning blocks into collapsible cards (safe outside fences)
       text = text.replace(/<think>([\s\S]*?)<\/think>/gi, function(_, content) {
-        return `\n<details class="think-card liquid-glass" open>\n<summary class="think-summary"><span>🧠 AI Thinking Process</span><span class="think-badge">Chain of Thought</span></summary>\n<div class="think-body">\n\n${content.trim()}\n\n</div>\n</details>\n`;
+        return `\n<details class="think-card liquid-glass" open>\n<summary class="think-summary"><span>AI Thinking Process</span><span class="think-badge">Chain of Thought</span></summary>\n<div class="think-body">\n\n${content.trim()}\n\n</div>\n</details>\n`;
       });
 
       const structuredMd = strictMarkdownMode || (text.match(/^ {0,3}#{1,6}\s+\S/gm) || []).length >= 2;
@@ -2936,6 +3001,14 @@
       });
 
       // GitHub / AI-style callouts & admonitions
+      const CALLOUT_ICONS = {
+        NOTE: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+        TIP: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>',
+        IMPORTANT: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>',
+        WARNING: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+        CAUTION: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+      };
+
       preview.querySelectorAll("blockquote").forEach(function(bq) {
         if (bq.classList.contains("callout")) return;
         const firstP = bq.firstElementChild && bq.firstElementChild.tagName === "P" ? bq.firstElementChild : null;
@@ -2948,11 +3021,7 @@
 
           const header = document.createElement("div");
           header.className = "callout-header";
-          const icon = type === "NOTE" ? "ℹ️" :
-                       type === "TIP" ? "💡" :
-                       type === "IMPORTANT" ? "📌" :
-                       type === "WARNING" ? "⚠️" : "🛑";
-          header.innerHTML = '<span class="callout-icon">' + icon + '</span><span class="callout-title">' + type + '</span>';
+          header.innerHTML = '<span class="callout-icon">' + (CALLOUT_ICONS[type] || CALLOUT_ICONS.NOTE) + '</span><span class="callout-title">' + type + '</span>';
 
           if (rest.trim()) {
             firstP.innerHTML = rest;
@@ -2960,6 +3029,12 @@
             firstP.remove();
           }
           bq.insertBefore(header, bq.firstChild);
+        }
+      });
+
+      preview.querySelectorAll(".think-summary > span:first-child").forEach(function(span) {
+        if (!span.querySelector(".ui-icon")) {
+          span.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><line x1="12" y1="16.5" x2="12.01" y2="16.5"/></svg><span>' + escapeHtml((span.textContent || "").trim()) + '</span>';
         }
       });
 
@@ -3040,16 +3115,18 @@
       }
       updateStats(content);
 
+      const mathErrorBtn = document.getElementById("mathErrorBtn");
       if (!content.trim()) {
         if (window.MathJax && window.MathJax.typesetClear) {
           try { window.MathJax.typesetClear([preview]); } catch (e) {}
         }
-        preview.innerHTML = '<div class="empty-state"><div class="empty-state-title">ClarityPad</div><p class="empty-state-subtitle">Paste AI math, Markdown, or drop a .md file to preview instantly.</p></div>';
+        preview.innerHTML = '<div class="empty-state"><img class="empty-state-icon" src="Liquid%20Glass%20Math%20Note%20Icon.png" width="52" height="52" alt="" onerror="this.onerror=null;this.src=\'favicon.svg\';" /><div class="empty-state-title">ClarityPad</div><p class="empty-state-subtitle">Paste AI math, Markdown, or drop a .md file to preview instantly.</p><div class="empty-state-actions"><button type="button" onclick="triggerFileOpen()">Open .md File</button></div><div class="empty-state-shortcuts"><span><kbd>Cmd+O</kbd> Open</span><span><kbd>Cmd+K</kbd> Commands</span><span><kbd>Cmd+E</kbd> Reader</span></div></div>';
         assignHeadingAnchorsAndOutline();
         if (mathStatusDot) {
           mathStatusDot.classList.remove("error");
           mathStatusDot.title = "Ready";
         }
+        if (mathErrorBtn) mathErrorBtn.hidden = true;
         return;
       }
 
@@ -3087,14 +3164,23 @@
               if (errors.length > 0) {
                 mathStatusDot.classList.add("error");
                 mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
+                if (mathErrorBtn) {
+                  mathErrorBtn.textContent = `${errors.length} syntax error${errors.length > 1 ? "s" : ""}`;
+                  mathErrorBtn.hidden = false;
+                }
               } else {
                 mathStatusDot.classList.remove("error");
                 mathStatusDot.title = "All formulas compiled cleanly";
+                if (mathErrorBtn) mathErrorBtn.hidden = true;
               }
             } catch (e) {
               console.error("MathJax typeset error:", e);
               mathStatusDot.classList.add("error");
               mathStatusDot.title = "Formula compilation error";
+              if (mathErrorBtn) {
+                mathErrorBtn.textContent = "Syntax error";
+                mathErrorBtn.hidden = false;
+              }
             }
           })());
         }
@@ -3466,7 +3552,10 @@ ${bodyTex}
       mathAlignMode = mathAlignMode === "center" ? "left" : "center";
       const btn = document.getElementById("mathAlignBtn");
       if (btn) {
-        btn.textContent = mathAlignMode === "center" ? "📐 Math Alignment: Center" : "📐 Math Alignment: Left";
+        const label = btn.querySelector ? btn.querySelector(".btn-label") : null;
+        const nextText = mathAlignMode === "center" ? "Math Alignment: Center" : "Math Alignment: Left";
+        if (label) label.textContent = nextText;
+        else btn.textContent = nextText;
       }
       renderPreview();
       closeMoreMenu();
@@ -4112,8 +4201,9 @@ ${bodyTex}
       headings.forEach(h => {
         const item = document.createElement("div");
         item.className = "cmd-item";
-        const prefix = h.level === 1 ? "📌 " : (h.level === 2 ? "  ↳ " : (h.level === 3 ? "    ▪ " : "      · "));
-        item.innerHTML = `<span>${prefix}${escapeHtml(h.title)}</span><span class="cmd-shortcut">H${h.level}</span>`;
+        const pad = h.level === 1 ? "" : (h.level === 2 ? "  " : (h.level === 3 ? "    " : "      "));
+        const marker = h.level === 1 ? "" : "› ";
+        item.innerHTML = `<span>${pad}${marker}${escapeHtml(h.title)}</span><span class="cmd-shortcut">H${h.level}</span>`;
         item.onclick = function() {
           jumpToHeading(h.rawLine, h.title);
         };

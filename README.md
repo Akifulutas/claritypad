@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="favicon.svg" width="96" height="96" alt="ClarityPad App Icon" />
+  <img src="Liquid%20Glass%20Math%20Note%20Icon.png" width="96" height="96" alt="ClarityPad App Icon" />
 </p>
 
 # ClarityPad 🖋️📐
 
 > **The Apple-grade Math & Markdown Notebook & Reader for AI Outputs & `.md` Files.**  
-> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, Mermaid diagram rendering, syntax highlighting, and an automated 88-assertion test suite. Instantly renders full `.md` textbooks and converts messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes.
+> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, Mermaid diagram rendering, syntax highlighting, and an automated 91-assertion test suite. Instantly renders full `.md` textbooks and converts messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Design: Liquid Glass](https://img.shields.io/badge/Design-Liquid%20Glass%20UI-blueviolet.svg)](design.md)
@@ -106,7 +106,7 @@ No build tools, bundlers, or servers required!
 
 ## 🧪 Automated Test Suite
 
-ClarityPad includes an automated test harness with **88 comprehensive tests** testing edge cases in `.md` file viewing, AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
+ClarityPad includes an automated test harness with **91 comprehensive tests** testing edge cases in `.md` file viewing, AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
 
 To run the test suite:
 
@@ -118,7 +118,7 @@ npm test
 node tests/test_claritypad.js
 ```
 
-### Test Coverage Breakdown (88 Tests across 20 Suites):
+### Test Coverage Breakdown (91 Tests across 20 Suites):
 - **Suite 1: Currency vs Math** — Prevents `$10 ... $5` from becoming broken math.
 - **Suite 2: Math Norms & Formula Delimiters** — Ensures `||x||` balances `\lVert` and `\rVert`.
 - **Suite 3: Code Blocks & Inline Code** — Ensures backticks and fenced code blocks remain untouched.
@@ -147,14 +147,15 @@ node tests/test_claritypad.js
 ```
 claritypad/
 ├── tests/
-│   └── test_claritypad.js    # Automated 88-assertion test suite
-├── .gitignore                # Git ignore configuration
-├── design.md                 # Design system specification (Liquid Glass UI tokens)
-├── favicon.svg               # Apple macOS / iOS style vector SVG app icon
-├── index.html                # Main application file (Zero build)
-├── LICENSE                   # MIT License
-├── package.json              # NPM metadata & test script
-└── README.md                 # Documentation
+│   └── test_claritypad.js        # Automated 91-assertion test suite
+├── .gitignore                    # Git ignore configuration
+├── design.md                     # Design system specification (Liquid Glass UI tokens)
+├── favicon.svg                   # Apple-grade vector SVG fallback icon
+├── index.html                    # Main application file (Zero build)
+├── LICENSE                       # MIT License
+├── Liquid Glass Math Note Icon.png # Liquid Glass App Icon (1254×1254 RGBA)
+├── package.json                  # NPM metadata & test script
+└── README.md                     # Documentation
 ```
 
 ---

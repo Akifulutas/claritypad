@@ -267,7 +267,11 @@ function runAllTests(htmlFilePath) {
   test("Preset and density dropdown clutter are removed and Clear Note with Undo is present", !html.includes("sampleSelect") && !html.includes("const PRESETS") && !html.includes("densityMode") && !html.includes("cycleDensity") && html.includes("clearNote") && html.includes("empty-state"));
   test("Markdown download feature is implemented", html.includes("downloadMarkdown"));
   test("Tab key indentation support in textarea", html.includes("keydown") && (html.includes("Tab") || html.includes("key === 'Tab'")));
-  test("Apple-grade vector SVG brand mark and favicon are defined", html.includes("favicon.svg") && html.includes("cpBg"));
+  const faviconSvgPath = path.join(path.dirname(htmlFilePath), 'favicon.svg');
+  const faviconSvg = fs.existsSync(faviconSvgPath) ? fs.readFileSync(faviconSvgPath, 'utf8') : '';
+  test("Apple-grade Liquid Glass brand icon and vector SVG favicon are defined",
+    html.includes("Liquid%20Glass%20Math%20Note%20Icon.png") && html.includes("favicon.svg") && faviconSvg.includes("cpBg") && faviconSvg.includes("a+b")
+  );
 
   // --- SUITE 12: 2026 Liquid Glass UI & 8-State Matrix Architecture ---
   console.log(`\n[Suite 12: Liquid Glass UI, 8-State Matrix & Anti-AI Slop Rules]`);
@@ -688,6 +692,28 @@ function runAllTests(htmlFilePath) {
     }
   }
   test("toggleSyncScroll toggles active state, aria-pressed, and syncScroll behavior", syncToggleButtonOk);
+
+  test("New Liquid Glass PNG app icon is wired across header, favicons, and empty state with SVG fallback",
+    html.includes('rel="icon" type="image/png" href="Liquid%20Glass%20Math%20Note%20Icon.png"') &&
+    html.includes('rel="apple-touch-icon" href="Liquid%20Glass%20Math%20Note%20Icon.png"') &&
+    html.includes('class="empty-state-icon"') &&
+    html.includes("this.src='favicon.svg'")
+  );
+
+  test("Design tokens enforce cobalt Liquid Glass palette without AI purple slop or undersized 10.5px text",
+    html.includes("--accent-text:") &&
+    html.includes("--accent-surface:") &&
+    !html.includes("#af52de") &&
+    !html.includes("#9333ea") &&
+    !html.includes("10.5px")
+  );
+
+  test("Monochrome SVG icon system and actionable mathErrorBtn error pill are integrated",
+    html.includes('class="ui-icon"') &&
+    html.includes('id="mathErrorBtn"') &&
+    html.includes("CALLOUT_ICONS") &&
+    !html.includes(".callout::before")
+  );
 
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
