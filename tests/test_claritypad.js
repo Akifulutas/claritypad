@@ -567,6 +567,10 @@ function runAllTests(htmlFilePath) {
   }
   test("cycleMathAlign toggles math alignment cleanly between left and center", toggledCenterOk);
 
+  test("Toolbar Refresh button clutter is removed while Cmd+Enter preview refresh stays active",
+    !html.includes(">Refresh</button>") && !html.includes('title="Refresh Preview') && html.includes('e.key === "Enter"')
+  );
+
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
   console.log(`======================================================\n`);

@@ -165,19 +165,6 @@
       box-shadow: none;
     }
 
-    button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
-      font-weight: 650;
-      box-shadow: 0 4px 18px var(--accent-glow);
-    }
-
-    button.primary:hover {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
-    }
-
     label.toggle {
       display: inline-flex;
       align-items: center;
@@ -1639,7 +1626,6 @@
       </div>
 
       <div class="toolbar">
-        <button class="primary" onclick="renderPreview()" title="Refresh Preview (Cmd/Ctrl + Enter)">Refresh</button>
         <button onclick="triggerFileOpen()" title="Open Markdown File (Cmd/Ctrl + O)">Open .md</button>
 
         <label class="toggle desktop-only" title="Synchronize editor and preview scroll">
