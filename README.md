@@ -5,7 +5,7 @@
 # ClarityPad 🖋️📐
 
 > **The Apple-grade Math & Markdown Notebook & Reader for AI Outputs & `.md` Files.**  
-> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, Mermaid diagram rendering, syntax highlighting, and an automated 75-assertion test suite. Instantly renders full `.md` textbooks and converts messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes.
+> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, Mermaid diagram rendering, syntax highlighting, and an automated 77-assertion test suite. Instantly renders full `.md` textbooks and converts messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Design: Liquid Glass](https://img.shields.io/badge/Design-Liquid%20Glass%20UI-blueviolet.svg)](design.md)
@@ -32,7 +32,7 @@ When copying technical explanations, mathematical derivations, or benchmark tabl
 
 - 💎 **Liquid Glass UI**:
   - Ultra-thin material physics: `backdrop-filter: blur(28px) saturate(190%)` with 1px specular light border glow.
-  - Strict $H/2$ capsule geometry (`border-radius: 9999px` on all buttons, badges, and selects).
+  - Strict $H/2$ capsule geometry (`border-radius: 9999px` on all buttons, toggles, and badges).
   - macOS 13pt desktop typography standard for crisp, compact readability.
 - 🧠 **Smart AI Math Auto-Detection & Matrix Recovery**:
   - Automatically wraps bare LaTeX commands (`\alpha`, `\frac`, `\sum`, `\int`, `\operatorname{Attention}`, etc.) in proper display math blocks.
@@ -106,7 +106,7 @@ No build tools, bundlers, or servers required!
 
 ## 🧪 Automated Test Suite
 
-ClarityPad includes an automated test harness with **75 comprehensive tests** testing edge cases in `.md` file viewing, AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
+ClarityPad includes an automated test harness with **77 comprehensive tests** testing edge cases in `.md` file viewing, AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
 
 To run the test suite:
 
@@ -118,7 +118,7 @@ npm test
 node tests/test_claritypad.js
 ```
 
-### Test Coverage Breakdown (75 Tests across 20 Suites):
+### Test Coverage Breakdown (77 Tests across 20 Suites):
 - **Suite 1: Currency vs Math** — Prevents `$10 ... $5` from becoming broken math.
 - **Suite 2: Math Norms & Formula Delimiters** — Ensures `||x||` balances `\lVert` and `\rVert`.
 - **Suite 3: Code Blocks & Inline Code** — Ensures backticks and fenced code blocks remain untouched.
@@ -147,7 +147,7 @@ node tests/test_claritypad.js
 ```
 claritypad/
 ├── tests/
-│   └── test_claritypad.js    # Automated 75-assertion test suite
+│   └── test_claritypad.js    # Automated 77-assertion test suite
 ├── .gitignore                # Git ignore configuration
 ├── design.md                 # Design system specification (Liquid Glass UI tokens)
 ├── favicon.svg               # Apple macOS / iOS style vector SVG app icon

@@ -134,7 +134,7 @@
     }
 
     /* H/2 Capsule Geometry Rule */
-    button, select, label.toggle {
+    button, label.toggle {
       appearance: none;
       border: 1px solid var(--glass-border);
       background: var(--glass-surface-raised);
@@ -154,7 +154,7 @@
       white-space: nowrap;
     }
 
-    button:hover, select:hover, label.toggle:hover {
+    button:hover, label.toggle:hover {
       transform: translateY(-1px);
       border-color: var(--glass-border-strong);
       box-shadow: inset 0 1px 1px 0 var(--glass-border-specular), 0 6px 16px rgba(0,0,0,0.08);
@@ -176,16 +176,6 @@
     button.primary:hover {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
-    }
-
-    select {
-      padding-right: 28px;
-      background-image:
-        linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%),
-        linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%);
-      background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
-      background-size: 5px 5px, 5px 5px;
-      background-repeat: no-repeat;
     }
 
     label.toggle {
@@ -1548,7 +1538,6 @@
 
     /* Responsive */
     @media(max-width: 1080px) {
-      .toolbar select.desktop-only,
       .toolbar label.toggle.desktop-only {
         display: none;
       }
@@ -1653,11 +1642,6 @@
         <button class="primary" onclick="renderPreview()" title="Refresh Preview (Cmd/Ctrl + Enter)">Refresh</button>
         <button onclick="triggerFileOpen()" title="Open Markdown File (Cmd/Ctrl + O)">Open .md</button>
 
-        <select id="mathAlign" class="desktop-only" onchange="renderPreview()" title="Math Alignment">
-          <option value="left">Math: Left</option>
-          <option value="center">Math: Center</option>
-        </select>
-
         <label class="toggle desktop-only" title="Synchronize editor and preview scroll">
           <input id="syncScroll" type="checkbox" checked />
           Sync
@@ -1684,7 +1668,7 @@
             <button onclick="toggleReaderMode()">📖 Toggle Reader Mode (Cmd+E)</button>
             <button onclick="toggleTheme()">◐ Toggle Dark / Light Mode</button>
             <button id="mdModeBtn" onclick="toggleMarkdownMode()">⚡ AI Repair: Auto</button>
-            <button onclick="cycleMathAlign()">📐 Toggle Math Alignment</button>
+            <button id="mathAlignBtn" onclick="cycleMathAlign()">📐 Math Alignment: Left</button>
             <div class="menu-separator"></div>
             <button onclick="clearNote()">⌫ Clear Note</button>
           </div>
@@ -2048,11 +2032,15 @@
       return markdown;
     }
 
+    let mathAlignMode = "left";
+
+    function getMathDisplayClass() {
+      return mathAlignMode === "center" ? "math-display center" : "math-display";
+    }
+
     function restoreMathHtml(html, tokens) {
-      const alignEl = document.getElementById("mathAlign");
-      const centered = alignEl && alignEl.value === "center";
+      const cls = getMathDisplayClass();
       tokens.filter(item => item.display).forEach(function(item) {
-        const cls = centered ? "math-display center" : "math-display";
         const value = '<div class="' + cls + '" data-tex="' + escapeHtml(item.tex) + '">\\[' + escapeHtml(item.tex) + '\\]</div>';
         html = replaceAllLiteral(html, "<p>" + item.token + "</p>", value);
         html = replaceAllLiteral(html, item.token, value);
@@ -2218,9 +2206,7 @@
     }
 
     function mathBlock(f) {
-      const alignEl = document.getElementById("mathAlign");
-      const cls = (alignEl && alignEl.value === "center") ? "math-display center" : "math-display";
-      return `<div class="${cls}">$$\n${f}\n$$</div>`;
+      return `<div class="${getMathDisplayClass()}">$$\n${f}\n$$</div>`;
     }
 
     function splitTableRow(line) {
@@ -3465,10 +3451,14 @@ ${bodyTex}
     }
 
     function cycleMathAlign() {
-      const select = document.getElementById("mathAlign");
-      select.value = select.value === "center" ? "left" : "center";
+      mathAlignMode = mathAlignMode === "center" ? "left" : "center";
+      const btn = document.getElementById("mathAlignBtn");
+      if (btn) {
+        btn.textContent = mathAlignMode === "center" ? "📐 Math Alignment: Center" : "📐 Math Alignment: Left";
+      }
       renderPreview();
       closeMoreMenu();
+      showToast(mathAlignMode === "center" ? "Math alignment: Center." : "Math alignment: Left.");
     }
 
     let lastClearedContent = "";

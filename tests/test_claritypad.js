@@ -25,7 +25,6 @@ function runAllTests(htmlFilePath) {
     input: { value: '', addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
     preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
     previewShell: { addEventListener: () => {} },
-    mathAlign: { value: 'left' },
     syncScroll: { checked: true },
     moreMenu: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {} },
     moreButton: { setAttribute: () => {} },
@@ -552,6 +551,21 @@ function runAllTests(htmlFilePath) {
     convertedRichTex.includes("\\medskip\\hrule\\medskip"),
     `Result: ${convertedRichTex}`
   );
+
+  test("Toolbar Math Alignment select dropdown is removed without breaking More Menu alignment toggle",
+    !html.includes('id="mathAlign"') && !html.includes("<select") && html.includes("id=\"mathAlignBtn\"")
+  );
+
+  let toggledCenterOk = false;
+  if (typeof sandbox.cycleMathAlign === "function" && typeof sandbox.getMathDisplayClass === "function") {
+    const initialCls = sandbox.getMathDisplayClass();
+    sandbox.cycleMathAlign();
+    const centeredCls = sandbox.getMathDisplayClass();
+    sandbox.cycleMathAlign();
+    const restoredCls = sandbox.getMathDisplayClass();
+    toggledCenterOk = initialCls === "math-display" && centeredCls === "math-display center" && restoredCls === "math-display";
+  }
+  test("cycleMathAlign toggles math alignment cleanly between left and center", toggledCenterOk);
 
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
