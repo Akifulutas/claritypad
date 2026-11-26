@@ -504,7 +504,6 @@
       min-width: 0;
       min-height: 0;
       background: transparent;
-      scroll-behavior: smooth;
       position: relative;
     }
 
@@ -2665,6 +2664,7 @@
           .find(h => (h.id || "").toLowerCase() === lower) || null;
       }
       if (target && typeof target.scrollIntoView === "function") {
+        suppressScrollSync("both", 650);
         target.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     }
@@ -3050,42 +3050,58 @@
       let raw = marked.parse(doc.markdown);
       raw = restoreMathHtml(raw, doc.tokens);
 
-      if (window.MathJax && window.MathJax.typesetClear) {
-        try { window.MathJax.typesetClear([preview]); } catch (e) {}
-      }
+      const prevPreviewScrollTop = previewShell ? (previewShell.scrollTop || 0) : 0;
+      activeRenderCount++;
+      suppressScrollSync("preview", 300);
+      try {
+        if (window.MathJax && window.MathJax.typesetClear) {
+          try { window.MathJax.typesetClear([preview]); } catch (e) {}
+        }
 
-      preview.innerHTML = DOMPurify.sanitize(raw, {
-        ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "id", "disabled", "type", "checked", "align", "style"]
-      });
+        preview.innerHTML = DOMPurify.sanitize(raw, {
+          ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "id", "disabled", "type", "checked", "align", "style"]
+        });
 
-      enhancePreview();
+        enhancePreview();
+        if (previewShell && prevPreviewScrollTop > 0) {
+          previewShell.scrollTop = prevPreviewScrollTop;
+        }
 
-      const tasks = [];
-      tasks.push(renderMermaidDiagrams(sequence));
-      if (window.MathJax && window.MathJax.typesetPromise) {
-        tasks.push((async () => {
-          try {
-            await window.MathJax.typesetPromise([preview]);
-            if (sequence !== renderSequence) return;
-            const errors = preview.querySelectorAll("mjx-merror");
-            if (errors.length > 0) {
+        const tasks = [];
+        tasks.push(renderMermaidDiagrams(sequence));
+        if (window.MathJax && window.MathJax.typesetPromise) {
+          tasks.push((async () => {
+            try {
+              await window.MathJax.typesetPromise([preview]);
+              if (sequence !== renderSequence) return;
+              const errors = preview.querySelectorAll("mjx-merror");
+              if (errors.length > 0) {
+                mathStatusDot.classList.add("error");
+                mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
+              } else {
+                mathStatusDot.classList.remove("error");
+                mathStatusDot.title = "All formulas compiled cleanly";
+              }
+            } catch (e) {
+              console.error("MathJax typeset error:", e);
               mathStatusDot.classList.add("error");
-              mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
-            } else {
-              mathStatusDot.classList.remove("error");
-              mathStatusDot.title = "All formulas compiled cleanly";
+              mathStatusDot.title = "Formula compilation error";
             }
-          } catch (e) {
-            console.error("MathJax typeset error:", e);
-            mathStatusDot.classList.add("error");
-            mathStatusDot.title = "Formula compilation error";
-          }
-        })());
-      }
-      await Promise.all(tasks);
-      const findInputEl = document.getElementById("findInput");
-      if (findInputEl && findInputEl.value && document.getElementById("findBar")?.classList.contains("open")) {
-        runFindInPreview(findInputEl.value);
+          })());
+        }
+        await Promise.all(tasks);
+        if (sequence !== renderSequence) return;
+        suppressScrollSync("preview", 200);
+        if (previewShell && prevPreviewScrollTop > 0) {
+          previewShell.scrollTop = prevPreviewScrollTop;
+        }
+        const findInputEl = document.getElementById("findInput");
+        if (findInputEl && findInputEl.value && document.getElementById("findBar")?.classList.contains("open")) {
+          runFindInPreview(findInputEl.value, false);
+        }
+      } finally {
+        activeRenderCount = Math.max(0, activeRenderCount - 1);
+        suppressScrollSync("preview", 200);
       }
     }
 
@@ -3497,6 +3513,8 @@ ${bodyTex}
           hideEditor();
         }
         await renderPreview();
+        suppressScrollSync("both", 150);
+        if (input) input.scrollTop = 0;
         if (previewShell) previewShell.scrollTop = 0;
         showToast(`✓ Opened ${name} (Cmd+E to edit)`, 3500);
       } catch (e) {
@@ -3586,10 +3604,11 @@ ${bodyTex}
       }
     }
 
-    function highlightCurrentFindMatch() {
+    function highlightCurrentFindMatch(shouldScroll = true) {
       findMatches.forEach((m, i) => m.classList.toggle("current", i === findCurrentIdx));
       const active = findMatches[findCurrentIdx];
-      if (active && typeof active.scrollIntoView === "function") {
+      if (shouldScroll && active && typeof active.scrollIntoView === "function") {
+        suppressScrollSync("preview", 650);
         active.scrollIntoView({ behavior: "smooth", block: "center" });
       }
       updateFindCounter();
@@ -3598,10 +3617,10 @@ ${bodyTex}
     function stepFindMatch(delta) {
       if (!findMatches.length) return;
       findCurrentIdx = (findCurrentIdx + delta + findMatches.length) % findMatches.length;
-      highlightCurrentFindMatch();
+      highlightCurrentFindMatch(true);
     }
 
-    function runFindInPreview(query) {
+    function runFindInPreview(query, shouldScroll = true) {
       clearFindMarks();
       const q = (query || "").trim();
       if (!q || typeof document.createTreeWalker !== "function") {
@@ -3649,7 +3668,7 @@ ${bodyTex}
 
       if (findMatches.length > 0) {
         findCurrentIdx = 0;
-        highlightCurrentFindMatch();
+        highlightCurrentFindMatch(shouldScroll);
       } else {
         updateFindCounter();
       }
@@ -3689,6 +3708,7 @@ ${bodyTex}
 
     // Preview Reading Progress, Back-to-Top & Outline Scroll-Spy
     function scrollToPreviewTop() {
+      suppressScrollSync("both", 650);
       if (previewShell && typeof previewShell.scrollTo === "function") {
         previewShell.scrollTo({ top: 0, behavior: "smooth" });
       } else if (previewShell) {
@@ -3728,19 +3748,46 @@ ${bodyTex}
       });
     }
 
-    // Synchronized scrolling
+    // Synchronized scrolling (with loop & render-clamp suppression)
     let isSyncing = false;
+    let activeRenderCount = 0;
+    const syncSuppressUntil = { input: 0, preview: 0 };
+
+    function suppressScrollSync(pane, durationMs = 150) {
+      const until = Date.now() + durationMs;
+      if (pane === "both") {
+        syncSuppressUntil.input = Math.max(syncSuppressUntil.input, until);
+        syncSuppressUntil.preview = Math.max(syncSuppressUntil.preview, until);
+      } else if (pane === "input" || pane === "preview") {
+        syncSuppressUntil[pane] = Math.max(syncSuppressUntil[pane], until);
+      }
+    }
+
     function syncScroll(source, target) {
       const syncToggle = document.getElementById("syncScroll");
       if (!syncToggle || !syncToggle.checked || isSyncing) return;
+      if (source === previewShell && activeRenderCount > 0) return;
+      const sourceKey = source === input ? "input" : "preview";
+      const targetKey = target === input ? "input" : "preview";
+      if (Date.now() < syncSuppressUntil[sourceKey]) return;
+
       isSyncing = true;
       window.requestAnimationFrame(() => {
-        const maxS = source.scrollHeight - source.clientHeight;
-        const maxT = target.scrollHeight - target.clientHeight;
-        if (maxS > 0 && maxT > 0) {
-          target.scrollTop = (source.scrollTop / maxS) * maxT;
+        try {
+          if (source === previewShell && activeRenderCount > 0) return;
+          if (Date.now() < syncSuppressUntil[sourceKey]) return;
+          const maxS = source.scrollHeight - source.clientHeight;
+          const maxT = target.scrollHeight - target.clientHeight;
+          if (maxS > 0 && maxT > 0) {
+            const nextTop = (source.scrollTop / maxS) * maxT;
+            if (Math.abs(target.scrollTop - nextTop) >= 1) {
+              suppressScrollSync(targetKey, 120);
+              target.scrollTop = nextTop;
+            }
+          }
+        } finally {
+          isSyncing = false;
         }
-        isSyncing = false;
       });
     }
 
@@ -3831,6 +3878,7 @@ ${bodyTex}
     }
 
     function scrollToEditorIndex(idx) {
+      suppressScrollSync("input", 150);
       if (typeof window.getComputedStyle === "function" && document.body && document.body.appendChild) {
         try {
           const style = window.getComputedStyle(input);
@@ -3953,6 +4001,7 @@ ${bodyTex}
           if (typeof input.setSelectionRange === "function") {
             input.setSelectionRange(idx, idx + rawLine.length);
           }
+          suppressScrollSync("both", 650);
           scrollToEditorIndex(idx);
           scrollToPreviewAnchor(slugifyHeading(cleanTitle || rawLine.replace(/^#{1,6}\s+/, "")));
           return;

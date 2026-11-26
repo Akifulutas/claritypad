@@ -22,9 +22,9 @@ function runAllTests(htmlFilePath) {
   };
 
   const mockElements = {
-    input: { value: '', addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
+    input: { value: '', scrollTop: 0, scrollHeight: 1000, clientHeight: 400, addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
     preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
-    previewShell: { addEventListener: () => {} },
+    previewShell: { scrollTop: 0, scrollHeight: 2200, clientHeight: 400, addEventListener: () => {} },
     syncScroll: { checked: true },
     moreMenu: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {} },
     moreButton: { setAttribute: () => {} },
@@ -573,6 +573,35 @@ function runAllTests(htmlFilePath) {
 
   test("Toolbar Command Palette button clutter is removed while Cmd+K shortcut stays active",
     !html.includes(">⌘K</button>") && html.includes("toggleCommandPalette") && html.includes('e.key === "k"')
+  );
+
+  const previewShellCssMatch = html.match(/\.preview-shell\s*\{[^}]*\}/);
+  test("Preview shell omits global smooth scrolling so syncScroll cannot trigger feedback loops",
+    Boolean(previewShellCssMatch && !previewShellCssMatch[0].includes("scroll-behavior: smooth"))
+  );
+
+  let antiLoopSyncOk = false;
+  if (typeof sandbox.syncScroll === "function" && typeof sandbox.suppressScrollSync === "function") {
+    const origRaf = sandbox.window.requestAnimationFrame;
+    sandbox.window.requestAnimationFrame = fn => fn();
+    try {
+      mockElements.input.scrollTop = 300;
+      mockElements.previewShell.scrollTop = 0;
+      sandbox.syncScroll(mockElements.input, mockElements.previewShell);
+      const syncedPreviewTop = mockElements.previewShell.scrollTop;
+      // Simulate immediate browser scroll event on previewShell bouncing back to input
+      mockElements.previewShell.scrollTop = 100;
+      sandbox.syncScroll(mockElements.previewShell, mockElements.input);
+      const bouncedInputTop = mockElements.input.scrollTop;
+      antiLoopSyncOk = syncedPreviewTop === 900 && bouncedInputTop === 300;
+    } finally {
+      sandbox.window.requestAnimationFrame = origRaf;
+    }
+  }
+  test("syncScroll suppresses reverse ping-pong scroll events on target pane", antiLoopSyncOk);
+
+  test("renderPreview suppresses preview-to-editor sync and skips Find auto-scroll during re-render",
+    html.includes("activeRenderCount++") && html.includes("runFindInPreview(findInputEl.value, false)")
   );
 
   console.log(`\n======================================================`);
