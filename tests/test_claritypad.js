@@ -604,6 +604,10 @@ function runAllTests(htmlFilePath) {
     html.includes("activeRenderCount++") && html.includes("runFindInPreview(findInputEl.value, false)")
   );
 
+  test("Header brand badge clutter is removed while brand mark and title stay intact",
+    !html.includes("brand-badge") && !html.includes("AI Math & Note") && html.includes('class="brand-title">ClarityPad</h1>')
+  );
+
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
   console.log(`======================================================\n`);
