@@ -25,7 +25,26 @@ function runAllTests(htmlFilePath) {
     input: { value: '', scrollTop: 0, scrollHeight: 1000, clientHeight: 400, addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
     preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
     previewShell: { scrollTop: 0, scrollHeight: 2200, clientHeight: 400, addEventListener: () => {} },
-    syncScroll: { checked: true },
+    syncScroll: {
+      attributes: { 'aria-pressed': 'true' },
+      classes: new Set(['toggle-btn', 'desktop-only', 'active']),
+      classList: {
+        add: function(c) { mockElements.syncScroll.classes.add(c); },
+        remove: function(c) { mockElements.syncScroll.classes.delete(c); },
+        toggle: function(c, force) {
+          if (force === undefined) {
+            if (mockElements.syncScroll.classes.has(c)) mockElements.syncScroll.classes.delete(c);
+            else mockElements.syncScroll.classes.add(c);
+          } else if (force) {
+            mockElements.syncScroll.classes.add(c);
+          } else {
+            mockElements.syncScroll.classes.delete(c);
+          }
+        },
+        contains: function(c) { return mockElements.syncScroll.classes.has(c); }
+      },
+      setAttribute: function(k, v) { mockElements.syncScroll.attributes[k] = String(v); }
+    },
     moreMenu: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {} },
     moreButton: { setAttribute: () => {} },
     wrap: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } },
@@ -636,6 +655,39 @@ function runAllTests(htmlFilePath) {
     html.includes("pendingRenderScrollTop = null") &&
     html.includes("scrollElementInPreview(")
   );
+
+  test("Toolbar Sync control is a color-changing capsule button instead of a checkbox",
+    !html.includes('<input id="syncScroll" type="checkbox"') &&
+    html.includes('<button id="syncScroll"') &&
+    html.includes("toggle-btn desktop-only active") &&
+    html.includes("button.toggle-btn.active")
+  );
+
+  let syncToggleButtonOk = false;
+  if (typeof sandbox.toggleSyncScroll === "function" && typeof sandbox.syncScroll === "function") {
+    const origRaf = sandbox.window.requestAnimationFrame;
+    sandbox.window.requestAnimationFrame = fn => fn();
+    try {
+      // Turn off sync via button toggle
+      sandbox.toggleSyncScroll();
+      const offClass = !mockElements.syncScroll.classList.contains("active");
+      const offAria = mockElements.syncScroll.attributes["aria-pressed"] === "false";
+      mockElements.input.scrollTop = 300;
+      mockElements.previewShell.scrollTop = 0;
+      sandbox.syncScroll(mockElements.input, mockElements.previewShell);
+      const skippedWhileOff = mockElements.previewShell.scrollTop === 0;
+      // Turn back on via button toggle
+      sandbox.toggleSyncScroll();
+      const onClass = mockElements.syncScroll.classList.contains("active");
+      const onAria = mockElements.syncScroll.attributes["aria-pressed"] === "true";
+      sandbox.syncScroll(mockElements.input, mockElements.previewShell);
+      const syncedWhileOn = mockElements.previewShell.scrollTop === 900;
+      syncToggleButtonOk = offClass && offAria && skippedWhileOff && onClass && onAria && syncedWhileOn;
+    } finally {
+      sandbox.window.requestAnimationFrame = origRaf;
+    }
+  }
+  test("toggleSyncScroll toggles active state, aria-pressed, and syncScroll behavior", syncToggleButtonOk);
 
   console.log(`\n======================================================`);
   console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
