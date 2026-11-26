@@ -1,7 +1,7 @@
 {
   "name": "claritypad",
-  "version": "5.4.0",
-  "description": "The Apple-grade Math & Markdown Notebook for AI outputs (ChatGPT, Claude, Gemini, DeepSeek)",
+  "version": "5.5.0",
+  "description": "The Apple-grade Math & Markdown Notebook & .md Reader for AI outputs (ChatGPT, Claude, Gemini, DeepSeek)",
   "main": "index.html",
   "scripts": {
     "test": "node tests/test_claritypad.js"

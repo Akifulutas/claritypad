@@ -25,7 +25,6 @@ function runAllTests(htmlFilePath) {
     input: { value: '', addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
     preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
     previewShell: { addEventListener: () => {} },
-    densityMode: { value: 'normal' },
     mathAlign: { value: 'left' },
     syncScroll: { checked: true },
     moreMenu: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {} },
@@ -247,7 +246,7 @@ function runAllTests(htmlFilePath) {
   test("Autosave storage key is configured", html.includes("localStorage.setItem") && html.includes("clarityPadText"));
   test("Print stylesheet is defined with @media print", html.includes("@media print"));
   test("Responsive breakpoints are defined", html.includes("@media(max-width:"));
-  test("Demo sample presets are included", html.includes("loadPresetSample") || html.includes("PRESETS") || html.includes("loadSample"));
+  test("Preset and density dropdown clutter are removed and Clear Note with Undo is present", !html.includes("sampleSelect") && !html.includes("const PRESETS") && !html.includes("densityMode") && !html.includes("cycleDensity") && html.includes("clearNote") && html.includes("empty-state"));
   test("Markdown download feature is implemented", html.includes("downloadMarkdown"));
   test("Tab key indentation support in textarea", html.includes("keydown") && (html.includes("Tab") || html.includes("key === 'Tab'")));
   test("Apple-grade vector SVG brand mark and favicon are defined", html.includes("favicon.svg") && html.includes("cpBg"));
@@ -414,8 +413,8 @@ function runAllTests(htmlFilePath) {
   test("Display math containers include data-tex attribute for 1-click clipboard copy",
     html.includes('data-tex="') && html.includes(".math-copy-btn")
   );
-  test("Command Palette includes DeepSeek preset and execution handler",
-    html.includes("load-deepseek") && html.includes("DeepSeek-R1")
+  test("Command Palette is free of preset clutter and exposes Clear Note action",
+    !html.includes("load-deepseek") && !html.includes("load-dl") && html.includes("clear-note")
   );
 
   // --- SUITE 18: Overleaf-grade Ergonomics (LaTeX Export, SyncTeX Jump & Snippets) ---
@@ -460,6 +459,98 @@ function runAllTests(htmlFilePath) {
     html.includes("cmdDynamicHeadings") &&
     html.includes("updatePaletteHeadings") &&
     html.includes("jumpToHeading")
+  );
+
+  // --- SUITE 19: Clean Markdown (.md) Fidelity & Pipeline Hardening ---
+  console.log(`\n[Suite 19: Clean Markdown (.md) Fidelity & Pipeline Hardening]`);
+
+  const alignedJavaBlock = [
+    "```java",
+    "classdiagram Vorlesungsverwaltung {",
+    "  interface Veranstaltung {                   // Empty interface",
+    "    boolean registrieren(Person teilnehmer);  // Semicolon end",
+    "  }",
+    "}",
+    "```"
+  ].join("\n");
+  const alignedJavaOut = sandbox.preprocess(alignedJavaBlock);
+  test("Aligned code comments inside fenced code blocks are never converted into GFM tables",
+    !alignedJavaOut.includes("| interface Veranstaltung { |") && !alignedJavaOut.includes("| --- |") && alignedJavaOut.includes("boolean registrieren(Person teilnehmer);"),
+    `Result: ${alignedJavaOut}`
+  );
+
+  const structuredMdSample = "# Main Title\n\n## Section One\n\n1. First step\n  1. Nested step\n2. Second step";
+  const structuredMdOut = sandbox.preprocess(structuredMdSample);
+  test("Structured Markdown documents preserve ordered lists without promoting items to H2 headings",
+    !structuredMdOut.includes("## 1. First step") && !structuredMdOut.includes("## 1. Nested step") && structuredMdOut.includes("1. First step"),
+    `Result: ${structuredMdOut}`
+  );
+
+  const dollarSafeMd = "Use `$$x$$` for display math:\n\n$$\nE = mc^2\n$$";
+  const dollarSafeOut = sandbox.preprocess(dollarSafeMd);
+  test("replaceAll preserves literal $$ delimiters in both inline code and restored display math",
+    dollarSafeOut.includes("`$$x$$`") && dollarSafeOut.includes("$$\nE = mc^2\n$$"),
+    `Result: ${dollarSafeOut}`
+  );
+
+  const proseGuardMd = "**Format:** UTF-8\n\n2025-11-26\n\nCheck test_claritypad and use_case in prose.";
+  const proseGuardOut = sandbox.preprocess(proseGuardMd);
+  test("Markdown prose labels with hyphens, ISO dates, and snake_case identifiers stay plain prose",
+    !proseGuardOut.includes("$UTF-8$") && !proseGuardOut.includes("2025-11-26\n$$") && !proseGuardOut.includes("$test_claritypad$") && !proseGuardOut.includes("$use_case$"),
+    `Result: ${proseGuardOut}`
+  );
+
+  const yamlAndQuoteMd = "---\ntitle: Softwaretechnik\ntags: rwth\n---\n\n> $$\n> a + b = c\n> $$\n\n| Function | Expression | Check |\n| :--- | :--- | :--- |\n| `checkOr` | `!a \\|\\| b` | $u \\text{ dom } v$ |";
+  const yamlPrepared = sandbox.prepareDocument(yamlAndQuoteMd);
+  test("YAML frontmatter renders as collapsible card without polluting prose",
+    yamlPrepared.markdown.includes('class="yaml-frontmatter"') && yamlPrepared.markdown.includes("Softwaretechnik"),
+    `Result: ${yamlPrepared.markdown}`
+  );
+  test("Blockquoted display math strips inner '>' markers inside LaTeX payload",
+    yamlPrepared.tokens.some(t => t.display && t.tex === "a + b = c"),
+    `Tokens: ${JSON.stringify(yamlPrepared.tokens)}`
+  );
+  const quotedDisplayOut = sandbox.preprocess("> $$\n> a + b = c\n> $$");
+  test("Blockquoted display math is not double-wrapped inside math-display divs",
+    !quotedDisplayOut.includes("<div class=\"math-display\">") && quotedDisplayOut.includes("a + b = c"),
+    `Result: ${quotedDisplayOut}`
+  );
+
+  // --- SUITE 20: Mermaid Diagrams, Turkish/German Anchors, Outline & File Open ---
+  console.log(`\n[Suite 20: Mermaid, Heading Slugs, Outline, Search & File Drop]`);
+
+  test("GitHub Unicode slugifier matches Turkish & German TOC anchor links",
+    sandbox.slugifyHeading &&
+    sandbox.slugifyHeading("İçindekiler") === "içindekiler" &&
+    sandbox.slugifyHeading("Bölüm 0: Büyük Resim — Ders Mimarisi, Sınav Evrimi ve Resmi RWTH Puanlama Kuralları") === "bölüm-0-büyük-resim--ders-mimarisi-sınav-evrimi-ve-resmi-rwth-puanlama-kuralları" &&
+    sandbox.slugifyHeading("Bölüm 6: Yazılım Mimarisi, Tasarım Prensipleri, Bileşenler ve Desenler (Entwurfs- & Analysemuster)") === "bölüm-6-yazılım-mimarisi-tasarım-prensipleri-bileşenler-ve-desenler-entwurfs---analysemuster" &&
+    sandbox.slugifyHeading("Ek B: Almanca–Türkçe Softwaretechnik Teknik Terminoloji Sözlüğü") === "ek-b-almancatürkçe-softwaretechnik-teknik-terminoloji-sözlüğü"
+  );
+
+  test("Mermaid diagram engine, syntax highlighting, and zoom lightbox modal are integrated",
+    html.includes("mermaid@11") &&
+    html.includes("highlight.min.js") &&
+    html.includes("renderMermaidDiagrams") &&
+    html.includes("openDiagramModal") &&
+    html.includes("securityLevel: \"strict\"")
+  );
+
+  test("Outline drawer, scroll-spy, in-preview Find bar, and .md file drag-and-drop are implemented",
+    html.includes("outlineDrawer") &&
+    html.includes("findBar") &&
+    html.includes("runFindInPreview") &&
+    html.includes("loadMarkdownFile") &&
+    html.includes("dropOverlay")
+  );
+
+  const texWithMermaid = "#### Subsection 4\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nUse `foo_bar` here.\n\n---";
+  const convertedRichTex = sandbox.convertMarkdownToTex ? sandbox.convertMarkdownToTex(texWithMermaid) : "";
+  test("LaTeX export handles H4 paragraphs, inline code, horizontal rules, and Mermaid placeholders cleanly",
+    convertedRichTex.includes("\\paragraph{Subsection 4}") &&
+    !convertedRichTex.includes("language=mermaid") &&
+    convertedRichTex.includes("\\texttt{foo\\_bar}") &&
+    convertedRichTex.includes("\\medskip\\hrule\\medskip"),
+    `Result: ${convertedRichTex}`
   );
 
   console.log(`\n======================================================`);

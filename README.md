@@ -4,8 +4,8 @@
 
 # ClarityPad 🖋️📐
 
-> **The Apple-grade Math & Markdown Notebook for AI Outputs (ChatGPT, Claude, Gemini, DeepSeek).**  
-> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, and an automated 64-assertion test suite. Instantly parses, repairs, and renders messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes with live preview and one-click export.
+> **The Apple-grade Math & Markdown Notebook & Reader for AI Outputs & `.md` Files.**  
+> Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, Mermaid diagram rendering, syntax highlighting, and an automated 75-assertion test suite. Instantly renders full `.md` textbooks and converts messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality notes.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Design: Liquid Glass](https://img.shields.io/badge/Design-Liquid%20Glass%20UI-blueviolet.svg)](design.md)
@@ -41,23 +41,29 @@ When copying technical explanations, mathematical derivations, or benchmark tabl
   - Intelligently isolates currency amounts (`$15.50 and $3.00`) from math formulas.
   - Formats piecewise `\begin{cases}` into clean LaTeX arrays.
   - Translates unicode mathematical symbols (`→`, `←`, `≥`, `≤`, `≠`, `≈`, `∞`, `·`, `×`) into standard TeX.
-- 💡 **AI Reasoning `<think>` Blocks & GitHub Callouts**:
-  - Automatically transforms `<think>...</think>` reasoning streams from **DeepSeek-R1**, **o1**, and **Claude 3.7** into collapsible Liquid Glass thinking cards.
-  - Renders standard GitHub / AI admonitions (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) with distinctive color-coded specular badges.
+- 💡 **Full `.md` Reader, Mermaid Diagrams & AI Reasoning Blocks**:
+  - **Mermaid Diagram Engine (`v11`)**: Automatically renders `flowchart`, `classDiagram`, `stateDiagram-v2`, `sequenceDiagram`, and `erDiagram` blocks into Light/Dark-synchronized SVGs with Source/Diagram toggle, Copy, SVG Download, and Fullscreen Pan/Zoom Lightbox.
+  - **GitHub-Compatible Anchor Links & Outline Drawer**: Unicode-accurate slugification (including Turkish & German characters) makes Markdown Table of Contents links work smoothly alongside a toggleable `H1`–`H4` Document Outline with live scroll-spy.
+  - **Syntax Highlighting & Full Typography**: Highlights fenced code blocks via `highlight.js` and renders `H1`–`H6`, nested lists, task lists, YAML frontmatter cards, `<mark>`, `<kbd>`, `<u>`, images, and wide scrollable tables.
+  - **Native `.md` File Loading & In-Preview Search**: Open local `.md` files via `Open .md` (`Cmd + O`) or full-window drag-and-drop, and search rendered previews cleanly with `Cmd + Shift + F` (live match counter + *"No results"* state).
+  - Automatically transforms `<think>...</think>` reasoning streams from **DeepSeek-R1**, **o1**, and **Claude 3.7** into collapsible Liquid Glass thinking cards, plus GitHub admonitions (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`).
 - 📋 **Interactive Formula & Code Actions**:
   - **1-Click Copy LaTeX**: Hovering any compiled display math block reveals an instant "Copy LaTeX" button reading from the formula's pristine `data-tex` attribute.
   - Code blocks include a language indicator badge and an instant "Copy" button.
 - 📊 **Table Auto-Converter & Real-time Token Estimator**:
-  - Converts tab-separated or multi-space column data (from 2 to 50+ columns) directly into GFM Markdown tables.
+  - Converts tab-separated or multi-space column data (from 2 to 50+ columns) directly into GFM Markdown tables without corrupting fenced code blocks.
   - Live character, word, and estimated LLM token counter (`Math.round(chars / 3.8)`).
 - 📐 **The 8-State Matrix**:
   - Interactive coverage for **Empty**, **Loading**, **Success**, **Error (Actionable LaTeX warning)**, **No Results**, **Disabled**, **Confirmation (5s Undo)**, and **Recovery**.
 - ⚡ **Dual-Pane Synchronized Scrolling & Reader Mode**:
-  - Smooth, jitter-free scroll synchronization between the Markdown editor and preview pane.
+  - Smooth, jitter-free scroll synchronization between the Markdown editor and preview pane, plus a reading progress bar and Back-to-Top button.
   - One-click collapse of the editor (`Cmd / Ctrl + E`) for full-width reading.
 - ⌨️ **Developer-Friendly Keyboard Ergonomics**:
+  - `Cmd / Ctrl + O`: Open a local `.md` / `.markdown` / `.txt` file.
+  - `Cmd / Ctrl + Shift + O`: Toggle Document Outline drawer.
+  - `Cmd / Ctrl + Shift + F`: Find in Preview (`Cmd / Ctrl + F` in Reader Mode).
   - `Tab`: Indent 2 spaces (`Shift + Tab` unindents).
-  - `Cmd / Ctrl + K`: Floating Command Palette with quick preset loading (Deep Learning, DeepSeek-R1).
+  - `Cmd / Ctrl + K`: Floating Command Palette (Snippets, Full Heading Jump, Clear Note, Theme & Reader Mode).
   - `Cmd / Ctrl + S`: Instant manual save confirmation.
   - `Cmd / Ctrl + Enter`: Force re-render preview.
   - `Cmd / Ctrl + E`: Toggle Reader Mode.
@@ -65,11 +71,11 @@ When copying technical explanations, mathematical derivations, or benchmark tabl
   - `Cmd / Ctrl + I`: Wrap in `*italic*`.
   - `Cmd / Ctrl + M`: Wrap in `$math$`.
 - 🎯 **Overleaf-Grade Ergonomics (SyncTeX Jump & LaTeX Export)**:
-  - **SyncTeX Double-Click to Jump**: Double-clicking any equation, heading, code block, or paragraph in the preview pane instantly scrolls the editor and places the caret directly on that exact line.
+  - **SyncTeX Double-Click to Jump**: Double-clicking any equation, diagram, heading, code block, or paragraph in the preview pane instantly scrolls the editor and places the caret directly on that exact line.
   - **Jump-to-Error**: Clicking the pulsating red status dot or any inline formula error instantly focuses and highlights the broken formula in the editor with an actionable toast hint.
   - **Standalone LaTeX (`.tex`) Export**: Exports publication-ready, compilable `.tex` files configured with standard `amsmath`, `amssymb`, `hyperref`, and `listings` packages—100% compatible with Overleaf, TeX Live, and MacTeX.
   - **Math Snippets in Command Palette**: Instant insertion of $2\times2$ and $3\times3$ matrices, piecewise cases, and aligned equation systems via `Cmd + K` without adding visual button clutter.
-  - **Dynamic Table of Contents (Outline)**: `Cmd + K` dynamically indexes all document headings (`#`, `##`, `###`) for zero-click section jumping.
+  - **Dynamic Table of Contents (Outline)**: `Cmd + K` and the Outline drawer dynamically index document headings (`H1`–`H4`) across the entire document without touching code fences.
 - 📤 **One-Click Exports**:
   - **Copy Cleaned Markdown**: Exports standard, cleaned GitHub Flavored Markdown with proper `$$` and `$` delimiters.
   - **Download Markdown (`.md`)**: Save the note directly to your filesystem.
@@ -100,7 +106,7 @@ No build tools, bundlers, or servers required!
 
 ## 🧪 Automated Test Suite
 
-ClarityPad includes an automated test harness with **64 comprehensive tests** testing edge cases in AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
+ClarityPad includes an automated test harness with **75 comprehensive tests** testing edge cases in `.md` file viewing, AI outputs, formula detection, table formatting, security, responsive layouts, and Liquid Glass design tokens.
 
 To run the test suite:
 
@@ -112,7 +118,7 @@ npm test
 node tests/test_claritypad.js
 ```
 
-### Test Coverage Breakdown (64 Tests across 18 Suites):
+### Test Coverage Breakdown (75 Tests across 20 Suites):
 - **Suite 1: Currency vs Math** — Prevents `$10 ... $5` from becoming broken math.
 - **Suite 2: Math Norms & Formula Delimiters** — Ensures `||x||` balances `\lVert` and `\rVert`.
 - **Suite 3: Code Blocks & Inline Code** — Ensures backticks and fenced code blocks remain untouched.
@@ -123,14 +129,16 @@ node tests/test_claritypad.js
 - **Suite 8: Comparison Operators** — Preserves `<` and `>` without HTML/DOMPurify stripping.
 - **Suite 9: Unicode Math Translations** — Converts unicode arrows, inequalities, and dots.
 - **Suite 10: Security & XSS** — Verifies DOMPurify sanitization and `rel="noopener noreferrer"`.
-- **Suite 11: Architecture, Shortcuts & Brand Icon** — Tests autosave, print styles, Tab key indentation, and vector SVG favicon/brand mark.
+- **Suite 11: Architecture, Shortcuts & Brand Icon** — Tests autosave, print styles, Tab key indentation, clean empty-state architecture without preset clutter, and vector SVG favicon/brand mark.
 - **Suite 12: Liquid Glass UI & Minimalist Architecture** — Verifies material physics, H/2 geometry, distraction-free layout (no debug banners or clutter bars), and 5-second Undo confirmation toast.
 - **Suite 13: Deterministic Audit Bug Fixes & Heuristics** — Validates math within markdown tables, signed deltas, English prose heuristics ('Set/Let'), preserved user HTML wrappers, 3-column cases environments, safe storage fallback resilience, and bold labels with LaTeX formulas.
 - **Suite 14: Multi-line LaTeX Matrix Environments** — Tests `pmatrix`, `bmatrix`, decimal matrix cells, and prevents row corruption into headings.
 - **Suite 15: AI Reasoning `<think>` Blocks** — Verifies DeepSeek-R1 / o1 collapsible thinking cards and formula containment.
 - **Suite 16: Blockquote Math & Admonitions** — Tests blockquote prefix isolation and GitHub callouts.
-- **Suite 17: Token Estimation & Copy LaTeX Attribute** — Verifies token heuristics, `data-tex` attributes, and Command Palette shortcuts.
+- **Suite 17: Token Estimation & Copy LaTeX Attribute** — Verifies token heuristics, `data-tex` attributes, and Command Palette actions.
 - **Suite 18: Overleaf-grade Ergonomics** — Verifies standalone `.tex` document conversion, More menu / Command palette export bindings, $2\times2$ / $3\times3$ / cases / aligned snippet templates, SyncTeX double-click jump to editor line, Jump-to-Error interaction, and dynamic document outline headings.
+- **Suite 19: Clean Markdown (`.md`) Fidelity & Pipeline Hardening** — Verifies code fence isolation against aligned comments, ordered list protection, literal `$$` preservation across `replaceAll`, prose/date/snake_case guards, YAML frontmatter cards, and blockquoted display math.
+- **Suite 20: Mermaid Diagrams, Turkish/German Anchors, Outline & File Open** — Verifies GitHub Unicode heading slugification, Mermaid strict SVG rendering + zoom modal integration, highlight.js integration, Outline drawer, in-preview Find bar, `.md` drag-and-drop, and enhanced LaTeX export.
 
 ---
 
@@ -139,9 +147,8 @@ node tests/test_claritypad.js
 ```
 claritypad/
 ├── tests/
-│   └── test_claritypad.js    # Automated 64-assertion test suite
+│   └── test_claritypad.js    # Automated 75-assertion test suite
 ├── .gitignore                # Git ignore configuration
-├── claritypad-release-v4.html# Synchronized release file
 ├── design.md                 # Design system specification (Liquid Glass UI tokens)
 ├── favicon.svg               # Apple macOS / iOS style vector SVG app icon
 ├── index.html                # Main application file (Zero build)
@@ -156,9 +163,12 @@ claritypad/
 
 | Shortcut | Action |
 | :--- | :--- |
+| `Cmd / Ctrl + O` | Open local `.md` / `.markdown` / `.txt` file |
+| `Cmd / Ctrl + Shift + O` | Toggle Document Outline (TOC) drawer |
+| `Cmd / Ctrl + Shift + F` | Find in rendered preview (`Cmd+F` inside Reader Mode) |
 | `Tab` | Indent line / selection by 2 spaces |
 | `Shift + Tab` | Unindent line / selection by 2 spaces |
-| `Cmd / Ctrl + K` | Open Floating Command Palette (Presets, Snippets, Section Jump) |
+| `Cmd / Ctrl + K` | Open Floating Command Palette (Snippets, Clear Note, Section Jump) |
 | `Cmd / Ctrl + S` | Save note immediately with toast confirmation |
 | `Cmd / Ctrl + Enter` | Force refresh preview |
 | `Cmd / Ctrl + E` | Toggle Reader Mode (hide/show input editor) |
@@ -167,7 +177,7 @@ claritypad/
 | `Cmd / Ctrl + M` | Wrap selected text in `$math$` |
 | `Alt + T` / `Cmd + Alt + T` | Download note as compilable Overleaf-grade LaTeX (`.tex`) |
 | `Double Click` (in preview) | SyncTeX Jump: focuses and scrolls editor to matching element |
-| `Esc` | Close dropdown menus and command palette |
+| `Esc` | Close diagram modal, Find bar, menus, and Command Palette |
 
 ---
 

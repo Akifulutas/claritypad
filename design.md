@@ -135,11 +135,11 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
 | State | Design & Behavioral Rule | ClarityPad AI Notebook Implementation |
 | :--- | :--- | :--- |
-| **1. Empty** | Minimalist focused greeting and onboarding state. | *"Paste output from ChatGPT, Claude, Gemini, or load a preset sample."* |
+| **1. Empty** | Minimalist focused greeting and onboarding state. | *"Paste AI math or Markdown in the editor to preview instantly."* |
 | **2. Loading** | Real-time live compilation & save state. | Debounced amber status dot indicator (`saving` / `rendering`). |
 | **3. Success** | Emerald status badge and formula counter. | `● All Formulas Compiled Cleanly (14 Formulas)` |
 | **4. Error** | Actionable LaTeX syntax error badge and hints. | Red status dot warning and `2 Formula Syntax Errors (Review)`. |
-| **5. No Results** | Search / filter empty state. | Suggestion to clear search filter when no matched query exists in document. |
+| **5. No Results** | Search / filter empty state. | Live in-preview Find Bar (`Cmd+Shift+F`) showing *"No results"* badge when no match exists in document. |
 | **6. Disabled** | Micro-hint when editing is locked. | Read-only lock indicator when full-width Reader Mode is engaged. |
 | **7. Confirmation** | 5-second non-blocking Undo window for destructive actions. | **5-Second "Undo (5s)"** floating toast notification when note is cleared. |
 | **8. Recovery** | Resilient session recovery across disruptions. | Automatic instant restoration of last session from `localStorage`. |

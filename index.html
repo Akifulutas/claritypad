@@ -8,9 +8,11 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="favicon.svg" />
 
-  <!-- External Libraries for Math & Markdown Engine -->
+  <!-- External Libraries for Math, Markdown, Diagrams & Syntax Highlighting -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script id="mermaid-script" defer src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script id="hljs-script" defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
 
   <script>
     window.MathJax = {
@@ -337,14 +339,16 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 14px;
-      min-height: calc(100vh - 82px);
-      padding: 16px 20px 30px;
+      height: calc(100vh - 60px);
+      min-height: 520px;
+      padding: 14px 20px 18px;
       max-width: 1440px;
       margin: 0 auto;
     }
 
     .pane {
       min-width: 0;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       border-radius: 20px;
@@ -458,7 +462,7 @@
     /* Editor Textarea */
     textarea {
       flex: 1;
-      min-height: 70vh;
+      min-height: 0;
       width: 100%;
       resize: none;
       border: 0;
@@ -485,6 +489,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      flex-shrink: 0;
     }
 
     .stats {
@@ -494,12 +499,36 @@
       white-space: nowrap;
     }
 
-    /* Preview Shell */
+    /* Preview Shell & Outline Container */
+    .preview-container {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      background: var(--glass-surface-raised);
+    }
+
+    .reading-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 2.5px;
+      width: 0%;
+      background: var(--accent-gradient);
+      z-index: 25;
+      pointer-events: none;
+      transition: width 0.08s linear;
+    }
+
     .preview-shell {
       overflow-y: auto;
       flex: 1;
-      background: var(--glass-surface-raised);
+      min-width: 0;
+      min-height: 0;
+      background: transparent;
       scroll-behavior: smooth;
+      position: relative;
     }
 
     .preview {
@@ -513,6 +542,11 @@
       word-break: normal;
     }
 
+    .preview h1, .preview h2, .preview h3, .preview h4, .preview h5, .preview h6 {
+      position: relative;
+      scroll-margin-top: 24px;
+    }
+
     .preview h1 {
       font-size: 30px;
       line-height: 1.2;
@@ -524,7 +558,9 @@
     .preview h2 {
       font-size: 23px;
       line-height: 1.25;
-      margin: 30px 0 12px;
+      margin: 34px 0 14px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid var(--glass-border);
       font-weight: 740;
       letter-spacing: -0.025em;
     }
@@ -532,12 +568,206 @@
     .preview h3 {
       font-size: 18px;
       line-height: 1.35;
-      margin: 22px 0 10px;
+      margin: 24px 0 10px;
       font-weight: 700;
       letter-spacing: -0.015em;
     }
 
+    .preview h4 {
+      font-size: 15.5px;
+      line-height: 1.4;
+      margin: 18px 0 8px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .preview h5 {
+      font-size: 14px;
+      line-height: 1.4;
+      margin: 14px 0 6px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .preview h6 {
+      font-size: 13px;
+      line-height: 1.4;
+      margin: 12px 0 6px;
+      font-weight: 650;
+      color: var(--text-tertiary);
+    }
+
+    .heading-anchor {
+      display: inline-block;
+      margin-left: 8px;
+      opacity: 0;
+      font-size: 0.78em;
+      font-weight: 500;
+      color: var(--text-tertiary) !important;
+      border-bottom: 0 !important;
+      text-decoration: none !important;
+      transition: opacity 0.15s ease, color 0.15s ease;
+      user-select: none;
+    }
+
+    .preview h1:hover .heading-anchor,
+    .preview h2:hover .heading-anchor,
+    .preview h3:hover .heading-anchor,
+    .preview h4:hover .heading-anchor,
+    .preview h5:hover .heading-anchor,
+    .preview h6:hover .heading-anchor,
+    .heading-anchor:focus {
+      opacity: 1;
+    }
+
+    .heading-anchor:hover {
+      color: var(--accent) !important;
+    }
+
     .preview p { margin: 12px 0; }
+
+    .preview ul, .preview ol {
+      margin: 10px 0 14px;
+      padding-left: 24px;
+    }
+
+    .preview li {
+      margin: 5px 0;
+    }
+
+    .preview li > ul, .preview li > ol {
+      margin: 4px 0 6px;
+    }
+
+    .preview li > p {
+      margin: 4px 0;
+    }
+
+    .preview input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      vertical-align: -2px;
+      margin-right: 6px;
+      cursor: default;
+    }
+
+    .preview hr {
+      border: 0;
+      border-top: 1px solid var(--glass-border);
+      margin: 28px 0;
+    }
+
+    .preview a {
+      color: var(--accent);
+      text-decoration: none;
+      border-bottom: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .preview a:hover {
+      border-bottom-color: var(--accent);
+    }
+
+    .preview img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 12px;
+      display: block;
+      margin: 16px auto;
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-ambient);
+      cursor: zoom-in;
+    }
+
+    .preview u {
+      text-decoration-color: var(--accent);
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1.5px;
+    }
+
+    .preview kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 0.82em;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: var(--glass-panel);
+      border: 1px solid var(--glass-border-strong);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      line-height: 1.2;
+    }
+
+    .preview mark:not(.find-match) {
+      background: color-mix(in srgb, #ffd60a 35%, transparent);
+      color: inherit;
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+
+    .preview details:not(.think-card):not(.yaml-frontmatter) {
+      margin: 14px 0;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-panel);
+    }
+
+    .preview details:not(.think-card):not(.yaml-frontmatter) > summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+
+    /* YAML Frontmatter Card */
+    .yaml-frontmatter {
+      margin: 0 0 20px;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-panel);
+      overflow: hidden;
+      font-size: 13px;
+    }
+
+    .yaml-frontmatter > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-weight: 650;
+      color: var(--text-secondary);
+      user-select: none;
+    }
+
+    .yaml-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: var(--accent-glow);
+      color: var(--accent);
+    }
+
+    .yaml-grid {
+      border-top: 1px solid var(--glass-border);
+      padding: 8px 14px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .yaml-row {
+      display: grid;
+      grid-template-columns: minmax(100px, 160px) 1fr;
+      gap: 10px;
+      font-size: 12.5px;
+    }
+
+    .yaml-key {
+      font-family: ui-monospace, monospace;
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .yaml-val { color: var(--text-primary); word-break: break-word; }
 
     .preview blockquote {
       margin: 16px 0;
@@ -547,6 +777,9 @@
       border-radius: 0 12px 12px 0;
       color: color-mix(in srgb, var(--text-primary) 88%, var(--text-secondary));
     }
+
+    .preview blockquote p:first-child { margin-top: 2px; }
+    .preview blockquote p:last-child { margin-bottom: 2px; }
 
     .preview code {
       background: var(--code-bg);
@@ -610,18 +843,31 @@
       white-space: pre;
     }
 
+    /* Highlight.js GitHub Dark Tokens (Harmonized with --code-block) */
+    .hljs { color: #e6edf3; background: transparent; }
+    .hljs-comment, .hljs-quote { color: #8b949e; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-operator, .hljs-doctag { color: #ff7b72; }
+    .hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute { color: #a5d6ff; }
+    .hljs-title, .hljs-title.class_, .hljs-title.function_, .hljs-section { color: #d2a8ff; }
+    .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable, .hljs-tag .hljs-attr { color: #79c0ff; }
+    .hljs-type, .hljs-built_in, .hljs-builtin-name, .hljs-params { color: #ffa657; }
+    .hljs-meta, .hljs-symbol, .hljs-bullet, .hljs-link { color: #79c0ff; }
+    .hljs-deletion { color: #ffa198; background: rgba(248, 81, 73, 0.15); }
+
     .table-scroll {
       width: 100%;
       margin: 16px 0 20px;
       overflow-x: auto;
       border-radius: 14px;
       border: 1px solid var(--glass-border);
+      background: var(--glass-input);
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 14px;
+      font-size: 13.5px;
+      line-height: 1.5;
     }
 
     th, td {
@@ -629,11 +875,15 @@
       border-bottom: 1px solid var(--glass-border);
       padding: 9px 13px;
       vertical-align: top;
+      text-align: left;
     }
 
     th:last-child, td:last-child { border-right: 0; }
     tr:last-child td { border-bottom: 0; }
     th { background: var(--glass-panel); font-weight: 700; }
+    tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--glass-panel) 40%, transparent); }
+    tbody tr:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+    td p, th p { margin: 0; }
 
     .math-display {
       margin: 18px 0;
@@ -807,15 +1057,33 @@
     }
     .think-body p:last-child { margin-bottom: 0; }
 
-    /* Density mode */
-    .compact .preview {
-      font-size: 14.5px;
-      line-height: 1.55;
-      padding: 22px 24px 60px;
+    /* Minimalist Empty State */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 55vh;
+      text-align: center;
+      color: var(--text-tertiary);
+      padding: 32px 20px;
+      user-select: none;
     }
-    .compact .preview h1 { font-size: 26px; }
-    .compact .preview h2 { font-size: 20px; margin-top: 22px; }
-    .compact .preview h3 { font-size: 16px; margin-top: 18px; }
+
+    .empty-state-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .empty-state-subtitle {
+      font-size: 13.5px;
+      margin: 0;
+      max-width: 360px;
+      line-height: 1.5;
+    }
 
     /* 5-Second Undo Toast (Confirmation State) */
     .undo-toast {
@@ -872,7 +1140,10 @@
 
     .cmd-palette {
       width: 100%;
-      max-width: 520px;
+      max-width: 560px;
+      max-height: 78vh;
+      display: flex;
+      flex-direction: column;
       border-radius: 20px;
       padding: 16px;
       background: var(--glass-surface-raised);
@@ -890,24 +1161,390 @@
       font-size: 14px;
       outline: none;
       margin-bottom: 10px;
+      flex-shrink: 0;
     }
 
-    .cmd-list { display: flex; flex-direction: column; gap: 4px; }
+    .cmd-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      flex: 1;
+      min-height: 0;
+      padding-right: 2px;
+    }
 
     .cmd-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
       padding: 9px 12px;
       border-radius: 10px;
       font-size: 13px;
       cursor: pointer;
       color: var(--text-primary);
+      flex-shrink: 0;
+    }
+
+    .cmd-item > span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .cmd-item:hover { background: var(--accent); color: #ffffff; }
 
-    .cmd-shortcut { font-size: 11px; font-family: ui-monospace, monospace; opacity: 0.7; }
+    .cmd-shortcut { font-size: 11px; font-family: ui-monospace, monospace; opacity: 0.7; flex-shrink: 0; }
+
+    /* Mermaid Diagrams */
+    .mermaid-card {
+      margin: 20px 0;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-panel);
+    }
+
+    .mermaid-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--glass-surface-raised) 70%, transparent);
+      font-size: 11.5px;
+      font-weight: 650;
+      color: var(--text-secondary);
+    }
+
+    .mermaid-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mermaid-actions button {
+      padding: 3px 9px;
+      font-size: 11px;
+      box-shadow: none;
+    }
+
+    .mermaid-viewport {
+      padding: 18px 16px;
+      overflow-x: auto;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: var(--glass-input);
+      min-height: 80px;
+    }
+
+    .mermaid-viewport svg {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .mermaid-card[data-view="svg"] .mermaid-source { display: none; }
+    .mermaid-card[data-view="source"] .mermaid-viewport { display: none; }
+
+    .mermaid-source {
+      background: var(--code-block) !important;
+      color: var(--code-block-text) !important;
+      margin: 0 !important;
+      padding: 14px 16px !important;
+    }
+
+    .mermaid-error-banner {
+      padding: 8px 14px;
+      font-size: 12px;
+      color: var(--status-error);
+      background: var(--status-error-bg);
+      border-bottom: 1px solid color-mix(in srgb, var(--status-error) 24%, transparent);
+    }
+
+    /* Fullscreen Diagram / Image Zoom Lightbox */
+    .diagram-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(14px);
+      z-index: 1050;
+      display: none;
+      flex-direction: column;
+      padding: 16px;
+    }
+
+    .diagram-modal-backdrop.open { display: flex; }
+
+    .diagram-modal-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 16px;
+      border-radius: 16px;
+      background: var(--glass-surface-raised);
+      border: 1px solid var(--glass-border-strong);
+      margin-bottom: 12px;
+    }
+
+    .diagram-modal-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .diagram-modal-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .diagram-modal-stage {
+      flex: 1;
+      min-height: 0;
+      border-radius: 18px;
+      background: var(--glass-input);
+      border: 1px solid var(--glass-border);
+      overflow: hidden;
+      position: relative;
+      display: grid;
+      place-items: center;
+      cursor: grab;
+      user-select: none;
+    }
+
+    .diagram-modal-stage:active { cursor: grabbing; }
+
+    .diagram-modal-content {
+      transform-origin: center center;
+      transition: transform 0.08s ease-out;
+      max-width: none;
+      padding: 24px;
+    }
+
+    .diagram-modal-content svg {
+      max-width: none !important;
+      height: auto !important;
+    }
+
+    .diagram-modal-content img {
+      max-width: 90vw;
+      max-height: 80vh;
+      border-radius: 12px;
+    }
+
+    /* Outline (TOC) Drawer */
+    .outline-drawer {
+      width: 248px;
+      flex-shrink: 0;
+      border-right: 1px solid var(--glass-border);
+      background: color-mix(in srgb, var(--glass-panel) 78%, transparent);
+      overflow-y: auto;
+      padding: 12px 10px 24px;
+      display: none;
+    }
+
+    .preview-container.show-outline .outline-drawer {
+      display: block;
+    }
+
+    .outline-header {
+      font-size: 10.5px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-tertiary);
+      padding: 4px 8px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .outline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .outline-item {
+      display: block;
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--text-secondary);
+      text-decoration: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .outline-item:hover {
+      background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+      color: var(--text-primary);
+    }
+
+    .outline-item.active {
+      background: color-mix(in srgb, var(--accent) 15%, transparent);
+      color: var(--accent);
+      font-weight: 650;
+    }
+
+    .outline-item.level-1 { font-weight: 700; color: var(--text-primary); }
+    .outline-item.level-2 { padding-left: 14px; font-weight: 600; }
+    .outline-item.level-3 { padding-left: 24px; font-size: 11.5px; }
+    .outline-item.level-4 { padding-left: 34px; font-size: 11px; color: var(--text-tertiary); }
+
+    .outline-empty {
+      padding: 12px 8px;
+      font-size: 12px;
+      color: var(--text-tertiary);
+    }
+
+    /* Preview Find Bar (State 5: Match / No Results) */
+    .find-bar {
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      z-index: 35;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 9999px;
+      background: var(--glass-surface-raised);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid var(--glass-border-strong);
+      box-shadow: var(--shadow-floating);
+    }
+
+    .find-bar.open { display: flex; }
+
+    .find-bar input {
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 12.5px;
+      width: 170px;
+      padding: 2px 6px;
+    }
+
+    .find-count {
+      font-size: 11px;
+      color: var(--text-secondary);
+      min-width: 58px;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .find-count.none { color: var(--status-warning); font-weight: 600; }
+
+    .find-bar button {
+      padding: 4px 8px;
+      font-size: 11px;
+      box-shadow: none;
+    }
+
+    .find-match {
+      background: rgba(255, 214, 10, 0.42);
+      color: inherit;
+      border-radius: 3px;
+      padding: 0 1px;
+    }
+
+    .find-match.current {
+      background: #ff9500;
+      color: #111111;
+    }
+
+    /* Back to Top & File Pill & Title Buttons */
+    .back-to-top {
+      position: absolute;
+      right: 18px;
+      bottom: 16px;
+      z-index: 25;
+      font-size: 11.5px;
+      padding: 6px 12px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.2s ease, transform 0.2s var(--spring);
+    }
+
+    .back-to-top.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    .file-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      color: var(--accent);
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: none;
+    }
+
+    .file-pill.visible { display: inline-block; }
+
+    .mini-title-btn {
+      padding: 4px 10px;
+      font-size: 11px;
+      box-shadow: none;
+    }
+
+    .mini-title-btn.active {
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      color: var(--accent);
+    }
+
+    /* Drag & Drop File Overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1100;
+      background: rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: none;
+      place-items: center;
+      padding: 24px;
+    }
+
+    .drop-overlay.active { display: grid; }
+
+    .drop-card {
+      padding: 40px 56px;
+      border-radius: 24px;
+      border: 2px dashed var(--accent);
+      background: var(--glass-surface-raised);
+      text-align: center;
+      box-shadow: var(--shadow-floating);
+    }
+
+    .drop-card h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+    }
+
+    .drop-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
 
     /* Responsive */
     @media(max-width: 1080px) {
@@ -915,29 +1552,46 @@
       .toolbar label.toggle.desktop-only {
         display: none;
       }
+      .outline-drawer {
+        width: 210px;
+      }
     }
 
     @media(max-width: 820px) {
       .topbar { gap: 8px; }
       .brand-title { font-size: 14px; }
       .brand-badge { display: none; }
-      .wrap { grid-template-columns: 1fr; padding: 10px; gap: 10px; }
+      .wrap { grid-template-columns: 1fr; height: auto; min-height: calc(100vh - 60px); padding: 10px; gap: 10px; }
       .reading-only .pane { margin-left: 0; }
       .show-editor { top: 64px; left: 12px; }
       textarea { min-height: 45vh; padding: 14px; }
       .preview { padding: 20px 16px 60px; }
+      .preview-container.show-outline .outline-drawer {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 30;
+        background: var(--glass-surface-raised);
+        box-shadow: var(--shadow-floating);
+      }
     }
 
     @media print {
-      .app-header, .input-pane, .pane-title, .hint, .show-editor, .undo-toast, .cmd-backdrop, .code-copy-btn, .math-copy-btn {
+      .app-header, .input-pane, .pane-title, .hint, .show-editor, .undo-toast, .cmd-backdrop,
+      .code-copy-btn, .math-copy-btn, .mermaid-actions, .heading-anchor, .outline-drawer,
+      .find-bar, .reading-progress, .back-to-top, .diagram-modal-backdrop, .drop-overlay {
         display: none !important;
       }
       body { background: #ffffff !important; color: #111827 !important; }
-      .wrap { display: block !important; padding: 0 !important; }
-      .pane { border: 0 !important; display: block !important; box-shadow: none !important; background: #ffffff !important; }
-      .preview-shell { overflow: visible !important; background: #ffffff !important; }
+      .wrap { display: block !important; height: auto !important; padding: 0 !important; }
+      .pane { border: 0 !important; display: block !important; box-shadow: none !important; background: #ffffff !important; height: auto !important; overflow: visible !important; }
+      .preview-container { display: block !important; overflow: visible !important; height: auto !important; background: #ffffff !important; }
+      .preview-shell { overflow: visible !important; height: auto !important; background: #ffffff !important; }
       .preview { color: #111827 !important; max-width: 100% !important; padding: 0 !important; }
-      .math-display, .code-block-wrapper, table, .callout, .think-card {
+      .mermaid-card { border-color: #d1d5db !important; background: #ffffff !important; }
+      .mermaid-viewport { background: #ffffff !important; }
+      .math-display, .code-block-wrapper, .mermaid-card, table, .callout, .think-card {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
       }
@@ -997,20 +1651,7 @@
 
       <div class="toolbar">
         <button class="primary" onclick="renderPreview()" title="Refresh Preview (Cmd/Ctrl + Enter)">Refresh</button>
-
-        <select id="sampleSelect" onchange="loadPresetSample(this.value)" title="Load Preset Sample">
-          <option value="" disabled selected>Presets...</option>
-          <option value="dl">Deep Learning & LLMs</option>
-          <option value="quantum">Quantum & Matrices</option>
-          <option value="calculus">Calculus & Piecewise</option>
-          <option value="deepseek">DeepSeek-R1 & Reasoning</option>
-          <option value="clear">Clear Note</option>
-        </select>
-
-        <select id="densityMode" class="desktop-only" onchange="toggleDensity()" title="Density">
-          <option value="normal">Comfort</option>
-          <option value="compact">Compact</option>
-        </select>
+        <button onclick="triggerFileOpen()" title="Open Markdown File (Cmd/Ctrl + O)">Open .md</button>
 
         <select id="mathAlign" class="desktop-only" onchange="renderPreview()" title="Math Alignment">
           <option value="left">Math: Left</option>
@@ -1027,7 +1668,8 @@
         <div class="menu-wrap">
           <button class="icon-btn" id="moreButton" onclick="toggleMoreMenu(event)" aria-label="More options" aria-expanded="false">…</button>
           <div class="menu" id="moreMenu">
-            <div class="menu-header">Export & Copy</div>
+            <div class="menu-header">File & Export</div>
+            <button onclick="triggerFileOpen()">📂 Open Markdown File (.md)</button>
             <button onclick="copyCleanMarkdown()">⌘ Copy Clean GFM Markdown</button>
             <button onclick="downloadMarkdown()">⇩ Download Markdown (.md)</button>
             <button onclick="downloadTex()">⇩ Download LaTeX (.tex)</button>
@@ -1037,10 +1679,14 @@
 
             <div class="menu-separator"></div>
             <div class="menu-header">View & Layout</div>
+            <button onclick="toggleOutline()">📑 Toggle Document Outline</button>
+            <button onclick="toggleFindBar(true)">🔍 Find in Preview (Cmd+Shift+F)</button>
             <button onclick="toggleReaderMode()">📖 Toggle Reader Mode (Cmd+E)</button>
             <button onclick="toggleTheme()">◐ Toggle Dark / Light Mode</button>
+            <button id="mdModeBtn" onclick="toggleMarkdownMode()">⚡ AI Repair: Auto</button>
             <button onclick="cycleMathAlign()">📐 Toggle Math Alignment</button>
-            <button onclick="cycleDensity()">⇲ Toggle Density</button>
+            <div class="menu-separator"></div>
+            <button onclick="clearNote()">⌫ Clear Note</button>
           </div>
         </div>
       </div>
@@ -1056,15 +1702,15 @@
       <div class="pane-title">
         <div class="pane-title-left">
           <button class="collapse-editor" onclick="hideEditor()" title="Hide editor (Reader Mode)">‹</button>
-          <span>AI Output (Raw Text)</span>
+          <span>Markdown / AI Input</span>
         </div>
         <div class="pane-title-right">
           <span class="status-dot" id="saveDot" title="Auto-saved"></span>
         </div>
       </div>
-      <textarea id="input" spellcheck="false" placeholder="Paste technical text, formulas, and tables copied from ChatGPT, Claude, Gemini, or DeepSeek here. Auto-repaired instantly..."></textarea>
+      <textarea id="input" spellcheck="false" placeholder="Paste Markdown, AI formulas, Mermaid diagrams, or drop a .md file here..."></textarea>
       <div class="hint">
-        <span>Bare LaTeX, norms ($||x||$), tables, and piecewise functions are automatically repaired.</span>
+        <span>Supports GFM Markdown, Mermaid diagrams, LaTeX, and drag-and-drop .md files.</span>
         <div class="stats" id="stats">
           <span id="wordCount">0 words</span>
           <span id="charCount">0 characters</span>
@@ -1076,22 +1722,70 @@
     <!-- Right Pane: Publication-Grade Preview -->
     <section class="pane liquid-glass">
       <div class="pane-title">
-        <span>Publication-Grade Preview</span>
+        <div class="pane-title-left">
+          <span>Publication-Grade Preview</span>
+          <span class="file-pill" id="activeFilePill"></span>
+        </div>
         <div class="pane-title-right">
+          <button class="mini-title-btn" id="outlineBtn" onclick="toggleOutline()" title="Toggle Outline (Cmd+Shift+O)">Outline</button>
+          <button class="mini-title-btn" onclick="toggleFindBar(true)" title="Find in Document (Cmd+Shift+F)">Find</button>
           <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
         </div>
       </div>
-      <div class="preview-shell" id="previewShell">
-        <article id="preview" class="preview"></article>
+      <div class="preview-container" id="previewContainer">
+        <div class="reading-progress" id="readingProgress"></div>
+        <aside class="outline-drawer" id="outlineDrawer" aria-label="Document Outline">
+          <div class="outline-header">
+            <span>Outline</span>
+            <span id="outlineCount">0</span>
+          </div>
+          <nav class="outline-list" id="outlineList"></nav>
+        </aside>
+        <div class="preview-shell" id="previewShell">
+          <article id="preview" class="preview"></article>
+        </div>
+        <div class="find-bar" id="findBar">
+          <input type="text" id="findInput" placeholder="Find in preview..." aria-label="Find in preview" />
+          <span class="find-count" id="findCount">0 / 0</span>
+          <button onclick="stepFindMatch(-1)" title="Previous match (Shift+Enter)">↑</button>
+          <button onclick="stepFindMatch(1)" title="Next match (Enter)">↓</button>
+          <button onclick="toggleFindBar(false)" title="Close (Esc)">✕</button>
+        </div>
+        <button class="back-to-top" id="backToTopBtn" onclick="scrollToPreviewTop()" title="Back to top">↑ Top</button>
       </div>
       <div class="hint">
-        <span>MathJax SVG & GFM Markdown. Use the '…' menu for export and printing.</span>
+        <span>MathJax SVG, Mermaid & GFM Markdown. Use '…' for exports.</span>
         <span id="readTime">~1 min read</span>
       </div>
     </section>
   </main>
 
-  <button class="show-editor" id="showEditorButton" onclick="showEditor()" title="Show Editor">›</button>
+  <button class="show-editor" id="showEditorButton" onclick="showEditor()" title="Show Editor (Cmd+E)">›</button>
+  <input type="file" id="fileInput" accept=".md,.markdown,.mkd,.txt,text/markdown,text/plain" hidden />
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-card">
+      <h2>Drop Markdown File</h2>
+      <p>Open <code>.md</code>, <code>.markdown</code>, or <code>.txt</code> locally in ClarityPad.</p>
+    </div>
+  </div>
+
+  <!-- Fullscreen Diagram / Image Zoom Modal -->
+  <div class="diagram-modal-backdrop" id="diagramModal" onclick="closeDiagramModal()">
+    <div class="diagram-modal-bar" onclick="event.stopPropagation()">
+      <span class="diagram-modal-title" id="diagramModalTitle">Diagram Preview</span>
+      <div class="diagram-modal-controls">
+        <button onclick="zoomDiagram(-0.2)">−</button>
+        <button onclick="resetDiagramTransform()" id="diagramZoomLabel">100%</button>
+        <button onclick="zoomDiagram(0.2)">+</button>
+        <button onclick="closeDiagramModal()">✕ Close</button>
+      </div>
+    </div>
+    <div class="diagram-modal-stage" id="diagramModalStage" onclick="event.stopPropagation()">
+      <div class="diagram-modal-content" id="diagramModalContent"></div>
+    </div>
+  </div>
 
   <!-- 5-Second Undo Toast (Confirmation State) -->
   <div class="undo-toast" id="undoToast">
@@ -1104,6 +1798,18 @@
     <div class="cmd-palette" onclick="event.stopPropagation()">
       <input type="text" class="cmd-input" id="cmdInput" placeholder="Type a command, snippet, or search headings..." autofocus />
       <div class="cmd-list">
+        <div class="cmd-item" onclick="executeCmd('open-file')">
+          <span>📂 Open Markdown File (.md)</span>
+          <span class="cmd-shortcut">Cmd+O</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('toggle-outline')">
+          <span>📑 Toggle Document Outline</span>
+          <span class="cmd-shortcut">Cmd+Shift+O</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('find-in-doc')">
+          <span>🔍 Find in Preview</span>
+          <span class="cmd-shortcut">Cmd+Shift+F</span>
+        </div>
         <div class="cmd-item" onclick="executeCmd('copy-md')">
           <span>⌘ Copy Clean GFM Markdown</span>
           <span class="cmd-shortcut">Cmd+Shift+C</span>
@@ -1132,13 +1838,9 @@
           <span>📐 Insert Aligned System Template</span>
           <span class="cmd-shortcut">Snippet</span>
         </div>
-        <div class="cmd-item" onclick="executeCmd('load-dl')">
-          <span>∑ Load Deep Learning & Transformer Preset</span>
-          <span class="cmd-shortcut">1</span>
-        </div>
-        <div class="cmd-item" onclick="executeCmd('load-deepseek')">
-          <span>🧠 Load DeepSeek-R1 Reasoning Preset</span>
-          <span class="cmd-shortcut">2</span>
+        <div class="cmd-item" onclick="executeCmd('clear-note')">
+          <span>⌫ Clear Note</span>
+          <span class="cmd-shortcut">Undo 5s</span>
         </div>
         <div class="cmd-item" onclick="executeCmd('toggle-reader')">
           <span>📖 Toggle Reader Mode</span>
@@ -1180,137 +1882,6 @@
       "\\lVert","\\rVert","\\langle","\\rangle","\\hbar","\\dagger","\\hat","\\tilde","\\vec","\\bar"
     ];
 
-    const PRESETS = {
-      dl: `# Transformer Attention & Neural Network Foundations
-
-Neural network representations and modern large language model foundations.
-
-1. Multi-Head Scaled Dot-Product Attention
-Given query matrix $Q$, key matrix $K$, and value matrix $V$ with dimension $d_k$:
-
-\\operatorname{Attention}(Q, K, V) = \\operatorname{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right) V
-
-Where the Multi-Head Attention layer combines $h$ parallel attention projections:
-
-\\operatorname{MultiHead}(Q, K, V) = \\operatorname{Concat}(\\text{head}_1, \\dots, \\text{head}_h) W^O
-\\text{head}_i = \\operatorname{Attention}(Q W_i^Q, K W_i^K, V W_i^V)
-
-2. Cross-Entropy Loss & Regularization
-For multi-class classification over $K$ classes:
-
-L(\\theta) = -\\frac{1}{N} \\sum_{i=1}^N \\sum_{k=1}^K y_{ik} \\log(\\hat{y}_{ik}) + \\frac{\\lambda}{2} \\|\\theta\\|^2
-
-Where predicted probability $\\hat{y}_{ik}$ is computed using softmax:
-
-\\hat{y}_{ik} = \\frac{e^{z_{ik}}}{\\sum_{j=1}^K e^{z_{ij}}}
-
-3. AI Model Evaluation Benchmark
-Model          MMLU    GSM8K   HumanEval   Latency   Cost
-GPT-4o         88.7%   95.8%   90.2%       120ms     $5.00
-Claude-3.5     88.3%   96.4%   92.0%       115ms     $3.00
-Gemini-1.5     85.9%   91.2%   84.1%       130ms     $3.50
-
-4. PyTorch Implementation
-\`\`\`python
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
-class ScaledDotProductAttention(nn.Module):
-    def __init__(self, d_k: int):
-        super().__init__()
-        self.scale = 1.0 / (d_k ** 0.5)
-
-    def forward(self, q, k, v, mask=None):
-        scores = torch.matmul(q, k.transpose(-2, -1)) * self.scale
-        if mask is not None:
-            scores = scores.masked_fill(mask == 0, -1e9)
-        weights = F.softmax(scores, dim=-1)
-        return torch.matmul(weights, v), weights
-\`\`\`
-`,
-
-      quantum: `# Quantum Mechanics & Linear Algebra Foundations
-
-1. The Time-Dependent Schrödinger Equation
-Describing the wave function $\\Psi(x, t)$ of a quantum mechanical system:
-
-i\\hbar \\frac{\\partial}{\\partial t} |\\Psi(t)\\rangle = \\hat{H} |\\Psi(t)\\rangle
-
-2. Quantum State Superposition & Pauli Matrices
-A qubit state is represented as:
-
-|\\psi\\rangle = \\alpha |0\\rangle + \\beta |1\\rangle, \\quad |\\alpha|^2 + |\\beta|^2 = 1
-
-The Pauli spin matrices in the computational basis:
-
-\\sigma_x = \\begin{pmatrix} 0 & 1 \\\\ 1 & 0 \\end{pmatrix}, \\quad \\sigma_y = \\begin{pmatrix} 0 & -i \\\\ i & 0 \\end{pmatrix}, \\quad \\sigma_z = \\begin{pmatrix} 1 & 0 \\\\ 0 & -1 \\end{pmatrix}
-
-3. Cauchy-Schwarz Inequality
-For arbitrary inner product space vectors:
-
-|\\langle u, v \\rangle|^2 \\leq \\|u\\|^2 \\cdot \\|v\\|^2
-`,
-
-      calculus: `# Mathematical Analysis & Piecewise Functions
-
-1. Piecewise Function Definition
-Consider the activation function:
-
-f(x) =
-\\begin{cases}
-x & \\text{if } x > 0 \\\\
-\\alpha (e^x - 1) & \\text{if } x \\leq 0
-\\end{cases}
-
-2. Taylor Series Expansion
-The Taylor series of infinitely differentiable function $f(x)$ at point $a$:
-
-f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(a)}{n!} (x - a)^n = f(a) + f'(a)(x-a) + \\frac{f''(a)}{2!}(x-a)^2 + \\dots
-
-3. Normal Gaussian Distribution
-The probability density function:
-
-p(x; \\mu, \\sigma^2) = \\frac{1}{\\sigma \\sqrt{2\\pi}} \\exp\\left(-\\frac{(x - \\mu)^2}{2\\sigma^2}\\right)
-`,
-
-      deepseek: `# DeepSeek-R1 Reasoning & Matrix Synthesis
-
-> [!TIP]
-> This synthesis demonstrates automatic \`<think>\` block collapsing, GitHub callout styling, and multi-line matrix recovery.
-
-<think>
-We are asked to solve for the steady-state distribution of a two-state Markov chain.
-The transition probability matrix P is given by:
-P =
-\\begin{pmatrix}
-1 - p & p \\\\
-q & 1 - q
-\\end{pmatrix}
-
-The stationary condition requires \\pi P = \\pi subject to \\sum \\pi_i = 1.
-For state 1:
-\\pi_1 (1 - p) + \\pi_2 q = \\pi_1 \\implies \\pi_1 p = \\pi_2 q
-Substituting \\pi_2 = 1 - \\pi_1:
-\\pi_1 p = (1 - \\pi_1) q \\implies \\pi_1 (p + q) = q
-Hence:
-\\pi_1 = \\frac{q}{p + q}, \\quad \\pi_2 = \\frac{p}{p + q}
-</think>
-
-1. Stationary Distribution Solution
-The stationary probability vector $\\pi = [\\pi_1, \\pi_2]$ satisfies:
-
-\\pi = \\begin{bmatrix} \\frac{q}{p+q} & \\frac{p}{p+q} \\end{bmatrix}
-
-2. Verification via Convergence
-Let the difference error be bounded by:
-
-\\|\\pi^{(t)} - \\pi^*\\| \\leq |1 - p - q|^t \\|\\pi^{(0)} - \\pi^*\\|
-
-Where the transition matrix spectrum governs the rate of geometric convergence.
-`
-    };
-
     function escapeHtml(value) {
       return value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     }
@@ -1325,6 +1896,106 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
         .trim();
     }
 
+    function replaceAllLiteral(str, search, replacement) {
+      return str.replaceAll(search, () => replacement);
+    }
+
+    function parseFenceOpen(line) {
+      const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (!m) return null;
+      const char = m[1][0];
+      const length = m[1].length;
+      const info = m[2] || "";
+      if (char === "`" && info.includes("`")) return null;
+      return { char, length, info: info.trim() };
+    }
+
+    function isFenceClose(line, fence) {
+      if (!fence) return false;
+      const m = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+      return Boolean(m && m[1][0] === fence.char && m[1].length >= fence.length);
+    }
+
+    function isolateCodeFencesAndFrontmatter(text) {
+      const lines = norm(text).split("\n");
+      const fences = [];
+      let frontmatter = "";
+      let startIdx = 0;
+
+      // Isolate optional YAML frontmatter at the very top of a .md file
+      if (lines.length >= 3 && lines[0].trim() === "---" && lines[1].trim() !== "") {
+        for (let i = 1; i < Math.min(lines.length, 60); i++) {
+          const cur = lines[i].trim();
+          if (cur === "---" || cur === "...") {
+            const yamlBody = lines.slice(1, i).join("\n");
+            if (/^[A-Za-z0-9_-]+\s*:/m.test(yamlBody)) {
+              frontmatter = yamlBody.trim();
+              startIdx = i + 1;
+            }
+            break;
+          }
+        }
+      }
+
+      const out = [];
+      if (frontmatter) {
+        out.push("CLARITYYAMLTOKEN0END");
+      }
+
+      let activeFence = null;
+      let fenceLines = [];
+      for (let i = startIdx; i < lines.length; i++) {
+        const line = lines[i];
+        if (!activeFence) {
+          const open = parseFenceOpen(line);
+          if (open) {
+            activeFence = open;
+            fenceLines = [line];
+            continue;
+          }
+          out.push(line);
+        } else {
+          fenceLines.push(line);
+          if (isFenceClose(line, activeFence)) {
+            const token = "CLARITYFENCETOKEN" + fences.length + "END";
+            fences.push({ token, raw: fenceLines.join("\n") });
+            out.push(token);
+            activeFence = null;
+            fenceLines = [];
+          }
+        }
+      }
+      if (activeFence && fenceLines.length) {
+        const token = "CLARITYFENCETOKEN" + fences.length + "END";
+        fences.push({ token, raw: fenceLines.join("\n") });
+        out.push(token);
+      }
+
+      return { text: out.join("\n"), fences, frontmatter };
+    }
+
+    function formatFrontmatterHtml(yaml) {
+      if (!yaml) return "";
+      const entries = [];
+      yaml.split("\n").forEach(line => {
+        const m = line.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
+        if (m) entries.push({ key: m[1].trim(), val: m[2].trim().replace(/^["']|["']$/g, "") });
+      });
+      if (!entries.length) return "";
+      const rows = entries.map(e => `<div class="yaml-row"><span class="yaml-key">${escapeHtml(e.key)}</span><span class="yaml-val">${escapeHtml(e.val || "—")}</span></div>`).join("");
+      return `<details class="yaml-frontmatter"><summary><span>Document Properties</span><span class="yaml-badge">${entries.length} fields</span></summary><div class="yaml-grid">${rows}</div></details>`;
+    }
+
+    function stripQuotePrefixesIfQuoted(tex) {
+      if (!tex.includes("\n")) return tex;
+      const inner = tex.split("\n");
+      const nonEmpty = inner.filter(l => l.trim().length > 0);
+      if (nonEmpty.length > 0 && nonEmpty.every(l => /^\s*>/.test(l))) {
+        return inner.map(l => l.replace(/^\s*> ?/, "")).join("\n");
+      }
+      return tex;
+    }
+
     function protectMathChunk(chunk, tokens) {
       const code = [];
       chunk = chunk.replace(/(`+)([\s\S]*?)\1/g, function(match) {
@@ -1334,8 +2005,9 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       });
 
       function holdMath(tex, display) {
+        const cleaned = normalizeTex(stripQuotePrefixesIfQuoted(tex));
         const token = "CLARITYMATHTOKEN" + tokens.length + "END";
-        tokens.push({ token, tex: normalizeTex(tex), display });
+        tokens.push({ token, tex: cleaned, display });
         return token;
       }
 
@@ -1343,58 +2015,35 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       chunk = chunk.replace(/\$\$([\s\S]*?)\$\$/g, (_, tex) => holdMath(tex, true));
       chunk = chunk.replace(/\\\(([^\n]*?)\\\)/g, (_, tex) => holdMath(tex, false));
 
-      // Inline math with strict currency protection ($15.50 vs $3.00)
-      chunk = chunk.replace(/(^|[^\\])\$(?!\s)([^$\n]*?\S)\$(?!\d)/g, function(match, prefix, tex) {
-        if (/^\d+(?:[.,]\d{1,2})?$/.test(tex.trim())) return match;
-        if (!/[\\_=^<>{}+*\/[\]()|\-]/.test(tex) && (tex.match(/[a-zA-Z]{2,}/g) || []).length >= 2) return match;
+      // Inline math with strict currency protection ($15.50 vs $3.00, $100,000 or $200,000)
+      chunk = chunk.replace(/(^|[^\\])\$(?!\s)((?:\\.|[^$\\\n])*?(?:\\.|[^\s$\\]))\$(?!\d)/g, function(match, prefix, tex) {
+        const trimmed = tex.trim();
+        if (/^\d+(?:[.,]\d{1,3})*(?:[kKmMbB])?$/.test(trimmed)) return match;
+        if (!/[\\_=^<>{}]/.test(trimmed) && /^\d[\d,.\s]*(?:[kKmMbB]|USD|EUR|TL)?\s+[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(trimmed)) return match;
+        if (!/[\\_=^<>{}+*\/[\]()|\-]/.test(trimmed) && (trimmed.match(/[a-zA-Z]{2,}/g) || []).length >= 2) return match;
         return prefix + holdMath(tex, false);
       });
 
-      code.forEach(item => { chunk = chunk.replaceAll(item.token, item.value); });
+      code.forEach(item => { chunk = replaceAllLiteral(chunk, item.token, item.value); });
       return chunk;
     }
 
     function protectMathFragments(text) {
+      const isolated = isolateCodeFencesAndFrontmatter(text);
       const tokens = [];
-      const out = [];
-      let prose = [];
-      let fenceChar = "";
-      let fenceLength = 0;
-
-      function flush() {
-        if (!prose.length) return;
-        out.push(protectMathChunk(prose.join("\n"), tokens));
-        prose = [];
-      }
-
-      norm(text).split("\n").forEach(function(line) {
-        const mark = line.match(/^ {0,3}(`{3,}|~{3,})/);
-        if (!fenceChar && mark) {
-          flush();
-          fenceChar = mark[1][0];
-          fenceLength = mark[1].length;
-          out.push(line);
-          return;
-        }
-        if (fenceChar) {
-          out.push(line);
-          const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
-          if (close && close[1][0] === fenceChar && close[1].length >= fenceLength) {
-            fenceChar = "";
-            fenceLength = 0;
-          }
-          return;
-        }
-        prose.push(line);
-      });
-      flush();
-      return { text: out.join("\n"), tokens };
+      const protectedText = protectMathChunk(isolated.text, tokens);
+      return {
+        text: protectedText,
+        tokens,
+        fences: isolated.fences,
+        frontmatter: isolated.frontmatter
+      };
     }
 
     function restoreMathMarkdown(markdown, tokens) {
       tokens.forEach(function(item) {
         const value = item.display ? "\n\n$$\n" + item.tex + "\n$$\n\n" : "$" + item.tex + "$";
-        markdown = markdown.replaceAll(item.token, value);
+        markdown = replaceAllLiteral(markdown, item.token, value);
       });
       return markdown;
     }
@@ -1405,12 +2054,12 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       tokens.filter(item => item.display).forEach(function(item) {
         const cls = centered ? "math-display center" : "math-display";
         const value = '<div class="' + cls + '" data-tex="' + escapeHtml(item.tex) + '">\\[' + escapeHtml(item.tex) + '\\]</div>';
-        html = html.replaceAll("<p>" + item.token + "</p>", value);
-        html = html.replaceAll(item.token, value);
+        html = replaceAllLiteral(html, "<p>" + item.token + "</p>", value);
+        html = replaceAllLiteral(html, item.token, value);
       });
       tokens.filter(item => !item.display).forEach(function(item) {
         const value = '<span class="math-inline" data-tex="' + escapeHtml(item.tex) + '">\\(' + escapeHtml(item.tex) + '\\)</span>';
-        html = html.replaceAll(item.token, value);
+        html = replaceAllLiteral(html, item.token, value);
       });
       return html;
     }
@@ -1423,13 +2072,22 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       return /^[-⸻—–]{3,}$/.test(l.trim()) || l.trim() === "⸻";
     }
 
+    function isGfmTableSeparator(l) {
+      const t = l.trim();
+      if (!t.includes("|")) return false;
+      return /^\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*)?\|?$/.test(t);
+    }
+
     function existing(l) {
       let t = l.trim();
-      if (/^#{1,6}\s/.test(t) || /^```/.test(t) || /^\$\$/.test(t) || /^\\\[/.test(t) || /^<div class=/.test(t)) return true;
-      // GFM Markdown table row detection: starts and ends with pipe, containing at least two cells or separator
-      if (/^\|(?:\s*[^|]+\s*\|){1,}$/.test(t) && !/^\|\|/.test(t)) {
-        const pipeCount = (t.match(/\|/g) || []).length;
-        if (pipeCount >= 3) return true;
+      let tNoQuote = t.replace(/^(?:>\s*)+/, "");
+      if (/^#{1,6}\s/.test(t) || /^```/.test(t) || /^~~~/.test(t) || /^\$\$/.test(t) || /^\\\[/.test(t) || /^<div class=/.test(t)) return true;
+      if (/^CLARITY(?:FENCE|YAML|MATH)TOKEN\d+END$/.test(tNoQuote)) return true;
+      if (isGfmTableSeparator(t)) return true;
+      // GFM Markdown table row detection: starts and ends with pipe, containing cells or escaped pipes
+      if (/^\|.*\|$/.test(t) && !/^\|\|/.test(t)) {
+        const unescapedPipes = (t.replace(/\\\|/g, "").match(/\|/g) || []).length;
+        if (unescapedPipes >= 3) return true;
         if (/^\|\s*:?---+:?\s*\|$/.test(t)) return true;
       }
       return false;
@@ -1439,7 +2097,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       let t = l.trim();
       if (/^[-*+]\s+/.test(t)) return true;
       if (/^\d+\.\s+/.test(t)) {
-        if (heading(t)) return false;
+        if (!/^\s{2,}/.test(l) && heading(t)) return false;
         return true;
       }
       return false;
@@ -1464,6 +2122,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     }
 
     function heading(l) {
+      if (/^\s{2,}/.test(l)) return false;
       let t = l.trim();
       if (!t || existing(t) || getLatexEnvBegin(t)) return false;
       if (/[&\\=]/.test(t) && !/^INFO/i.test(t)) return false;
@@ -1499,9 +2158,11 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
 
     function formula(l) {
       let t = l.trim();
-      if (!t || /^CLARITY(?:MATH|CODE)TOKEN\d+END$/.test(t) || sep(t) || existing(t) || list(t) || heading(t) || labelOnly(t)) return false;
-      if (/^<\/?(?:div|details|summary|span|p|pre|code|table|thead|tbody|tr|td|th|section|aside|think|button|a)\b[^>]*>$/i.test(t)) return false;
+      if (!t || /^CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN\d+END$/.test(t) || sep(t) || existing(t) || list(t) || heading(t) || labelOnly(t)) return false;
+      if (/^<\/?(?:div|details|summary|span|p|pre|code|table|thead|tbody|tr|td|th|section|aside|think|button|a|u|hr|br)\b[^>]*>$/i.test(t)) return false;
       if (/<think>|<\/think>|<details|<\/details>|<summary|<\/summary>/i.test(t)) return false;
+      if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(t) || /^--?[A-Za-z0-9-]+$/.test(t) || /^[A-Za-z](?:#|\+\+)$/.test(t)) return false;
+      if (/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}-[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(t) && !/[=<>\\^_{}]/.test(t)) return false;
       if (t.length > 250 && !hasCmd(t)) return false;
       if (hasNaturalText(t) && !startsMath(t)) return false;
       if (/[.!?]$/.test(t) && !/\\(?:dots|ldots|cdots|[.!?])$/.test(t) && !hasCmd(t)) return false;
@@ -1565,7 +2226,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     function splitTableRow(line) {
       let t = line.trim();
       if (!t) return null;
-      if (formula(t) || heading(t) || sep(t) || existing(t) || /^```/.test(t)) return null;
+      if (formula(t) || heading(t) || sep(t) || existing(t) || /^```/.test(t) || /^~~~/.test(t)) return null;
 
       if (t.includes("\t")) {
         let cells = t.split(/\t+/).map(c => c.trim()).filter(Boolean);
@@ -1590,13 +2251,33 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       ].join("\n");
     }
 
-    function tables(lines) {
+    function computeGfmTableMask(lines) {
+      const mask = new Array(lines.length).fill(false);
+      for (let i = 1; i < lines.length; i++) {
+        if (isGfmTableSeparator(lines[i]) && lines[i - 1].includes("|") && !/^CLARITY/.test(lines[i - 1].trim())) {
+          mask[i - 1] = true;
+          mask[i] = true;
+          let j = i + 1;
+          while (j < lines.length && lines[j].trim() && lines[j].includes("|") && !/^CLARITY/.test(lines[j].trim())) {
+            mask[j] = true;
+            j++;
+          }
+        }
+      }
+      return mask;
+    }
+
+    function tables(lines, gfmMask) {
       let out = [], i = 0;
       while (i < lines.length) {
+        if (gfmMask && gfmMask[i]) {
+          out.push(lines[i++]);
+          continue;
+        }
         let row = splitTableRow(lines[i]);
         if (row) {
           let b = [], j = i;
-          while (j < lines.length && splitTableRow(lines[j])) {
+          while (j < lines.length && !(gfmMask && gfmMask[j]) && splitTableRow(lines[j])) {
             b.push(lines[j]);
             j++;
           }
@@ -1611,11 +2292,12 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       return out;
     }
 
-    function heads(lines) {
+    function heads(lines, structuredMd) {
       return lines.map(l => {
         let t = l.trim();
         if (existing(t) || sep(t)) return l;
-        let h = heading(t);
+        if (structuredMd) return l;
+        let h = heading(l);
         if (h === "h1") return "# " + t;
         if (h === "h2") return "## " + t;
         if (h === "h3") return "### " + t;
@@ -1647,23 +2329,23 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       }
 
       // Protect existing math/code tokens and HTML tags from being mangled or re-wrapped by inline heuristics
-      s = s.replace(/CLARITY(?:MATH|CODE)TOKEN\d+END/g, x => holdLiteral(x));
+      s = s.replace(/CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN\d+END/g, x => holdLiteral(x));
       s = s.replace(/(`+)([^\n]*?)\1/g, x => holdLiteral(x));
       s = s.replace(/!?\[[^\]\n]*\]\([^\s)]+(?:\s+"[^"]*")?\)/g, x => holdLiteral(x));
       s = s.replace(/https?:\/\/[^\s<]+/g, x => holdLiteral(x));
       s = s.replace(/<[a-z/][^>]*>/gi, x => holdLiteral(x));
 
       function isMathyChunk(x) {
-        if (!x || !x.trim() || x.includes("@@MATH") || /CLARITY(?:MATH|CODE)TOKEN/.test(x)) return false;
+        if (!x || !x.trim() || x.includes("@@MATH") || /CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN/.test(x)) return false;
         const t = x.trim();
-        if (!/[\\_^=<>+\-*\/]|\\frac|\\sqrt|\\sum|\\max|\\min|\\sigma|\\theta|\\lambda|\\gamma|\\delta|\\epsilon/.test(t)) return false;
+        if (!/[\\_^=<>+*\/]|\\frac|\\sqrt|\\sum|\\max|\\min|\\sigma|\\theta|\\lambda|\\gamma|\\delta|\\epsilon/.test(t)) return false;
         const w = (t.replace(/\\text\{[^}]*\}/g, "").replace(/\\[A-Za-z]+/g, "").match(/[A-Za-zÇĞİÖŞÜçğıöşü]{4,}/g) || []);
         return w.length <= 2;
       }
 
       // Match label with colon preserving markdown bold/italic asterisks (e.g. "**Label:** rest")
       s = s.replace(/^(\*{0,2}[^:\n*]{1,50}(?::\*{0,2}|\*{0,2}:)\s+)(.+)$/, function(match, label, rest) {
-        if (isMathyChunk(rest)) return label + hold(rest);
+        if (!/[*[\]`]/.test(rest) && isMathyChunk(rest)) return label + hold(rest);
         return match;
       });
 
@@ -1693,11 +2375,13 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       tokenPatterns.forEach(function(re) {
         s = s.replace(re, function(x) {
           if (x.includes("@@MATH")) return x;
+          // Preserve plain snake_case prose identifiers outside backticks (e.g. test_claritypad, use_case)
+          if (/^[A-Za-z]{3,}_[a-z_]{3,}$/.test(x)) return x;
           return hold(x);
         });
       });
 
-      holders.forEach((v, i) => { s = s.replaceAll("@@MATH" + i + "@@", v); });
+      holders.forEach((v, i) => { s = replaceAllLiteral(s, "@@MATH" + i + "@@", v); });
       return prefix + s;
     }
 
@@ -1801,16 +2485,23 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       return res;
     }
 
-    function maths(lines) {
-      let out = [], i = 0, inCode = false, inManual = false;
+    function maths(lines, gfmMask, strictMd) {
+      let out = [], i = 0, inManual = false;
       while (i < lines.length) {
         let l = lines[i], t = l.trim();
-        if (/^```/.test(t)) { inCode = !inCode; out.push(l); i++; continue; }
+        if (/^CLARITYFENCETOKEN\d+END$/.test(t)) { out.push(l); i++; continue; }
         if (/^\$\$/.test(t) || /^\\\[/.test(t)) { inManual = !inManual; out.push(l); i++; continue; }
-        if (!inCode && !inManual && sep(t)) { out.push("\n---\n"); i++; continue; }
+        if (gfmMask && gfmMask[i]) { out.push(l); i++; continue; }
+        if (!inManual && sep(t)) { out.push("\n---\n"); i++; continue; }
+
+        if (strictMd) {
+          out.push(l);
+          i++;
+          continue;
+        }
 
         const envName = getLatexEnvBegin(t) || (formula(l) && i + 1 < lines.length ? getLatexEnvBegin(lines[i + 1].trim()) : null);
-        if (!inCode && !inManual && !list(t) && !heading(t) && envName) {
+        if (!inManual && !list(t) && !heading(t) && envName) {
           let g = [], j = i, found = false;
           while (j < lines.length && j - i < 60) {
             g.push(lines[j]);
@@ -1831,7 +2522,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
           }
         }
 
-        if (!inCode && !inManual && formula(l)) {
+        if (!inManual && formula(l)) {
           let g = [];
           while (i < lines.length && formula(lines[i]) && !getLatexEnvBegin(lines[i].trim())) {
             g.push(lines[i++]);
@@ -1847,36 +2538,71 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
           continue;
         }
 
-        out.push(!inCode && !inManual ? inlineMath(l) : l);
+        out.push(!inManual ? inlineMath(l) : l);
         i++;
       }
       return out;
     }
 
-    function preprocessCore(text) {
-      // Automatic conversion of <think>...</think> reasoning blocks into collapsible cards
+    let strictMarkdownMode = false;
+
+    function toggleMarkdownMode() {
+      strictMarkdownMode = !strictMarkdownMode;
+      const btn = document.getElementById("mdModeBtn");
+      if (btn) {
+        btn.textContent = strictMarkdownMode ? "⚡ AI Repair: Off (Strict .md)" : "⚡ AI Repair: Auto";
+      }
+      closeMoreMenu();
+      renderPreview();
+      showToast(strictMarkdownMode ? "Strict Markdown mode enabled." : "Smart Auto mode enabled.");
+    }
+
+    function preprocessCore(text, fencedInfo) {
+      // Automatic conversion of <think>...</think> reasoning blocks into collapsible cards (safe outside fences)
       text = text.replace(/<think>([\s\S]*?)<\/think>/gi, function(_, content) {
         return `\n<details class="think-card liquid-glass" open>\n<summary class="think-summary"><span>🧠 AI Thinking Process</span><span class="think-badge">Chain of Thought</span></summary>\n<div class="think-body">\n\n${content.trim()}\n\n</div>\n</details>\n`;
       });
 
+      const structuredMd = strictMarkdownMode || (text.match(/^ {0,3}#{1,6}\s+\S/gm) || []).length >= 2;
       let lines = norm(text).split("\n");
-      lines = tables(lines);
-      lines = heads(lines);
-      lines = maths(lines);
-      return lines.join("\n").replace(/\n{4,}/g, "\n\n\n");
+      const gfmMask = computeGfmTableMask(lines);
+      if (!strictMarkdownMode) {
+        lines = tables(lines, gfmMask);
+      }
+      const postTableMask = computeGfmTableMask(lines);
+      lines = heads(lines, structuredMd);
+      lines = maths(lines, postTableMask, strictMarkdownMode);
+
+      let result = lines.join("\n").replace(/\n{4,}/g, "\n\n\n");
+      if (fencedInfo && fencedInfo.fences) {
+        fencedInfo.fences.forEach(item => {
+          result = replaceAllLiteral(result, item.token, item.raw);
+        });
+      }
+      return result;
     }
 
     function prepareDocument(text) {
       const protectedDoc = protectMathFragments(text);
+      let markdown = preprocessCore(protectedDoc.text, protectedDoc);
+      if (protectedDoc.frontmatter) {
+        const fmHtml = formatFrontmatterHtml(protectedDoc.frontmatter);
+        markdown = replaceAllLiteral(markdown, "CLARITYYAMLTOKEN0END", fmHtml ? fmHtml + "\n" : "");
+      }
       return {
-        markdown: preprocessCore(protectedDoc.text),
-        tokens: protectedDoc.tokens
+        markdown,
+        tokens: protectedDoc.tokens,
+        frontmatter: protectedDoc.frontmatter
       };
     }
 
     function preprocess(text) {
       const doc = prepareDocument(text);
-      return restoreMathMarkdown(doc.markdown, doc.tokens);
+      let md = doc.markdown;
+      if (doc.frontmatter) {
+        md = md.replace(/<details class="yaml-frontmatter">[\s\S]*?<\/details>\s*/g, `---\n${doc.frontmatter}\n---\n\n`);
+      }
+      return restoreMathMarkdown(md, doc.tokens);
     }
 
     function updateStats(text) {
@@ -1891,6 +2617,306 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       if (readTimeEl) readTimeEl.textContent = `~${minutes} min read`;
     }
 
+    function slugifyHeading(text) {
+      return String(text || "")
+        .replace(/\\\(|\\\)/g, "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N} _-]/gu, "")
+        .replace(/ /g, "-");
+    }
+
+    function assignHeadingAnchorsAndOutline() {
+      const outlineList = document.getElementById("outlineList");
+      const outlineCount = document.getElementById("outlineCount");
+      const slugCounts = Object.create(null);
+      const outlineItems = [];
+
+      preview.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach(function(h) {
+        const rawText = (h.textContent || "").trim();
+        let slug = slugifyHeading(rawText) || "section";
+        if (Object.prototype.hasOwnProperty.call(slugCounts, slug)) {
+          slugCounts[slug] += 1;
+          slug = slug + "-" + slugCounts[slug];
+        } else {
+          slugCounts[slug] = 0;
+        }
+        h.id = slug;
+
+        const level = Number(h.tagName.slice(1)) || 1;
+        if (level <= 4) {
+          outlineItems.push({ level, id: slug, text: rawText.replace(/\\\(|\\\)/g, "") });
+        }
+
+        if (!h.querySelector(".heading-anchor")) {
+          const anchor = document.createElement("a");
+          anchor.className = "heading-anchor";
+          anchor.href = "#" + encodeURIComponent(slug);
+          anchor.textContent = "#";
+          anchor.setAttribute("aria-label", "Link to section");
+          h.appendChild(anchor);
+        }
+      });
+
+      if (outlineList && typeof outlineList.appendChild === "function") {
+        outlineList.innerHTML = "";
+        if (outlineCount) outlineCount.textContent = String(outlineItems.length);
+        if (outlineItems.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "outline-empty";
+          empty.textContent = "No headings found.";
+          outlineList.appendChild(empty);
+        } else {
+          outlineItems.forEach(item => {
+            const link = document.createElement("a");
+            link.className = "outline-item level-" + item.level;
+            link.href = "#" + encodeURIComponent(item.id);
+            link.textContent = item.text;
+            link.title = item.text;
+            link.setAttribute("data-target", item.id);
+            link.onclick = function(e) {
+              e.preventDefault();
+              scrollToPreviewAnchor(item.id);
+            };
+            outlineList.appendChild(link);
+          });
+        }
+      }
+    }
+
+    function scrollToPreviewAnchor(rawId) {
+      if (!rawId || !preview || !preview.querySelectorAll) return;
+      let decoded = rawId;
+      try { decoded = decodeURIComponent(rawId); } catch (e) {}
+      let target = document.getElementById(decoded);
+      if (!target) {
+        const lower = decoded.toLowerCase();
+        target = Array.from(preview.querySelectorAll("h1, h2, h3, h4, h5, h6"))
+          .find(h => (h.id || "").toLowerCase() === lower) || null;
+      }
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    function toggleOutline(force) {
+      const container = document.getElementById("previewContainer");
+      const btn = document.getElementById("outlineBtn");
+      if (!container || !container.classList) return;
+      const open = force !== undefined ? force : !container.classList.contains("show-outline");
+      container.classList.toggle("show-outline", open);
+      if (btn && btn.classList) btn.classList.toggle("active", open);
+      closeMoreMenu();
+    }
+
+    function getMermaidDiagramLabel(src) {
+      const firstLine = (src || "").trim().split("\n")[0].trim().toLowerCase();
+      if (/^(?:flowchart|graph)\b/.test(firstLine)) return "Mermaid • Flowchart";
+      if (/^classdiagram\b/.test(firstLine)) return "Mermaid • Class Diagram";
+      if (/^statediagram(?:-v2)?\b/.test(firstLine)) return "Mermaid • State Diagram";
+      if (/^sequencediagram\b/.test(firstLine)) return "Mermaid • Sequence Diagram";
+      if (/^erdiagram\b/.test(firstLine)) return "Mermaid • ER Diagram";
+      if (/^gantt\b/.test(firstLine)) return "Mermaid • Gantt Chart";
+      return "Mermaid Diagram";
+    }
+
+    let modalScale = 1;
+    let modalPanX = 0;
+    let modalPanY = 0;
+
+    function applyDiagramTransform() {
+      const contentEl = document.getElementById("diagramModalContent");
+      const zoomLabel = document.getElementById("diagramZoomLabel");
+      if (contentEl && contentEl.style) {
+        contentEl.style.transform = `translate(${modalPanX}px, ${modalPanY}px) scale(${modalScale})`;
+      }
+      if (zoomLabel) zoomLabel.textContent = `${Math.round(modalScale * 100)}%`;
+    }
+
+    function resetDiagramTransform() {
+      modalScale = 1;
+      modalPanX = 0;
+      modalPanY = 0;
+      applyDiagramTransform();
+    }
+
+    function zoomDiagram(delta) {
+      modalScale = Math.min(4, Math.max(0.3, Number((modalScale + delta).toFixed(2))));
+      applyDiagramTransform();
+    }
+
+    function openDiagramModal(title, nodeHtml) {
+      const modal = document.getElementById("diagramModal");
+      const titleEl = document.getElementById("diagramModalTitle");
+      const contentEl = document.getElementById("diagramModalContent");
+      if (!modal || !contentEl) return;
+      if (titleEl) titleEl.textContent = title || "Diagram Preview";
+      contentEl.innerHTML = nodeHtml;
+      resetDiagramTransform();
+      modal.classList.add("open");
+    }
+
+    function closeDiagramModal() {
+      const modal = document.getElementById("diagramModal");
+      if (modal && modal.classList) modal.classList.remove("open");
+    }
+
+    function setupDiagramModalInteractions() {
+      const stage = document.getElementById("diagramModalStage");
+      if (!stage || !stage.addEventListener) return;
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      stage.addEventListener("mousedown", e => {
+        dragging = true;
+        startX = e.clientX - modalPanX;
+        startY = e.clientY - modalPanY;
+      });
+      if (window && window.addEventListener) {
+        window.addEventListener("mousemove", e => {
+          if (!dragging) return;
+          modalPanX = e.clientX - startX;
+          modalPanY = e.clientY - startY;
+          applyDiagramTransform();
+        });
+        window.addEventListener("mouseup", () => { dragging = false; });
+      }
+      stage.addEventListener("wheel", e => {
+        e.preventDefault();
+        zoomDiagram(e.deltaY < 0 ? 0.15 : -0.15);
+      }, { passive: false });
+    }
+    setupDiagramModalInteractions();
+
+    async function renderMermaidDiagrams(expectedSequence) {
+      const cards = Array.from(preview.querySelectorAll ? preview.querySelectorAll(".mermaid-card") : []);
+      if (!cards.length) return;
+      if (!window.mermaid || typeof window.mermaid.render !== "function") {
+        cards.forEach(c => c.setAttribute("data-view", "source"));
+        return;
+      }
+
+      const isDark = document.body && document.body.classList && document.body.classList.contains("dark");
+      try {
+        window.mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: isDark ? "dark" : "default",
+          fontFamily: "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+        });
+      } catch (e) {}
+
+      for (let i = 0; i < cards.length; i++) {
+        if (expectedSequence !== undefined && expectedSequence !== renderSequence) return;
+        const card = cards[i];
+        const codeEl = card.querySelector(".mermaid-source code");
+        const viewport = card.querySelector(".mermaid-viewport");
+        const oldErr = card.querySelector(".mermaid-error-banner");
+        if (oldErr) oldErr.remove();
+        if (!codeEl || !viewport) continue;
+
+        const src = (codeEl.textContent || "").trim();
+        const renderId = "cp-mmd-" + (expectedSequence || 0) + "-" + i + "-" + Date.now();
+        try {
+          const out = await window.mermaid.render(renderId, src);
+          if (expectedSequence !== undefined && expectedSequence !== renderSequence) return;
+          viewport.innerHTML = out.svg;
+          card.setAttribute("data-view", "svg");
+        } catch (err) {
+          const orphan = document.getElementById("d" + renderId) || document.getElementById(renderId);
+          if (orphan) orphan.remove();
+          const banner = document.createElement("div");
+          banner.className = "mermaid-error-banner";
+          banner.textContent = "Mermaid syntax error: " + (err && err.message ? err.message.split("\n")[0] : "Unable to render diagram");
+          card.insertBefore(banner, viewport);
+          card.setAttribute("data-view", "source");
+        }
+      }
+    }
+
+    function buildMermaidCard(pre, codeEl) {
+      const src = (codeEl ? codeEl.textContent : pre.textContent) || "";
+      const card = document.createElement("div");
+      card.className = "mermaid-card";
+      card.setAttribute("data-view", "svg");
+
+      const header = document.createElement("div");
+      header.className = "mermaid-header";
+
+      const title = document.createElement("span");
+      const labelText = getMermaidDiagramLabel(src);
+      title.textContent = labelText;
+
+      const actions = document.createElement("div");
+      actions.className = "mermaid-actions";
+
+      const viewBtn = document.createElement("button");
+      viewBtn.textContent = "Source";
+      viewBtn.onclick = function(e) {
+        e.stopPropagation();
+        const isSvg = card.getAttribute("data-view") === "svg";
+        card.setAttribute("data-view", isSvg ? "source" : "svg");
+        viewBtn.textContent = isSvg ? "Diagram" : "Source";
+      };
+
+      const copyBtn = document.createElement("button");
+      copyBtn.textContent = "Copy";
+      copyBtn.onclick = function(e) {
+        e.stopPropagation();
+        copyToClipboard(src);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+      };
+
+      const svgBtn = document.createElement("button");
+      svgBtn.textContent = "SVG";
+      svgBtn.title = "Download SVG";
+      svgBtn.onclick = function(e) {
+        e.stopPropagation();
+        const svgEl = viewport.querySelector("svg");
+        if (!svgEl) {
+          showToast("Diagram SVG is not rendered yet.");
+          return;
+        }
+        const blob = new Blob([svgEl.outerHTML], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "claritypad-diagram.svg";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      const zoomBtn = document.createElement("button");
+      zoomBtn.textContent = "Expand";
+      zoomBtn.onclick = function(e) {
+        e.stopPropagation();
+        const svgEl = viewport.querySelector("svg");
+        if (!svgEl) {
+          showToast("Diagram SVG is not rendered yet.");
+          return;
+        }
+        openDiagramModal(labelText, svgEl.outerHTML);
+      };
+
+      actions.appendChild(viewBtn);
+      actions.appendChild(copyBtn);
+      actions.appendChild(svgBtn);
+      actions.appendChild(zoomBtn);
+      header.appendChild(title);
+      header.appendChild(actions);
+
+      const viewport = document.createElement("div");
+      viewport.className = "mermaid-viewport";
+      viewport.textContent = "Rendering diagram...";
+
+      pre.classList.add("mermaid-source");
+      pre.parentNode.insertBefore(card, pre);
+      card.appendChild(header);
+      card.appendChild(viewport);
+      card.appendChild(pre);
+    }
+
     function enhancePreview() {
       preview.querySelectorAll("table").forEach(function(table) {
         if (table.parentElement && table.parentElement.classList.contains("table-scroll")) return;
@@ -1902,10 +2928,17 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       });
 
       preview.querySelectorAll("a[href]").forEach(function(link) {
-        if (/^https?:/i.test(link.getAttribute("href") || "")) {
+        const href = link.getAttribute("href") || "";
+        if (/^https?:/i.test(href)) {
           link.target = "_blank";
           link.rel = "noopener noreferrer";
         }
+      });
+
+      preview.querySelectorAll("img").forEach(function(img) {
+        img.onclick = function() {
+          openDiagramModal(img.alt || "Image Preview", `<img src="${escapeHtml(img.getAttribute("src") || "")}" alt="${escapeHtml(img.alt || "")}" />`);
+        };
       });
 
       // Display math blocks with 1-click Copy LaTeX button
@@ -1928,7 +2961,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       // GitHub / AI-style callouts & admonitions
       preview.querySelectorAll("blockquote").forEach(function(bq) {
         if (bq.classList.contains("callout")) return;
-        const firstP = bq.querySelector("p");
+        const firstP = bq.firstElementChild && bq.firstElementChild.tagName === "P" ? bq.firstElementChild : null;
         if (!firstP) return;
         const m = firstP.innerHTML.match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(?:<br\s*\/?>)?([\s\S]*)$/i);
         if (m) {
@@ -1953,12 +2986,22 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
         }
       });
 
-      // Code blocks with syntax copy button
+      // Code blocks & Mermaid diagrams
       preview.querySelectorAll("pre").forEach(function(pre) {
-        if (pre.parentElement && pre.parentElement.classList.contains("code-block-wrapper")) return;
+        if (pre.parentElement && (pre.parentElement.classList.contains("code-block-wrapper") || pre.parentElement.classList.contains("mermaid-card"))) return;
         const codeEl = pre.querySelector("code");
-        const langMatch = (codeEl ? codeEl.className : "").match(/language-([a-z0-9_-]+)/i);
+        const classStr = codeEl ? (codeEl.className || "") : "";
+        if (/\blanguage-mermaid\b/i.test(classStr)) {
+          buildMermaidCard(pre, codeEl);
+          return;
+        }
+
+        const langMatch = classStr.match(/language-([a-z0-9_-]+)/i);
         const langName = langMatch ? langMatch[1] : "code";
+
+        if (codeEl && window.hljs && typeof window.hljs.highlightElement === "function") {
+          try { window.hljs.highlightElement(codeEl); } catch (e) {}
+        }
 
         const wrapper = document.createElement("div");
         wrapper.className = "code-block-wrapper";
@@ -1986,9 +3029,12 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
         wrapper.appendChild(header);
         wrapper.appendChild(pre);
       });
+
+      assignHeadingAnchorsAndOutline();
     }
 
     let renderSequence = 0;
+    let storageWarned = false;
 
     function safeGetStorage(key, fallback = null) {
       try {
@@ -2010,8 +3056,25 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     async function renderPreview() {
       const sequence = ++renderSequence;
       const content = input.value;
-      safeSetStorage("clarityPadText", content);
+      const savedOk = safeSetStorage("clarityPadText", content);
+      if (!savedOk && !storageWarned && content.length > 0) {
+        storageWarned = true;
+        showToast("⚠️ Document exceeds browser autosave quota; export changes before closing.", 4500);
+      }
       updateStats(content);
+
+      if (!content.trim()) {
+        if (window.MathJax && window.MathJax.typesetClear) {
+          try { window.MathJax.typesetClear([preview]); } catch (e) {}
+        }
+        preview.innerHTML = '<div class="empty-state"><div class="empty-state-title">ClarityPad</div><p class="empty-state-subtitle">Paste AI math, Markdown, or drop a .md file to preview instantly.</p></div>';
+        assignHeadingAnchorsAndOutline();
+        if (mathStatusDot) {
+          mathStatusDot.classList.remove("error");
+          mathStatusDot.title = "Ready";
+        }
+        return;
+      }
 
       const doc = prepareDocument(content);
       let raw = marked.parse(doc.markdown);
@@ -2022,28 +3085,37 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       }
 
       preview.innerHTML = DOMPurify.sanitize(raw, {
-        ADD_ATTR: ["class", "target", "rel", "open", "data-tex"]
+        ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "id", "disabled", "type", "checked", "align", "style"]
       });
 
       enhancePreview();
 
+      const tasks = [];
+      tasks.push(renderMermaidDiagrams(sequence));
       if (window.MathJax && window.MathJax.typesetPromise) {
-        try {
-          await window.MathJax.typesetPromise([preview]);
-          if (sequence !== renderSequence) return;
-          const errors = preview.querySelectorAll("mjx-merror");
-          if (errors.length > 0) {
+        tasks.push((async () => {
+          try {
+            await window.MathJax.typesetPromise([preview]);
+            if (sequence !== renderSequence) return;
+            const errors = preview.querySelectorAll("mjx-merror");
+            if (errors.length > 0) {
+              mathStatusDot.classList.add("error");
+              mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
+            } else {
+              mathStatusDot.classList.remove("error");
+              mathStatusDot.title = "All formulas compiled cleanly";
+            }
+          } catch (e) {
+            console.error("MathJax typeset error:", e);
             mathStatusDot.classList.add("error");
-            mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
-          } else {
-            mathStatusDot.classList.remove("error");
-            mathStatusDot.title = "All formulas compiled cleanly";
+            mathStatusDot.title = "Formula compilation error";
           }
-        } catch (e) {
-          console.error("MathJax typeset error:", e);
-          mathStatusDot.classList.add("error");
-          mathStatusDot.title = "Formula compilation error";
-        }
+        })());
+      }
+      await Promise.all(tasks);
+      const findInputEl = document.getElementById("findInput");
+      if (findInputEl && findInputEl.value && document.getElementById("findBar")?.classList.contains("open")) {
+        runFindInPreview(findInputEl.value);
       }
     }
 
@@ -2098,6 +3170,38 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     const moreMenuEl = document.getElementById("moreMenu");
     if (moreMenuEl) moreMenuEl.addEventListener("click", e => e.stopPropagation());
 
+    let activeFileName = "";
+
+    function setActiveFileName(name) {
+      activeFileName = name || "";
+      const pill = document.getElementById("activeFilePill");
+      if (pill) {
+        pill.textContent = activeFileName;
+        if (pill.classList) pill.classList.toggle("visible", Boolean(activeFileName));
+      }
+      if (typeof document.title === "string") {
+        document.title = activeFileName ? `${activeFileName} — ClarityPad` : "ClarityPad — The Apple-grade Math & Markdown Notebook for AI Outputs";
+      }
+    }
+
+    function getExportBaseName() {
+      if (!activeFileName) return "claritypad-note";
+      return activeFileName.replace(/\.(md|markdown|mkd|txt)$/i, "") || "claritypad-note";
+    }
+
+    function getCleanExportHtml() {
+      clearFindMarks();
+      if (!preview.cloneNode) return preview.innerHTML || "";
+      const clone = preview.cloneNode(true);
+      clone.querySelectorAll(".heading-anchor, .math-copy-btn, .code-copy-btn, .mermaid-actions").forEach(el => el.remove());
+      clone.querySelectorAll(".mermaid-card").forEach(card => {
+        if (!card.querySelector(".mermaid-error-banner")) {
+          card.setAttribute("data-view", "svg");
+        }
+      });
+      return clone.innerHTML;
+    }
+
     async function copyCleanMarkdown() {
       const clean = preprocess(input.value)
         .replace(/<div class="math-display(?:\s+center)?"[^>]*>([\s\S]*?)<\/div>/g, "$1")
@@ -2108,7 +3212,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     }
 
     async function copyPreviewHtml() {
-      await copyToClipboard(preview.innerHTML);
+      await copyToClipboard(getCleanExportHtml());
       closeMoreMenu();
       showToast("✓ Preview HTML copied to clipboard.");
     }
@@ -2121,20 +3225,59 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "claritypad-note.md";
+      a.download = getExportBaseName() + ".md";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       closeMoreMenu();
       showToast("✓ Markdown (.md) file downloaded.");
     }
 
+    function escapeLatexText(str) {
+      return str.replace(/([%&#_$])/g, "\\$1");
+    }
+
     function convertMarkdownToTex(md) {
-      let tex = md;
+      let tex = norm(md);
 
       const codeBlocks = [];
-      tex = tex.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function(_, lang, code) {
-        const id = "@@CLARITYTEXCODE" + codeBlocks.length + "@@";
-        codeBlocks.push(`\\begin{lstlisting}[language=${lang || "text"}]\n${code.trim()}\n\\end{lstlisting}`);
+      const rawLines = tex.split("\n");
+      const outLines = [];
+      let activeFence = null;
+      let fenceBuf = [];
+      for (let i = 0; i < rawLines.length; i++) {
+        const l = rawLines[i];
+        if (!activeFence) {
+          const open = parseFenceOpen(l);
+          if (open) {
+            activeFence = open;
+            fenceBuf = [];
+            continue;
+          }
+          outLines.push(l);
+        } else {
+          if (isFenceClose(l, activeFence)) {
+            const id = "@@CLARITYTEXCODE" + codeBlocks.length + "@@";
+            const lang = (activeFence.info || "").split(/\s+/)[0].toLowerCase();
+            if (lang === "mermaid") {
+              const cleanLabel = getMermaidDiagramLabel(fenceBuf.join("\n")).replace(/\s*•\s*/g, " - ");
+              codeBlocks.push(`% [Mermaid diagram omitted in LaTeX export]\n\\begin{quote}\n\\textit{[${escapeLatexText(cleanLabel)}]}\n\\end{quote}`);
+            } else {
+              codeBlocks.push(`\\begin{lstlisting}[language=${lang || "text"}]\n${fenceBuf.join("\n").trim()}\n\\end{lstlisting}`);
+            }
+            outLines.push(id);
+            activeFence = null;
+            fenceBuf = [];
+          } else {
+            fenceBuf.push(l);
+          }
+        }
+      }
+      tex = outLines.join("\n");
+
+      const inlineCodeBlocks = [];
+      tex = tex.replace(/`([^`\n]+)`/g, function(_, code) {
+        const id = "@@CLARITYTEXCODEINLINE" + inlineCodeBlocks.length + "@@";
+        inlineCodeBlocks.push(`\\texttt{${escapeLatexText(code)}}`);
         return id;
       });
 
@@ -2156,15 +3299,24 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
         return id;
       });
 
-      tex = tex.replace(/^#\s+(.+)$/gm, "\\section{$1}");
-      tex = tex.replace(/^##\s+(.+)$/gm, "\\subsection{$1}");
+      tex = tex.replace(/^####\s+(.+)$/gm, "\\paragraph{$1}");
       tex = tex.replace(/^###\s+(.+)$/gm, "\\subsubsection{$1}");
+      tex = tex.replace(/^##\s+(.+)$/gm, "\\subsection{$1}");
+      tex = tex.replace(/^#\s+(.+)$/gm, "\\section{$1}");
+      tex = tex.replace(/^[-*_]{3,}$/gm, "\\medskip\\hrule\\medskip");
       tex = tex.replace(/\*\*(.+?)\*\*/g, "\\textbf{$1}");
       tex = tex.replace(/\*(.+?)\*/g, "\\textit{$1}");
 
-      codeBlocks.forEach((v, i) => { tex = tex.replaceAll("@@CLARITYTEXCODE" + i + "@@", v); });
-      displayMathBlocks.forEach((v, i) => { tex = tex.replaceAll("@@CLARITYTEXMATH" + i + "@@", v); });
-      inlineMathBlocks.forEach((v, i) => { tex = tex.replaceAll("@@CLARITYTEXINLINE" + i + "@@", v); });
+      // Convert top-level bullet lists cleanly
+      tex = tex.replace(/(?:^[-*+]\s+.+(?:\n|$))+/gm, function(block) {
+        const items = block.trim().split("\n").map(line => "  \\item " + line.replace(/^[-*+]\s+/, "").trim());
+        return "\\begin{itemize}\n" + items.join("\n") + "\n\\end{itemize}\n";
+      });
+
+      inlineCodeBlocks.forEach((v, i) => { tex = replaceAllLiteral(tex, "@@CLARITYTEXCODEINLINE" + i + "@@", v); });
+      codeBlocks.forEach((v, i) => { tex = replaceAllLiteral(tex, "@@CLARITYTEXCODE" + i + "@@", v); });
+      displayMathBlocks.forEach((v, i) => { tex = replaceAllLiteral(tex, "@@CLARITYTEXMATH" + i + "@@", v); });
+      inlineMathBlocks.forEach((v, i) => { tex = replaceAllLiteral(tex, "@@CLARITYTEXINLINE" + i + "@@", v); });
 
       return tex;
     }
@@ -2197,7 +3349,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     linkcolor=blue,
     citecolor=blue,
     urlcolor=cyan,
-    pdftitle={ClarityPad Export}
+    pdftitle={${escapeLatexText(getExportBaseName())}}
 }
 
 \\lstset{
@@ -2208,7 +3360,7 @@ Where the transition matrix spectrum governs the rate of geometric convergence.
     rulecolor=\\color{black!15}
 }
 
-\\title{ClarityPad Note Export}
+\\title{${escapeLatexText(getExportBaseName())}}
 \\author{Exported via ClarityPad}
 \\date{\\today}
 
@@ -2224,7 +3376,7 @@ ${bodyTex}
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "claritypad-note.tex";
+      a.download = getExportBaseName() + ".tex";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       closeMoreMenu();
@@ -2234,12 +3386,13 @@ ${bodyTex}
     function downloadHtml() {
       const css = document.querySelector("style").innerHTML;
       const isDark = document.body.classList.contains("dark");
+      const exportedBody = getCleanExportHtml();
       const content = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ClarityPad Note Export</title>
+  <title>${escapeHtml(getExportBaseName())}</title>
   <style>
     ${css}
     body { padding: 40px 20px; }
@@ -2254,7 +3407,7 @@ ${bodyTex}
 </head>
 <body class="${isDark ? 'dark' : ''}">
   <main class="preview">
-    ${preview.innerHTML}
+    ${exportedBody}
   </main>
   <script>
     document.querySelectorAll(".code-copy-btn").forEach(function(btn) {
@@ -2278,7 +3431,7 @@ ${bodyTex}
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "claritypad-export.html";
+      a.download = getExportBaseName() + ".html";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       closeMoreMenu();
@@ -2289,6 +3442,7 @@ ${bodyTex}
       document.body.classList.toggle("dark");
       safeSetStorage("clarityPadTheme", document.body.classList.contains("dark") ? "dark" : "light");
       closeMoreMenu();
+      renderMermaidDiagrams(renderSequence);
     }
 
     function hideEditor() {
@@ -2310,18 +3464,6 @@ ${bodyTex}
       closeMoreMenu();
     }
 
-    function toggleDensity() {
-      const isCompact = document.getElementById("densityMode").value === "compact";
-      document.getElementById("wrap").classList.toggle("compact", isCompact);
-    }
-
-    function cycleDensity() {
-      const select = document.getElementById("densityMode");
-      select.value = select.value === "compact" ? "normal" : "compact";
-      toggleDensity();
-      closeMoreMenu();
-    }
-
     function cycleMathAlign() {
       const select = document.getElementById("mathAlign");
       select.value = select.value === "center" ? "left" : "center";
@@ -2330,18 +3472,17 @@ ${bodyTex}
     }
 
     let lastClearedContent = "";
-    function loadPresetSample(presetKey) {
-      if (presetKey === "clear") {
-        lastClearedContent = input.value;
-        input.value = "";
-        renderPreview();
-        showToast("Note cleared.", 5000);
-      } else if (PRESETS[presetKey]) {
-        input.value = PRESETS[presetKey];
-        renderPreview();
-        showToast("Sample preset loaded.");
+    function clearNote() {
+      if (!input.value) {
+        closeMoreMenu();
+        return;
       }
-      document.getElementById("sampleSelect").value = "";
+      lastClearedContent = input.value;
+      input.value = "";
+      setActiveFileName("");
+      renderPreview();
+      closeMoreMenu();
+      showToast("Note cleared.", 5000);
     }
 
     function handleUndo() {
@@ -2353,6 +3494,266 @@ ${bodyTex}
       }
     }
 
+    // Local .md File Ingestion (Picker & Drag-and-Drop)
+    function triggerFileOpen() {
+      closeMoreMenu();
+      const fileInput = document.getElementById("fileInput");
+      if (fileInput && typeof fileInput.click === "function") {
+        fileInput.click();
+      }
+    }
+
+    async function loadMarkdownFile(file) {
+      if (!file) return;
+      const name = file.name || "document.md";
+      if (!/\.(md|markdown|mkd|txt)$/i.test(name) && file.type && !file.type.startsWith("text/")) {
+        showToast("⚠️ Please choose a .md, .markdown, or .txt file.", 3000);
+        return;
+      }
+      try {
+        const text = typeof file.text === "function" ? await file.text() : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = reject;
+          reader.readAsText(file);
+        });
+        input.value = text;
+        setActiveFileName(name);
+        if (text.length > 300 || /\.md$/i.test(name)) {
+          hideEditor();
+        }
+        await renderPreview();
+        if (previewShell) previewShell.scrollTop = 0;
+        showToast(`✓ Opened ${name} (Cmd+E to edit)`, 3500);
+      } catch (e) {
+        showToast("⚠️ Unable to read file.", 3000);
+      }
+    }
+
+    function setupFileIngestion() {
+      const fileInput = document.getElementById("fileInput");
+      if (fileInput && fileInput.addEventListener) {
+        fileInput.addEventListener("change", function() {
+          if (this.files && this.files[0]) {
+            loadMarkdownFile(this.files[0]);
+            this.value = "";
+          }
+        });
+      }
+
+      const dropOverlay = document.getElementById("dropOverlay");
+      if (!window || !window.addEventListener || !dropOverlay) return;
+      let dragDepth = 0;
+
+      window.addEventListener("dragenter", e => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+          e.preventDefault();
+          dragDepth += 1;
+          dropOverlay.classList.add("active");
+        }
+      });
+
+      window.addEventListener("dragover", e => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      });
+
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropOverlay.classList.remove("active");
+      });
+
+      window.addEventListener("drop", e => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.remove("active");
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) loadMarkdownFile(files[0]);
+      });
+    }
+    setupFileIngestion();
+
+    // In-Preview Search (State 5: Match / No Results)
+    let findMatches = [];
+    let findCurrentIdx = -1;
+
+    function clearFindMarks() {
+      findMatches = [];
+      findCurrentIdx = -1;
+      if (!preview || !preview.querySelectorAll) return;
+      const marks = preview.querySelectorAll("mark.find-match");
+      if (!marks.length) return;
+      marks.forEach(mark => {
+        const parent = mark.parentNode;
+        if (parent) {
+          parent.replaceChild(document.createTextNode(mark.textContent || ""), mark);
+          parent.normalize();
+        }
+      });
+    }
+
+    function updateFindCounter() {
+      const countEl = document.getElementById("findCount");
+      const query = (document.getElementById("findInput")?.value || "").trim();
+      if (!countEl) return;
+      if (!query) {
+        countEl.textContent = "0 / 0";
+        countEl.classList.remove("none");
+        return;
+      }
+      if (findMatches.length === 0) {
+        countEl.textContent = "No results";
+        countEl.classList.add("none");
+      } else {
+        countEl.textContent = `${findCurrentIdx + 1} / ${findMatches.length}`;
+        countEl.classList.remove("none");
+      }
+    }
+
+    function highlightCurrentFindMatch() {
+      findMatches.forEach((m, i) => m.classList.toggle("current", i === findCurrentIdx));
+      const active = findMatches[findCurrentIdx];
+      if (active && typeof active.scrollIntoView === "function") {
+        active.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      updateFindCounter();
+    }
+
+    function stepFindMatch(delta) {
+      if (!findMatches.length) return;
+      findCurrentIdx = (findCurrentIdx + delta + findMatches.length) % findMatches.length;
+      highlightCurrentFindMatch();
+    }
+
+    function runFindInPreview(query) {
+      clearFindMarks();
+      const q = (query || "").trim();
+      if (!q || typeof document.createTreeWalker !== "function") {
+        updateFindCounter();
+        return;
+      }
+      const lowerQ = q.toLowerCase();
+      const nodesToSearch = [];
+      const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest("script, style, mjx-container, svg, .mermaid-source, .heading-anchor, .math-copy-btn, .code-copy-btn, .mermaid-actions")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      let n;
+      while ((n = walker.nextNode())) {
+        if (n.nodeValue.toLowerCase().includes(lowerQ)) nodesToSearch.push(n);
+      }
+
+      nodesToSearch.forEach(textNode => {
+        const text = textNode.nodeValue;
+        const lowerText = text.toLowerCase();
+        const frag = document.createDocumentFragment();
+        let lastIdx = 0;
+        let idx = lowerText.indexOf(lowerQ, lastIdx);
+        while (idx !== -1) {
+          if (idx > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, idx)));
+          const mark = document.createElement("mark");
+          mark.className = "find-match";
+          mark.textContent = text.slice(idx, idx + q.length);
+          frag.appendChild(mark);
+          findMatches.push(mark);
+          lastIdx = idx + q.length;
+          idx = lowerText.indexOf(lowerQ, lastIdx);
+        }
+        if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+        if (textNode.parentNode) textNode.parentNode.replaceChild(frag, textNode);
+      });
+
+      if (findMatches.length > 0) {
+        findCurrentIdx = 0;
+        highlightCurrentFindMatch();
+      } else {
+        updateFindCounter();
+      }
+    }
+
+    function toggleFindBar(force) {
+      const bar = document.getElementById("findBar");
+      const inputEl = document.getElementById("findInput");
+      if (!bar || !bar.classList) return;
+      const open = force !== undefined ? force : !bar.classList.contains("open");
+      bar.classList.toggle("open", open);
+      if (open && inputEl) {
+        inputEl.focus();
+        if (typeof inputEl.select === "function") inputEl.select();
+        if (inputEl.value) runFindInPreview(inputEl.value);
+      } else {
+        clearFindMarks();
+        updateFindCounter();
+      }
+    }
+
+    const findInputEl = document.getElementById("findInput");
+    if (findInputEl && findInputEl.addEventListener) {
+      findInputEl.addEventListener("input", function() {
+        runFindInPreview(this.value);
+      });
+      findInputEl.addEventListener("keydown", function(e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          stepFindMatch(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          toggleFindBar(false);
+        }
+      });
+    }
+
+    // Preview Reading Progress, Back-to-Top & Outline Scroll-Spy
+    function scrollToPreviewTop() {
+      if (previewShell && typeof previewShell.scrollTo === "function") {
+        previewShell.scrollTo({ top: 0, behavior: "smooth" });
+      } else if (previewShell) {
+        previewShell.scrollTop = 0;
+      }
+    }
+
+    let scrollUiQueued = false;
+    function updatePreviewScrollUi() {
+      if (scrollUiQueued || !previewShell || typeof previewShell.scrollHeight !== "number") return;
+      scrollUiQueued = true;
+      window.requestAnimationFrame(() => {
+        scrollUiQueued = false;
+        const maxScroll = previewShell.scrollHeight - previewShell.clientHeight;
+        const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, previewShell.scrollTop / maxScroll)) : 0;
+        const bar = document.getElementById("readingProgress");
+        if (bar && bar.style) bar.style.width = `${(ratio * 100).toFixed(1)}%`;
+
+        const topBtn = document.getElementById("backToTopBtn");
+        if (topBtn && topBtn.classList) topBtn.classList.toggle("visible", previewShell.scrollTop > 360);
+
+        const outlineLinks = Array.from(document.querySelectorAll("#outlineList .outline-item"));
+        if (outlineLinks.length && preview.querySelectorAll) {
+          const shellTop = previewShell.getBoundingClientRect ? previewShell.getBoundingClientRect().top : 0;
+          const headings = Array.from(preview.querySelectorAll("h1[id], h2[id], h3[id], h4[id]"));
+          let currentId = headings[0] ? headings[0].id : "";
+          for (const h of headings) {
+            if (!h.getBoundingClientRect) continue;
+            if (h.getBoundingClientRect().top - shellTop <= 48) {
+              currentId = h.id;
+            } else {
+              break;
+            }
+          }
+          outlineLinks.forEach(a => a.classList.toggle("active", a.getAttribute("data-target") === currentId));
+        }
+      });
+    }
+
     // Synchronized scrolling
     let isSyncing = false;
     function syncScroll(source, target) {
@@ -2362,7 +3763,7 @@ ${bodyTex}
       window.requestAnimationFrame(() => {
         const maxS = source.scrollHeight - source.clientHeight;
         const maxT = target.scrollHeight - target.clientHeight;
-        if (maxS > 0) {
+        if (maxS > 0 && maxT > 0) {
           target.scrollTop = (source.scrollTop / maxS) * maxT;
         }
         isSyncing = false;
@@ -2456,6 +3857,30 @@ ${bodyTex}
     }
 
     function scrollToEditorIndex(idx) {
+      if (typeof window.getComputedStyle === "function" && document.body && document.body.appendChild) {
+        try {
+          const style = window.getComputedStyle(input);
+          const mirror = document.createElement("div");
+          mirror.style.position = "fixed";
+          mirror.style.visibility = "hidden";
+          mirror.style.top = "-9999px";
+          mirror.style.left = "-9999px";
+          mirror.style.whiteSpace = "pre-wrap";
+          mirror.style.wordWrap = "break-word";
+          mirror.style.boxSizing = "border-box";
+          mirror.style.width = input.clientWidth + "px";
+          mirror.style.fontFamily = style.fontFamily;
+          mirror.style.fontSize = style.fontSize;
+          mirror.style.lineHeight = style.lineHeight;
+          mirror.style.padding = style.padding;
+          mirror.textContent = input.value.substring(0, idx);
+          document.body.appendChild(mirror);
+          const targetTop = mirror.scrollHeight;
+          document.body.removeChild(mirror);
+          input.scrollTop = Math.max(0, targetTop - Math.max(60, input.clientHeight * 0.25));
+          return;
+        } catch (e) {}
+      }
       const textBefore = input.value.substring(0, idx);
       const lineCount = (textBefore.match(/\n/g) || []).length;
       const totalLines = (input.value.match(/\n/g) || []).length + 1;
@@ -2464,6 +3889,13 @@ ${bodyTex}
       if (maxScroll > 0) {
         input.scrollTop = Math.max(0, targetRatio * maxScroll - 40);
       }
+    }
+
+    function stripInlineMarkdown(s) {
+      return (s || "")
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+        .replace(/[*_`~]/g, "")
+        .trim();
     }
 
     function jumpToText(rawTarget) {
@@ -2476,9 +3908,28 @@ ${bodyTex}
       if (idx === -1) {
         idx = input.value.toLowerCase().indexOf(firstLine.toLowerCase());
       }
+      if (idx === -1) {
+        const plainQuery = stripInlineMarkdown(firstLine).toLowerCase();
+        if (plainQuery) {
+          const lines = input.value.split("\n");
+          let offset = 0;
+          for (const line of lines) {
+            if (stripInlineMarkdown(line).toLowerCase().includes(plainQuery)) {
+              idx = offset;
+              break;
+            }
+            offset += line.length + 1;
+          }
+        }
+      }
       if (idx !== -1) {
+        if (document.getElementById("wrap")?.classList.contains("reading-only")) {
+          showEditor();
+        }
         input.focus();
-        input.setSelectionRange(idx, idx + firstLine.length);
+        if (typeof input.setSelectionRange === "function") {
+          input.setSelectionRange(idx, idx + Math.min(firstLine.length, input.value.length - idx));
+        }
         scrollToEditorIndex(idx);
         showToast("🎯 Jumped to editor location", 1500);
       }
@@ -2519,21 +3970,42 @@ ${bodyTex}
       }
     }
 
-    function jumpToHeading(title) {
+    function jumpToHeading(rawLine, cleanTitle) {
       toggleCommandPalette(false);
-      jumpToText(title);
+      if (rawLine) {
+        const idx = input.value.indexOf(rawLine);
+        if (idx !== -1) {
+          input.focus();
+          if (typeof input.setSelectionRange === "function") {
+            input.setSelectionRange(idx, idx + rawLine.length);
+          }
+          scrollToEditorIndex(idx);
+          scrollToPreviewAnchor(slugifyHeading(cleanTitle || rawLine.replace(/^#{1,6}\s+/, "")));
+          return;
+        }
+      }
+      jumpToText(cleanTitle || rawLine);
     }
 
     function updatePaletteHeadings() {
       const container = document.getElementById("cmdDynamicHeadings");
       if (!container) return;
       container.innerHTML = "";
-      const lines = input.value.split("\n");
+      const lines = norm(input.value).split("\n");
       const headings = [];
+      let activeFence = null;
       lines.forEach(l => {
-        const m = l.match(/^(#{1,3})\s+(.+)$/);
+        if (!activeFence) {
+          const open = parseFenceOpen(l);
+          if (open) { activeFence = open; return; }
+        } else {
+          if (isFenceClose(l, activeFence)) activeFence = null;
+          return;
+        }
+        const m = l.match(/^\s{0,3}(#{1,4})\s+(.+)$/);
         if (m) {
-          headings.push({ level: m[1].length, title: m[2].trim() });
+          const rawTitle = m[2].trim();
+          headings.push({ level: m[1].length, rawLine: l, title: stripInlineMarkdown(rawTitle) });
         }
       });
       if (headings.length === 0) return;
@@ -2545,16 +4017,16 @@ ${bodyTex}
       sep.style.fontSize = "11px";
       sep.style.textTransform = "uppercase";
       sep.style.letterSpacing = "0.06em";
-      sep.innerHTML = `<span>Document Headings</span><span class="cmd-shortcut">Jump</span>`;
+      sep.innerHTML = `<span>Document Headings (${headings.length})</span><span class="cmd-shortcut">Jump</span>`;
       container.appendChild(sep);
 
-      headings.slice(0, 10).forEach(h => {
+      headings.forEach(h => {
         const item = document.createElement("div");
         item.className = "cmd-item";
-        const prefix = h.level === 1 ? "📌 " : (h.level === 2 ? "  ↳ " : "    ▪ ");
+        const prefix = h.level === 1 ? "📌 " : (h.level === 2 ? "  ↳ " : (h.level === 3 ? "    ▪ " : "      · "));
         item.innerHTML = `<span>${prefix}${escapeHtml(h.title)}</span><span class="cmd-shortcut">H${h.level}</span>`;
         item.onclick = function() {
-          jumpToHeading(h.title);
+          jumpToHeading(h.rawLine, h.title);
         };
         container.appendChild(item);
       });
@@ -2578,6 +4050,9 @@ ${bodyTex}
 
     function executeCmd(cmd) {
       toggleCommandPalette(false);
+      if (cmd === 'open-file') triggerFileOpen();
+      if (cmd === 'toggle-outline') toggleOutline();
+      if (cmd === 'find-in-doc') toggleFindBar(true);
       if (cmd === 'copy-md') copyCleanMarkdown();
       if (cmd === 'dl-md') downloadMarkdown();
       if (cmd === 'dl-tex') downloadTex();
@@ -2585,8 +4060,7 @@ ${bodyTex}
       if (cmd === 'snippet-matrix-3') insertSnippet('\\begin{pmatrix}\na_{11} & a_{12} & a_{13} \\\\\na_{21} & a_{22} & a_{23} \\\\\na_{31} & a_{32} & a_{33}\n\\end{pmatrix}');
       if (cmd === 'snippet-cases') insertSnippet('f(x) = \\begin{cases}\n1 & \\text{if } x > 0 \\\\\n0 & \\text{if } x = 0 \\\\\n-1 & \\text{if } x < 0\n\\end{cases}');
       if (cmd === 'snippet-aligned') insertSnippet('\\begin{aligned}\nA &= B + C \\\\\n&= D + E\n\\end{aligned}');
-      if (cmd === 'load-dl') loadPresetSample('dl');
-      if (cmd === 'load-deepseek') loadPresetSample('deepseek');
+      if (cmd === 'clear-note') clearNote();
       if (cmd === 'toggle-reader') toggleReaderMode();
       if (cmd === 'toggle-theme') toggleTheme();
     }
@@ -2610,9 +4084,24 @@ ${bodyTex}
     }
 
     document.addEventListener("keydown", function(e) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
         e.preventDefault();
         toggleCommandPalette();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "o" || e.key === "O") && !e.shiftKey) {
+        e.preventDefault();
+        triggerFileOpen();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "o" || e.key === "O")) {
+        e.preventDefault();
+        toggleOutline();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && ((e.shiftKey && (e.key === "f" || e.key === "F")) || (document.getElementById("wrap")?.classList.contains("reading-only") && (e.key === "f" || e.key === "F")))) {
+        e.preventDefault();
+        toggleFindBar(true);
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "c" || e.key === "C")) {
@@ -2631,14 +4120,21 @@ ${bodyTex}
         return;
       }
       if (e.key === "Escape") {
+        closeDiagramModal();
+        toggleFindBar(false);
         toggleCommandPalette(false);
         closeMoreMenu();
       }
     });
 
-    // Overleaf-style SyncTeX Double-Click to Jump
+    // Preview interactions: Anchor Links, SyncTeX Double-Click Jump & Error Navigation
     if (preview && preview.addEventListener) {
       preview.addEventListener("dblclick", function(e) {
+        const mermaidCard = e.target.closest(".mermaid-card");
+        if (mermaidCard) {
+          const code = mermaidCard.querySelector(".mermaid-source code");
+          if (code && code.textContent) { jumpToText(code.textContent.trim().slice(0, 35)); return; }
+        }
         const mathBlock = e.target.closest(".math-display, .math-inline");
         if (mathBlock) {
           const tex = mathBlock.getAttribute("data-tex") || mathBlock.innerText.trim();
@@ -2646,7 +4142,7 @@ ${bodyTex}
         }
         const heading = e.target.closest("h1, h2, h3, h4, h5, h6");
         if (heading) {
-          jumpToText(heading.innerText.trim());
+          jumpToText(heading.innerText.replace(/#$/, "").trim());
           return;
         }
         const pre = e.target.closest("pre");
@@ -2654,15 +4150,21 @@ ${bodyTex}
           const code = pre.innerText.trim().slice(0, 30);
           if (code) { jumpToText(code); return; }
         }
-        const p = e.target.closest("p, blockquote");
+        const p = e.target.closest("p, blockquote, td, li");
         if (p) {
           const text = p.innerText.trim().slice(0, 35);
           if (text) { jumpToText(text); }
         }
       });
 
-      // Jump-to-Error when clicking an inline MathJax error in preview
       preview.addEventListener("click", function(e) {
+        const anchorLink = e.target.closest('a[href^="#"]');
+        if (anchorLink) {
+          e.preventDefault();
+          const hash = anchorLink.getAttribute("href").slice(1);
+          scrollToPreviewAnchor(hash);
+          return;
+        }
         const merror = e.target.closest("mjx-merror");
         if (merror) {
           jumpToMathError();
@@ -2681,7 +4183,8 @@ ${bodyTex}
         showToast("State 2: Loading (Live Compilation & Save)");
         setTimeout(() => saveDot.classList.remove("saving"), 2000);
       } else if (state === 'success') {
-        loadPresetSample('dl');
+        input.value = "# Formula Verification\n\n$$E = mc^2$$";
+        renderPreview();
         showToast("State 3: Success (All Formulas Compiled)");
       } else if (state === 'error') {
         input.value = "# Sample LaTeX Syntax Error\n\n\\frac{missing denominator}\n\n\\sqrt[}";
@@ -2692,9 +4195,9 @@ ${bodyTex}
       } else if (state === 'disabled') {
         showToast("State 6: Disabled (Read-only Mode Lock)");
       } else if (state === 'confirmation') {
-        loadPresetSample('clear');
+        clearNote();
       } else if (state === 'recovery') {
-        const saved = safeGetStorage("clarityPadText") || PRESETS.dl;
+        const saved = safeGetStorage("clarityPadText") || "";
         input.value = saved;
         renderPreview();
         showToast("State 8: Recovery (Session restored from localStorage)");
@@ -2708,18 +4211,22 @@ ${bodyTex}
     }
 
     input.addEventListener("scroll", () => syncScroll(input, previewShell));
-    previewShell.addEventListener("scroll", () => syncScroll(previewShell, input));
+    previewShell.addEventListener("scroll", () => {
+      syncScroll(previewShell, input);
+      updatePreviewScrollUi();
+    });
 
     input.addEventListener("input", () => {
       saveDot.classList.add("saving");
       clearTimeout(window.__inputTimer);
+      const delay = input.value.length > 20000 ? 420 : 220;
       window.__inputTimer = setTimeout(async () => {
         try {
           await renderPreview();
         } finally {
           saveDot.classList.remove("saving");
         }
-      }, 250);
+      }, delay);
     });
 
     const mathScript = document.getElementById("mathjax-script");
@@ -2727,12 +4234,26 @@ ${bodyTex}
       mathScript.addEventListener("load", renderPreview);
     }
 
+    const mermaidScript = document.getElementById("mermaid-script");
+    if (mermaidScript) {
+      mermaidScript.addEventListener("load", () => renderMermaidDiagrams(renderSequence));
+    }
+
+    const hljsScript = document.getElementById("hljs-script");
+    if (hljsScript) {
+      hljsScript.addEventListener("load", () => {
+        if (window.hljs && preview.querySelectorAll) {
+          preview.querySelectorAll("pre:not(.mermaid-source) code").forEach(el => {
+            try { window.hljs.highlightElement(el); } catch (e) {}
+          });
+        }
+      });
+    }
+
     // Initial load
     const savedText = safeGetStorage("clarityPadText");
-    if (savedText && savedText.trim()) {
+    if (savedText !== null) {
       input.value = savedText;
-    } else {
-      input.value = PRESETS.dl;
     }
 
     renderPreview();
