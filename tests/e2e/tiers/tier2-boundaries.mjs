@@ -1359,5 +1359,103 @@ export function buildTier2Tests({ fixturesDir }) {
         }
       },
     },
+    {
+      id: 'T2-F8-07',
+      tier: 2,
+      feature: 'F8',
+      title: 'Incremental block reconciliation preserves untouched MathJax DOM, honors \\newcommand across lazy blocks, and exports unrendered blocks',
+      async run({ createPage, baseUrl }) {
+        const { app, close } = await createPage();
+        try {
+          await app.open(baseUrl);
+          await app.waitForLibraries(15000);
+          await app.createTextNote({ title: 'IncrementalDoc', from: 'empty' });
+
+          // 1. Build a 65-section lazy document with a macro defined at top and used at section 60
+          const sections = [
+            '# Incremental Benchmark Doc',
+            '',
+            '$$\\newcommand{\\myvec}[1]{\\mathbf{#1}}$$',
+            '',
+            'Stable math block: $$E = mc^2$$',
+            '',
+            'Editable intro paragraph alpha.',
+            '',
+          ];
+          for (let i = 1; i <= 62; i++) {
+            sections.push(`## Lazy Section ${i}`);
+            sections.push('');
+            if (i === 60) {
+              sections.push('Macro verification in far block: $$\\myvec{v} + \\myvec{w} = \\myvec{u}$$');
+            } else if (i === 62) {
+              sections.push('Final tail marker SentinelTail62 with <script>alert(1)</script> and $$a^2 + b^2 = c^2$$');
+            } else {
+              sections.push(`Paragraph body for section ${i} with inline math $\\alpha_${i} + \\beta_${i}$.`);
+            }
+            sections.push('');
+          }
+          const initialDoc = sections.join('\n');
+
+          await app.page.evaluate(async (doc) => {
+            const el = document.getElementById('input');
+            el.value = doc;
+            await renderPreview();
+          }, initialDoc);
+          await app.waitForPreviewReady({ expectMath: true, timeoutMs: 12000 });
+
+          // Verify lazy blocks exist, mark untouched E=mc^2 MathJax DOM node, then edit ONLY "Editable intro paragraph alpha."
+          const reconCheck = await app.page.evaluate(async () => {
+            const lazyBefore = document.querySelectorAll('#preview .preview-block[data-hydrated="0"]').length;
+            const blocks = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const stableBlock = blocks.find(b => (b.textContent || '').includes('Stable math block'));
+            const stableMjx = stableBlock ? stableBlock.querySelector('mjx-container') : null;
+            if (stableMjx) stableMjx.__untouchedMarker = 9991;
+
+            // Export BEFORE scrolling must include SentinelTail62 and strip <script>
+            const exportedHtml = getCleanExportHtml();
+
+            // Edit only the editable paragraph
+            const el = document.getElementById('input');
+            el.value = el.value.replace('Editable intro paragraph alpha.', 'Editable intro paragraph BetaUpdated.');
+            await renderPreview();
+
+            const blocksAfter = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const stableAfter = blocksAfter.find(b => (b.textContent || '').includes('Stable math block'));
+            const stableMjxAfter = stableAfter ? stableAfter.querySelector('mjx-container') : null;
+            const editedPresent = blocksAfter.some(b => (b.textContent || '').includes('BetaUpdated'));
+
+            // Jump via outline anchor to Lazy Section 60 (uses \myvec defined in Block 1)
+            scrollToPreviewAnchor('lazy-section-60');
+            // Wait for lazy block's async MathJax pass to finish
+            await new Promise(r => setTimeout(r, 450));
+            const sec60Block = Array.from(document.querySelectorAll('#preview .preview-block'))
+              .find(b => (b.textContent || '').includes('Macro verification in far block'));
+            const sec60Mjx = sec60Block ? sec60Block.querySelectorAll('mjx-container').length : 0;
+            const sec60Errs = sec60Block ? sec60Block.querySelectorAll('mjx-merror').length : -1;
+
+            return {
+              lazyBefore,
+              markerPreserved: Boolean(stableMjxAfter && stableMjxAfter.__untouchedMarker === 9991),
+              editedPresent,
+              exportHasTail: exportedHtml.includes('SentinelTail62'),
+              exportHasScript: exportedHtml.toLowerCase().includes('<script'),
+              sec60Mjx,
+              sec60Errs,
+            };
+          });
+
+          assert.ok(reconCheck.lazyBefore > 20, `Expected >20 initially lazy blocks, got ${reconCheck.lazyBefore}`);
+          assert.equal(reconCheck.markerPreserved, true, 'Untouched block MathJax DOM node must stay intact across edits');
+          assert.equal(reconCheck.editedPresent, true, 'Edited block must update in preview');
+          assert.equal(reconCheck.exportHasTail, true, 'getCleanExportHtml() must include unrendered lazy tail blocks');
+          assert.equal(reconCheck.exportHasScript, false, 'Exported lazy blocks must still be DOMPurify-sanitized');
+          assert.ok(reconCheck.sec60Mjx >= 1, `Expected compiled math in Lazy Section 60, got ${reconCheck.sec60Mjx}`);
+          assert.equal(reconCheck.sec60Errs, 0, `Expected 0 macro errors in Lazy Section 60, got ${reconCheck.sec60Errs}`);
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
+      },
+    },
   ];
 }

@@ -20,9 +20,10 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-export async function startStaticServer(rootDir) {
+export async function startStaticServer(rootDir, options = {}) {
   const rootAbs = path.resolve(rootDir);
   const rootReal = await fs.realpath(rootAbs);
+  const transformHtml = typeof options.transformHtml === 'function' ? options.transformHtml : null;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -111,7 +112,10 @@ export async function startStaticServer(rootDir) {
 
       const ext = path.extname(fileReal).toLowerCase();
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      const body = await fs.readFile(fileReal);
+      let body = await fs.readFile(fileReal);
+      if (transformHtml && (ext === '.html' || ext === '.htm')) {
+        body = Buffer.from(transformHtml(body.toString('utf8'), decodedPath), 'utf8');
+      }
 
       res.writeHead(200, {
         'Content-Type': contentType,

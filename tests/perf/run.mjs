@@ -281,7 +281,15 @@ async function main() {
     const totalMB = +(totalBytes / (1024 * 1024)).toFixed(2);
     console.log(`[PERF] Generated ${plan.length} synthetic .md files (${totalMB} MB) in ${genMs} ms`);
 
-    const server = await startStaticServer(REPO_ROOT);
+    const serverOptions = {};
+    if (opts.mathOutput === 'chtml') {
+      // Benchmark-only swap to pinned MathJax 3.2.2 CHTML (verified SRI) for Faz 3 SVG vs CHTML comparison
+      serverOptions.transformHtml = (html) => html.replace(
+        'src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg-full.js" integrity="sha384-4kE/rQ11E8xT9QgrCBTyvenkuPfQo8rXYQvJZuMgxyPOoUfpatjQPlgdv6V5yhUK"',
+        'src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml-full.js" integrity="sha384-NR8saakDju74wZ6sprPPhEoWbaP3iVtXVJH12mRSiaIgxMdi33mOQj8bnF2WxzY3"'
+      );
+    }
+    const server = await startStaticServer(REPO_ROOT, serverOptions);
     const browser = await launchBrowser({ headed: opts.headed });
 
     try {

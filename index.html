@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="Liquid%20Glass%20Math%20Note%20Icon.png" />
 
   <!-- External Libraries for Math, Markdown, Diagrams & Syntax Highlighting -->
-  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+  <script id="marked-script" src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous"></script>
   <script id="mermaid-script" defer src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
   <script id="hljs-script" defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
@@ -745,6 +745,10 @@
       font-size: 13.5px;
       line-height: 1.65;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      contain: strict;
+      text-rendering: optimizeSpeed;
+      font-kerning: none;
+      font-variant-ligatures: none;
     }
 
     textarea::selection {
@@ -792,6 +796,32 @@
       color: var(--text-primary);
       overflow-wrap: break-word;
       word-break: normal;
+    }
+
+    .preview-block {
+      display: block;
+    }
+
+    .preview-block[data-lazy="true"] {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 84px;
+    }
+
+    .preview-block[data-hydrated="0"] {
+      min-height: var(--block-est-h, 48px);
+    }
+
+    .preview-block > :first-child {
+      margin-top: 0;
+    }
+
+    .preview-block + .preview-block > h1,
+    .preview-block + .preview-block > h2 {
+      margin-top: 34px;
+    }
+
+    .preview-block + .preview-block > h3 {
+      margin-top: 24px;
     }
 
     .preview h1, .preview h2, .preview h3, .preview h4, .preview h5, .preview h6 {
@@ -2680,6 +2710,7 @@
       .preview-container { display: block !important; overflow: visible !important; height: auto !important; background: #ffffff !important; }
       .preview-shell { overflow: visible !important; height: auto !important; background: #ffffff !important; }
       .preview { color: #111827 !important; max-width: 100% !important; padding: 0 !important; }
+      .preview-block, .preview-block[data-lazy="true"] { content-visibility: visible !important; contain: none !important; contain-intrinsic-size: none !important; min-height: 0 !important; }
       .mermaid-card { border-color: #d1d5db !important; background: #ffffff !important; }
       .mermaid-viewport { background: #ffffff !important; }
       .math-display, .code-block-wrapper, .mermaid-card, table, .callout, .think-card {
@@ -2739,7 +2770,7 @@
                 <button type="button" class="menu-chip-btn" onclick="downloadMarkdown()" title="Download Markdown (.md)" aria-label="Download Markdown (.md)">.md</button>
                 <button type="button" class="menu-chip-btn" onclick="downloadTex()" title="Download LaTeX (.tex)" aria-label="Download LaTeX (.tex)">.tex</button>
                 <button type="button" class="menu-chip-btn" onclick="downloadHtml()" title="Download Standalone HTML" aria-label="Download Standalone HTML">.html</button>
-                <button type="button" class="menu-chip-btn" onclick="window.print()" title="Print / PDF" aria-label="Print / PDF">PDF</button>
+                <button type="button" class="menu-chip-btn" onclick="printDocument()" title="Print / PDF" aria-label="Print / PDF">PDF</button>
               </div>
               <div class="menu-chip-row two-col">
                 <button type="button" class="menu-chip-btn" onclick="copyCleanMarkdown()" title="Copy Clean GFM Markdown" aria-label="Copy Clean GFM Markdown">Copy MD</button>
@@ -3095,14 +3126,14 @@
       return Boolean(m && m[1][0] === fence.char && m[1].length >= fence.length);
     }
 
-    function isolateCodeFencesAndFrontmatter(text) {
+    function isolateCodeFencesAndFrontmatter(text, allowFrontmatter = true) {
       const lines = norm(text).split("\n");
       const fences = [];
       let frontmatter = "";
       let startIdx = 0;
 
       // Isolate optional YAML frontmatter at the very top of a .md file
-      if (lines.length >= 3 && lines[0].trim() === "---" && lines[1].trim() !== "") {
+      if (allowFrontmatter && lines.length >= 3 && lines[0].trim() === "---" && lines[1].trim() !== "") {
         for (let i = 1; i < Math.min(lines.length, 60); i++) {
           const cur = lines[i].trim();
           if (cur === "---" || cur === "...") {
@@ -3219,8 +3250,8 @@
       return chunk;
     }
 
-    function protectMathFragments(text) {
-      const isolated = isolateCodeFencesAndFrontmatter(text);
+    function protectMathFragments(text, allowFrontmatter = true) {
+      const isolated = isolateCodeFencesAndFrontmatter(text, allowFrontmatter);
       const tokens = [];
       const protectedText = protectMathChunk(isolated.text, tokens);
       return {
@@ -3804,13 +3835,26 @@
       showToast(strictMarkdownMode ? "Strict Markdown mode enabled." : "Smart Auto mode enabled.");
     }
 
-    function preprocessCore(text, fencedInfo) {
+    function hasAtLeastTwoMarkdownHeadings(text) {
+      const str = String(text || "");
+      let count = 0;
+      const re = /^ {0,3}#{1,6}\s+\S/gm;
+      while (re.exec(str) !== null) {
+        count++;
+        if (count >= 2) return true;
+      }
+      return false;
+    }
+
+    function preprocessCore(text, fencedInfo, structuredMdOverride = undefined) {
       // Automatic conversion of <think>...</think> reasoning blocks into collapsible cards (safe outside fences)
       text = text.replace(/<think>([\s\S]*?)<\/think>/gi, function(_, content) {
         return `\n<details class="think-card liquid-glass" open>\n<summary class="think-summary"><span>AI Thinking Process</span><span class="think-badge">Chain of Thought</span></summary>\n<div class="think-body">\n\n${content.trim()}\n\n</div>\n</details>\n`;
       });
 
-      const structuredMd = strictMarkdownMode || (text.match(/^ {0,3}#{1,6}\s+\S/gm) || []).length >= 2;
+      const structuredMd = structuredMdOverride !== undefined
+        ? Boolean(structuredMdOverride)
+        : (strictMarkdownMode || hasAtLeastTwoMarkdownHeadings(text));
       let lines = norm(text).split("\n");
       const gfmMask = computeGfmTableMask(lines);
       if (!strictMarkdownMode) {
@@ -3838,9 +3882,11 @@
       return result;
     }
 
-    function prepareDocument(text) {
-      const protectedDoc = protectMathFragments(text);
-      let markdown = preprocessCore(protectedDoc.text, protectedDoc);
+    function prepareDocument(text, opts = null) {
+      const allowFrontmatter = !(opts && opts.allowFrontmatter === false);
+      const structuredMdOverride = opts && opts.structuredMd !== undefined ? opts.structuredMd : undefined;
+      const protectedDoc = protectMathFragments(text, allowFrontmatter);
+      let markdown = preprocessCore(protectedDoc.text, protectedDoc, structuredMdOverride);
       if (protectedDoc.frontmatter) {
         const fmHtml = formatFrontmatterHtml(protectedDoc.frontmatter);
         markdown = replaceAllLiteral(markdown, "CLARITYYAMLTOKEN0END", fmHtml ? fmHtml + "\n" : "");
@@ -3850,6 +3896,311 @@
         tokens: protectedDoc.tokens,
         frontmatter: protectedDoc.frontmatter
       };
+    }
+
+    function extractDocumentRefDefs(text) {
+      const str = String(text || "");
+      if (!/^\s{0,3}\[[^\]]+\]:\s+\S/m.test(str)) return "";
+      const defs = [];
+      const lines = norm(str).split("\n");
+      let activeFence = null;
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (!activeFence) {
+          const open = parseFenceOpen(l);
+          if (open) { activeFence = open; continue; }
+          if (/^ {0,3}\[[^\]\n]+\]:\s+\S/.test(l)) defs.push(l);
+        } else if (isFenceClose(l, activeFence)) {
+          activeFence = null;
+        }
+      }
+      return defs.join("\n");
+    }
+
+    function countUnescapedDollarPairs(line) {
+      // Ignore inline backtick code spans on the line when counting $$ toggles
+      const stripped = line.replace(/(`+)[^\n]*?\1/g, "");
+      let count = 0;
+      for (let i = 0; i < stripped.length - 1; i++) {
+        if (stripped[i] === "\\" && stripped[i + 1] === "$") { i++; continue; }
+        if (stripped[i] === "$" && stripped[i + 1] === "$") { count++; i++; }
+      }
+      return count;
+    }
+
+    function estimateBlockHeight(raw, lineCount, isFrontmatter) {
+      if (isFrontmatter) return 56;
+      const t = raw.trim();
+      if (!t) return 32;
+      if (/^#{1,6}\s+/.test(t)) return 54;
+      if (/^(?:```|~~~)/.test(t)) return Math.min(480, 52 + lineCount * 21);
+      if (/^\|/.test(t) || /\n\|?\s*:?-{3,}:?\s*\|/.test(t)) return Math.min(520, 48 + lineCount * 32);
+      if (/^(?:\$\$|\\\[|\\begin\{)/.test(t)) return Math.min(280, 54 + lineCount * 24);
+      if (/^<think>/i.test(t)) return Math.min(360, 64 + lineCount * 22);
+      return Math.max(36, Math.min(620, Math.ceil(raw.length / 86) * 26 + 18));
+    }
+
+    function splitMarkdownBlocks(text) {
+      const normalized = norm(String(text == null ? "" : text));
+      if (!normalized.trim()) return [];
+      const lines = normalized.split("\n");
+      const blocks = [];
+      let startIdx = 0;
+
+      // Block 0: Optional YAML frontmatter (never split)
+      if (lines.length >= 3 && lines[0].trim() === "---" && lines[1].trim() !== "") {
+        for (let i = 1; i < Math.min(lines.length, 60); i++) {
+          const cur = lines[i].trim();
+          if (cur === "---" || cur === "...") {
+            const yamlBody = lines.slice(1, i).join("\n");
+            if (/^[A-Za-z0-9_-]+\s*:/m.test(yamlBody)) {
+              const rawFm = lines.slice(0, i + 1).join("\n");
+              blocks.push({
+                raw: rawFm,
+                startLine: 0,
+                endLine: i,
+                isFrontmatter: true,
+                hasMacros: false,
+                estHeight: 56
+              });
+              startIdx = i + 1;
+            }
+            break;
+          }
+        }
+      }
+
+      let curLines = [];
+      let curStart = -1;
+      let activeFence = null;
+      let inDollarMath = false;
+      let inBracketMath = false;
+      let latexEnvDepth = 0;
+      let inThink = false;
+      let detailsDepth = 0;
+
+      const isInsideAtomic = () => Boolean(
+        activeFence || inDollarMath || inBracketMath || latexEnvDepth > 0 || inThink || detailsDepth > 0
+      );
+
+      const flushBlock = (endLine) => {
+        if (curLines.length === 0) return;
+        const raw = curLines.join("\n");
+        if (raw.trim()) {
+          const startsFence = Boolean(parseFenceOpen(curLines[0]));
+          const hasMacros = !startsFence && /\\(?:re)?newcommand\b|\\def\b|\\DeclareMathOperator\b|\\let\b/.test(raw);
+          blocks.push({
+            raw,
+            startLine: curStart,
+            endLine,
+            isFrontmatter: false,
+            hasMacros,
+            estHeight: estimateBlockHeight(raw, curLines.length, false)
+          });
+        }
+        curLines = [];
+        curStart = -1;
+      };
+
+      const updateAtomicStateForLine = (line) => {
+        if (activeFence) {
+          if (isFenceClose(line, activeFence)) activeFence = null;
+          return;
+        }
+        const openFence = parseFenceOpen(line);
+        if (openFence) {
+          activeFence = openFence;
+          return;
+        }
+
+        // Track <think>...</think>
+        const thinkOpens = (line.match(/<think>/gi) || []).length;
+        const thinkCloses = (line.match(/<\/think>/gi) || []).length;
+        if (thinkOpens > thinkCloses) inThink = true;
+        else if (thinkCloses > thinkOpens) inThink = false;
+
+        // Track <details>...</details>
+        const detOpens = (line.match(/<details\b[^>]*>/gi) || []).length;
+        const detCloses = (line.match(/<\/details>/gi) || []).length;
+        detailsDepth = Math.max(0, detailsDepth + detOpens - detCloses);
+
+        // Track $$...$$
+        const ddCount = countUnescapedDollarPairs(line);
+        if (ddCount % 2 === 1) inDollarMath = !inDollarMath;
+
+        // Track \[...\] outside code spans
+        const noCode = line.replace(/(`+)[^\n]*?\1/g, "");
+        const brOpens = (noCode.match(/\\\[/g) || []).length;
+        const brCloses = (noCode.match(/\\\]/g) || []).length;
+        if (brOpens > brCloses) inBracketMath = true;
+        else if (brCloses > brOpens) inBracketMath = false;
+
+        // Track \begin{...}...\end{...} (cases, matrix, align, array, etc.)
+        const envOpens = (noCode.match(/\\begin\{[A-Za-z*]+\}/g) || []).length;
+        const envCloses = (noCode.match(/\\end\{[A-Za-z*]+\}/g) || []).length;
+        latexEnvDepth = Math.max(0, latexEnvDepth + envOpens - envCloses);
+      };
+
+      for (let i = startIdx; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (!isInsideAtomic()) {
+          if (!trimmed) {
+            flushBlock(i - 1);
+            continue;
+          }
+          // Standalone ATX heading or HR starts & finishes its own block cleanly
+          const isAtxHeading = /^ {0,3}#{1,6}\s+\S/.test(line);
+          const isOpenFence = Boolean(parseFenceOpen(line));
+          const isThinkStart = /^<think>/i.test(trimmed);
+          const isStandaloneDollar = trimmed === "$$" || /^\$\$/.test(trimmed);
+          const isStandaloneBracket = trimmed === "\\[" || /^\\\[/.test(trimmed);
+
+          if (curLines.length > 0 && (isAtxHeading || isOpenFence || isThinkStart)) {
+            flushBlock(i - 1);
+          } else if (curLines.length > 0 && (isStandaloneDollar || isStandaloneBracket)) {
+            // Do not split if previous line is a blockquote continuing into quoted math
+            const prevQuoted = /^\s*>/.test(curLines[curLines.length - 1]);
+            const curQuoted = /^\s*>/.test(line);
+            if (!(prevQuoted && curQuoted)) {
+              flushBlock(i - 1);
+            }
+          }
+
+          if (curStart === -1) curStart = i;
+          curLines.push(line);
+          updateAtomicStateForLine(line);
+
+          if (isAtxHeading && !isInsideAtomic()) {
+            flushBlock(i);
+          } else if (curLines.length === 1 && sep(trimmed) && !isInsideAtomic()) {
+            flushBlock(i);
+          }
+        } else {
+          if (curStart === -1) curStart = i;
+          curLines.push(line);
+          updateAtomicStateForLine(line);
+          // Flush right after closing a fence or </think> if block started with it
+          if (!isInsideAtomic() && (parseFenceOpen(curLines[0]) || /^<think>/i.test(curLines[0].trim()))) {
+            flushBlock(i);
+          }
+        }
+      }
+      flushBlock(lines.length - 1);
+      return blocks;
+    }
+
+    function coalesceLargeDocBlocks(blocks) {
+      if (!Array.isArray(blocks) || blocks.length <= 160) return blocks;
+      const FINE_HEAD = 20;
+      const TARGET_CHUNK_CHARS = 8192;
+      const out = [];
+      let acc = null;
+
+      const flushAcc = () => {
+        if (!acc) return;
+        out.push(acc);
+        acc = null;
+      };
+
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        if (i < FINE_HEAD || b.isFrontmatter || b.hasMacros) {
+          flushAcc();
+          out.push(b);
+          continue;
+        }
+        if (!acc) {
+          acc = {
+            raw: b.raw,
+            startLine: b.startLine,
+            endLine: b.endLine,
+            isFrontmatter: false,
+            hasMacros: false,
+            estHeight: b.estHeight
+          };
+        } else if (acc.raw.length + b.raw.length + 2 <= TARGET_CHUNK_CHARS) {
+          acc.raw += "\n\n" + b.raw;
+          acc.endLine = b.endLine;
+          acc.estHeight += b.estHeight;
+        } else {
+          flushAcc();
+          acc = {
+            raw: b.raw,
+            startLine: b.startLine,
+            endLine: b.endLine,
+            isFrontmatter: false,
+            hasMacros: false,
+            estHeight: b.estHeight
+          };
+        }
+      }
+      flushAcc();
+      return out;
+    }
+
+    function extractHeadingsFromBlocks(blocks, docStructuredMd, reservedAppIdsSet) {
+      const headings = [];
+      const slugCounts = Object.create(null);
+      const reserved = reservedAppIdsSet || new Set();
+
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const blk = blocks[bi];
+        if (!blk || blk.isFrontmatter || !blk.raw) continue;
+        const lines = blk.raw.split("\n");
+        let activeFence = null;
+        let inThink = false;
+        for (let li = 0; li < lines.length; li++) {
+          const line = lines[li];
+          if (activeFence) {
+            if (isFenceClose(line, activeFence)) activeFence = null;
+            continue;
+          }
+          const openF = parseFenceOpen(line);
+          if (openF) { activeFence = openF; continue; }
+          if (/<think>/i.test(line)) inThink = true;
+          if (/<\/think>/i.test(line)) { inThink = false; continue; }
+          if (inThink) continue;
+
+          let level = 0;
+          let rawText = "";
+          const atx = line.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
+          if (atx) {
+            level = atx[1].length;
+            rawText = atx[2].trim();
+          } else if (!docStructuredMd) {
+            const hKind = heading(line);
+            if (hKind === "h1") { level = 1; rawText = line.trim(); }
+            else if (hKind === "h2") { level = 2; rawText = line.trim(); }
+            else if (hKind === "h3") { level = 3; rawText = line.trim(); }
+          }
+          if (level > 0 && rawText) {
+            const cleanText = stripInlineMarkdownForTitle(rawText).replace(/\\\(|\\\)/g, "").trim() || rawText;
+            let baseSlug = slugifyHeading(cleanText) || "section";
+            if (reserved.has(baseSlug)) baseSlug = "section-" + baseSlug;
+            let slug = baseSlug;
+            if (Object.prototype.hasOwnProperty.call(slugCounts, baseSlug)) {
+              slugCounts[baseSlug] += 1;
+              slug = baseSlug + "-" + slugCounts[baseSlug];
+            } else {
+              slugCounts[baseSlug] = 0;
+            }
+            while (reserved.has(slug)) {
+              slugCounts[baseSlug] += 1;
+              slug = baseSlug + "-" + slugCounts[baseSlug];
+            }
+            headings.push({
+              level,
+              id: slug,
+              text: cleanText,
+              blockIndex: bi,
+              sourceLine: blk.startLine + li
+            });
+          }
+        }
+      }
+      return headings;
     }
 
     function preprocess(text) {
@@ -4107,12 +4458,156 @@
 
     let cachedOutlineEntries = [];
     let cachedOutlineActiveEntry = null;
+    let lastOutlineSignature = "";
+    let outlineBuildSeq = 0;
+    let currentDocHeadings = [];
+    let currentDocHeadingsByBlock = new Map();
 
-    function assignHeadingAnchorsAndOutline() {
-      cachedOutlineEntries = [];
-      cachedOutlineActiveEntry = null;
+    function applyHeadingAnchor(h, slug) {
+      if (!h) return;
+      h.id = slug;
+      if (typeof h.querySelector === "function" && !h.querySelector(".heading-anchor") && typeof document.createElement === "function") {
+        const anchor = document.createElement("a");
+        anchor.className = "heading-anchor";
+        anchor.href = "#" + slug;
+        anchor.textContent = "#";
+        anchor.setAttribute("aria-label", "Link to section");
+        h.appendChild(anchor);
+      }
+    }
+
+    function applyPrecomputedHeadingIdsToBlock(blockEl, blockIndex) {
+      if (!blockEl || typeof blockEl.querySelectorAll !== "function") return;
+      const domHeadings = Array.from(blockEl.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+      if (domHeadings.length === 0) return;
+      const pre = currentDocHeadingsByBlock.get(blockIndex) || [];
+      domHeadings.forEach((h, i) => {
+        const rec = pre[i];
+        const slug = rec ? rec.id : (slugifyHeading((h.textContent || "").trim()) || ("section-" + blockIndex + "-" + i));
+        applyHeadingAnchor(h, slug);
+        if (rec) {
+          const entry = cachedOutlineEntries.find(e => e.id === rec.id);
+          if (entry) entry.headingEl = h;
+        }
+      });
+    }
+
+    function assignHeadingAnchorsAndOutline(docHeadings = null, headingsSignature = null) {
       const outlineList = document.getElementById("outlineList");
       const outlineCount = document.getElementById("outlineCount");
+
+      // Incremental precomputed full-document headings mode
+      if (Array.isArray(docHeadings)) {
+        currentDocHeadings = docHeadings;
+        currentDocHeadingsByBlock = new Map();
+        for (let i = 0; i < docHeadings.length; i++) {
+          const h = docHeadings[i];
+          let arr = currentDocHeadingsByBlock.get(h.blockIndex);
+          if (!arr) { arr = []; currentDocHeadingsByBlock.set(h.blockIndex, arr); }
+          arr.push(h);
+        }
+
+        // Sync hydrated headings in DOM immediately
+        if (preview && preview.children) {
+          for (const [bi] of currentDocHeadingsByBlock) {
+            const blkEl = preview.children[bi];
+            if (blkEl && blkEl.getAttribute && blkEl.getAttribute("data-hydrated") === "1") {
+              applyPrecomputedHeadingIdsToBlock(blkEl, bi);
+            }
+          }
+        }
+
+        // If heading list signature is unchanged and outline DOM is already built, update blockEl refs only (0 DOM rebuild!)
+        if (headingsSignature && headingsSignature === lastOutlineSignature && cachedOutlineEntries.length > 0 && outlineList && outlineList.children && outlineList.children.length > 0) {
+          for (let i = 0; i < cachedOutlineEntries.length; i++) {
+            const entry = cachedOutlineEntries[i];
+            if (entry.blockIndex !== undefined && preview && preview.children) {
+              const blkEl = preview.children[entry.blockIndex] || null;
+              entry.blockEl = blkEl;
+              if (blkEl && blkEl.getAttribute && blkEl.getAttribute("data-hydrated") === "1") {
+                const found = blkEl.querySelector ? blkEl.querySelector(`#${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(entry.id) : entry.id}`) : null;
+                if (found) entry.headingEl = found;
+              }
+            }
+          }
+          return;
+        }
+
+        lastOutlineSignature = headingsSignature || "";
+        const curOutlineSeq = ++outlineBuildSeq;
+        cachedOutlineEntries = [];
+        cachedOutlineActiveEntry = null;
+        const outlineItems = docHeadings.filter(h => h.level <= 4);
+
+        if (outlineList && typeof outlineList.appendChild === "function") {
+          outlineList.innerHTML = "";
+          if (outlineCount) outlineCount.textContent = String(outlineItems.length);
+          if (outlineItems.length === 0) {
+            const empty = document.createElement("div");
+            empty.className = "outline-empty";
+            empty.textContent = "No headings found.";
+            outlineList.appendChild(empty);
+          } else {
+            const useFrag = typeof document.createDocumentFragment === "function";
+            const buildSlice = (fromIdx, toIdx) => {
+              const targetContainer = useFrag ? document.createDocumentFragment() : outlineList;
+              for (let i = fromIdx; i < toIdx; i++) {
+                const item = outlineItems[i];
+                const link = document.createElement("a");
+                link.className = "outline-item level-" + item.level;
+                link.href = "#" + item.id;
+                link.textContent = item.text;
+                link.title = item.text;
+                link.setAttribute("data-target", item.id);
+                link.onclick = function(e) {
+                  e.preventDefault();
+                  scrollToPreviewAnchor(item.id);
+                };
+                targetContainer.appendChild(link);
+                const blkEl = preview && preview.children ? (preview.children[item.blockIndex] || null) : null;
+                let hEl = null;
+                if (blkEl && blkEl.getAttribute && blkEl.getAttribute("data-hydrated") === "1" && blkEl.querySelectorAll) {
+                  const hs = blkEl.querySelectorAll("h1, h2, h3, h4, h5, h6");
+                  for (let hi = 0; hi < hs.length; hi++) {
+                    if (hs[hi].id === item.id) { hEl = hs[hi]; break; }
+                  }
+                }
+                cachedOutlineEntries.push({
+                  id: item.id,
+                  blockIndex: item.blockIndex,
+                  headingEl: hEl || blkEl,
+                  blockEl: blkEl,
+                  linkEl: link
+                });
+              }
+              if (useFrag) outlineList.appendChild(targetContainer);
+            };
+            const IMMEDIATE_OUTLINE_LIMIT = 500;
+            const firstBatchEnd = Math.min(outlineItems.length, IMMEDIATE_OUTLINE_LIMIT);
+            buildSlice(0, firstBatchEnd);
+            if (firstBatchEnd < outlineItems.length) {
+              const sched = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+              let cursor = firstBatchEnd;
+              const pump = () => {
+                if (curOutlineSeq !== outlineBuildSeq) return;
+                const nextEnd = Math.min(outlineItems.length, cursor + 400);
+                buildSlice(cursor, nextEnd);
+                cursor = nextEnd;
+                if (cursor < outlineItems.length) sched(pump);
+              };
+              sched(pump);
+            }
+          }
+        }
+        return;
+      }
+
+      // Direct DOM fallback mode (empty state, unit tests, non-incremental path)
+      lastOutlineSignature = "";
+      currentDocHeadings = [];
+      currentDocHeadingsByBlock = new Map();
+      cachedOutlineEntries = [];
+      cachedOutlineActiveEntry = null;
       const slugCounts = Object.create(null);
       const outlineItems = [];
       const reservedAppIds = collectReservedAppIds();
@@ -4134,20 +4629,11 @@
           slugCounts[baseSlug] += 1;
           slug = baseSlug + "-" + slugCounts[baseSlug];
         }
-        h.id = slug;
+        applyHeadingAnchor(h, slug);
 
         const level = Number(h.tagName.slice(1)) || 1;
         if (level <= 4) {
           outlineItems.push({ level, id: slug, text: rawText.replace(/\\\(|\\\)/g, ""), el: h });
-        }
-
-        if (!h.querySelector(".heading-anchor")) {
-          const anchor = document.createElement("a");
-          anchor.className = "heading-anchor";
-          anchor.href = "#" + slug;
-          anchor.textContent = "#";
-          anchor.setAttribute("aria-label", "Link to section");
-          h.appendChild(anchor);
         }
       });
 
@@ -4185,6 +4671,27 @@
       if (!rawId || !preview || !preview.querySelectorAll) return;
       let decoded = rawId;
       try { decoded = decodeURIComponent(rawId); } catch (e) {}
+
+      // If target heading lives in an unhydrated lazy block, materialize it and its immediate viewport window
+      if (currentDocHeadings.length > 0 && typeof ensureBlockHydratedSync === "function") {
+        const lower = decoded.toLowerCase();
+        const prefixed = "section-" + decoded;
+        const lowerPrefixed = prefixed.toLowerCase();
+        const metaMatch = currentDocHeadings.find(h =>
+          h.id === decoded ||
+          h.id.toLowerCase() === lower ||
+          h.id === prefixed ||
+          h.id.toLowerCase() === lowerPrefixed
+        );
+        if (metaMatch) {
+          const winStart = Math.max(0, metaMatch.blockIndex - 1);
+          const winEnd = Math.min(currentDocBlocks.length - 1, metaMatch.blockIndex + 8);
+          for (let bi = winStart; bi <= winEnd; bi++) {
+            ensureBlockHydratedSync(bi);
+          }
+        }
+      }
+
       const headings = Array.from(preview.querySelectorAll("h1, h2, h3, h4, h5, h6"));
       let target = headings.find(h => h.id === decoded) || null;
       if (!target) {
@@ -4305,8 +4812,10 @@
     }
     setupDiagramModalInteractions();
 
-    async function renderMermaidDiagrams(expectedSequence) {
-      const cards = Array.from(preview.querySelectorAll ? preview.querySelectorAll(".mermaid-card") : []);
+    async function renderMermaidDiagrams(expectedSequence, rootEl = preview, force = false) {
+      const scope = rootEl || preview;
+      if (!scope || typeof scope.querySelectorAll !== "function") return;
+      const cards = Array.from(scope.querySelectorAll(force ? ".mermaid-card" : '.mermaid-card:not([data-mermaid-done="1"])'));
       if (!cards.length) return;
       if (!window.mermaid || typeof window.mermaid.render !== "function") {
         cards.forEach(c => c.setAttribute("data-view", "source"));
@@ -4361,6 +4870,7 @@
             sanitizeRenderedSvgContainer(viewport);
           }
           card.setAttribute("data-view", "svg");
+          card.setAttribute("data-mermaid-done", "1");
         } catch (err) {
           const orphan = document.getElementById("d" + renderId) || document.getElementById(renderId);
           if (orphan) orphan.remove();
@@ -4370,6 +4880,7 @@
           banner.textContent = "Mermaid syntax error: " + (err && err.message ? err.message.split("\n")[0] : "Unable to render diagram");
           card.insertBefore(banner, viewport);
           card.setAttribute("data-view", "source");
+          card.setAttribute("data-mermaid-done", "1");
         }
       }
     }
@@ -4457,8 +4968,10 @@
       card.appendChild(pre);
     }
 
-    function enhancePreview(expectedSequence = renderSequence) {
-      preview.querySelectorAll("table").forEach(function(table) {
+    function enhancePreview(expectedSequence = renderSequence, rootEl = preview, skipOutline = false) {
+      const scope = rootEl || preview;
+      if (!scope || typeof scope.querySelectorAll !== "function") return;
+      scope.querySelectorAll("table").forEach(function(table) {
         if (table.parentElement && table.parentElement.classList.contains("table-scroll")) return;
         const wrapper = document.createElement("div");
         wrapper.className = "table-scroll";
@@ -4467,7 +4980,7 @@
         wrapper.appendChild(table);
       });
 
-      preview.querySelectorAll("a[href]").forEach(function(link) {
+      scope.querySelectorAll("a[href]").forEach(function(link) {
         const href = link.getAttribute("href") || "";
         if (href.startsWith("#")) {
           try {
@@ -4480,7 +4993,7 @@
         }
       });
 
-      preview.querySelectorAll("img").forEach(function(img) {
+      scope.querySelectorAll("img").forEach(function(img) {
         img.onclick = function() {
           const rawSrc = typeof img.getAttribute === "function" ? (img.getAttribute("src") || "") : (img.src || "");
           if (!isSafeImageSrc(rawSrc)) {
@@ -4502,7 +5015,7 @@
       });
 
       // Display math blocks with 1-click Copy LaTeX button
-      preview.querySelectorAll(".math-display").forEach(function(el) {
+      scope.querySelectorAll(".math-display").forEach(function(el) {
         if (el.querySelector(".math-copy-btn")) return;
         const copyBtn = document.createElement("button");
         copyBtn.className = "math-copy-btn";
@@ -4527,7 +5040,7 @@
         CAUTION: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
       };
 
-      preview.querySelectorAll("blockquote").forEach(function(bq) {
+      scope.querySelectorAll("blockquote").forEach(function(bq) {
         if (bq.classList.contains("callout")) return;
         const firstP = bq.firstElementChild && bq.firstElementChild.tagName === "P" ? bq.firstElementChild : null;
         if (!firstP) return;
@@ -4550,7 +5063,7 @@
         }
       });
 
-      preview.querySelectorAll(".think-summary > span:first-child").forEach(function(span) {
+      scope.querySelectorAll(".think-summary > span:first-child").forEach(function(span) {
         if (!span.querySelector(".ui-icon")) {
           span.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><line x1="12" y1="16.5" x2="12.01" y2="16.5"/></svg><span>' + escapeHtml((span.textContent || "").trim()) + '</span>';
         }
@@ -4562,7 +5075,7 @@
       const deferredCodeBlocks = [];
       let hljsCount = 0;
 
-      preview.querySelectorAll("pre").forEach(function(pre) {
+      scope.querySelectorAll("pre").forEach(function(pre) {
         if (pre.parentElement && (pre.parentElement.classList.contains("code-block-wrapper") || pre.parentElement.classList.contains("mermaid-card"))) return;
         const codeEl = pre.querySelector("code");
         const classStr = codeEl ? (codeEl.className || "") : "";
@@ -4610,7 +5123,9 @@
         wrapper.appendChild(pre);
       });
 
-      assignHeadingAnchorsAndOutline();
+      if (!skipOutline) {
+        assignHeadingAnchorsAndOutline();
+      }
 
       if (deferredCodeBlocks.length > 0 && window.hljs && typeof window.hljs.highlightElement === "function") {
         const scheduleSlice = typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
@@ -5705,7 +6220,14 @@
           const fromDb = await clarityDb.getContent(noteId);
           if (typeof fromDb === "string") {
             cacheNoteContent(noteId, fromDb);
-            savedNoteSignatures.set(noteId, { hash: computeFastHash(fromDb), size: utf8ByteLength(fromDb) });
+            const metaNote = workspaceState && Array.isArray(workspaceState.notes)
+              ? workspaceState.notes.find(n => n.id === noteId)
+              : null;
+            if (metaNote && metaNote.hash !== undefined && metaNote.size !== undefined) {
+              savedNoteSignatures.set(noteId, { hash: metaNote.hash, size: metaNote.size });
+            } else {
+              savedNoteSignatures.set(noteId, { hash: computeFastHash(fromDb), size: utf8ByteLength(fromDb) });
+            }
             return fromDb;
           }
         } catch (err) {
@@ -5742,7 +6264,7 @@
       }
     }
 
-    function persistActiveEditorContent() {
+    function persistActiveEditorContent(allowAsyncWorkerMeta = false) {
       hasPendingInputSave = false;
       activeSavedVersion = activeEditVersion;
       if (typeof window !== "undefined" && window.__saveTimer) {
@@ -5754,9 +6276,36 @@
         return true;
       }
       const content = input.value;
+      const activeId = workspaceState && workspaceState.activeNoteId ? workspaceState.activeNoteId : null;
+      if (allowAsyncWorkerMeta && activeId && isIdbActive() && content.length > 262144 && typeof getRenderWorkerClient === "function") {
+        const worker = getRenderWorkerClient();
+        if (worker) {
+          const saveVersion = activeEditVersion;
+          const note = workspaceState.notes.find(n => n.id === activeId) || null;
+          cacheNoteContent(activeId, content);
+          const asyncOp = (async () => {
+            try {
+              const meta = await worker.computeNoteMeta(content, note ? note.title : "");
+              if (saveVersion !== activeEditVersion || workspaceState.activeNoteId !== activeId) {
+                return true;
+              }
+              return saveNoteContent(activeId, content, meta);
+            } catch (e) {
+              return saveNoteContent(activeId, content);
+            } finally {
+              if (saveDot && saveDot.classList && !hasPendingInputSave && !(typeof window !== "undefined" && window.__saveTimer)) {
+                saveDot.classList.remove("saving");
+              }
+            }
+          })();
+          trackIdbOp(asyncOp);
+          return true;
+        }
+      }
+
       let savedOk = true;
-      if (workspaceState && workspaceState.activeNoteId) {
-        savedOk = saveNoteContent(workspaceState.activeNoteId, content);
+      if (activeId) {
+        savedOk = saveNoteContent(activeId, content);
       } else {
         savedOk = safeSetStorage(LEGACY_TEXT_KEY, content);
         if (savedOk && volatileNoteContents.size === 0) {
@@ -5786,12 +6335,12 @@
         }
         window.__saveTimer = setTimeout(() => {
           window.__saveTimer = null;
-          persistActiveEditorContent();
+          persistActiveEditorContent(true);
         }, delayMs);
       }
     }
 
-    function saveNoteContent(noteId, content) {
+    function saveNoteContent(noteId, content, precomputedMeta = null) {
       if (!noteId || typeof noteId !== "string") return false;
       hasPendingInputSave = false;
       const text = String(content == null ? "" : content);
@@ -5812,14 +6361,18 @@
       const note = workspaceState.notes.find(n => n.id === noteId) || null;
       const memSig = savedNoteSignatures.get(noteId) ||
         (note && note.hash !== undefined && note.size !== undefined ? { hash: note.hash, size: note.size } : null);
-      const nextSize = utf8ByteLength(text);
-      const nextHash = computeFastHash(text);
+      const nextSize = precomputedMeta && typeof precomputedMeta.size === "number" ? precomputedMeta.size : utf8ByteLength(text);
+      const nextHash = precomputedMeta && typeof precomputedMeta.hash === "string" ? precomputedMeta.hash : computeFastHash(text);
 
       if (note) {
         note.size = nextSize;
         note.hash = nextHash;
-        note.snippet = extractSnippetFromContent(text, note.title);
-        note.searchText = (String(note.title || "") + "\n" + extractSearchExcerpt(text, 4000)).toLowerCase();
+        note.snippet = precomputedMeta && typeof precomputedMeta.snippet === "string"
+          ? precomputedMeta.snippet
+          : extractSnippetFromContent(text, note.title);
+        note.searchText = precomputedMeta && typeof precomputedMeta.searchText === "string"
+          ? precomputedMeta.searchText
+          : (String(note.title || "") + "\n" + extractSearchExcerpt(text, 4000)).toLowerCase();
       }
       cacheNoteContent(noteId, text);
 
@@ -6959,11 +7512,21 @@
 
       const content = isIdbActive() ? await getNoteContentAsync(note.id) : getNoteContent(note.id);
       if (selectionSeq !== activeSelectionSequence || workspaceState.activeNoteId !== note.id) return;
-      if (input) input.value = content;
-      setActiveFileName(note.title);
-      mirrorLegacyText(content);
-      syncWorkspaceView();
-      await renderPreview();
+      if (content.length > 45000) {
+        // Overlap Web Worker parsing on background thread with main-thread textarea assignment & sidebar sync
+        const renderPromise = renderPreview(content);
+        if (input) input.value = content;
+        setActiveFileName(note.title);
+        mirrorLegacyText(content);
+        syncWorkspaceView();
+        await renderPromise;
+      } else {
+        if (input) input.value = content;
+        setActiveFileName(note.title);
+        mirrorLegacyText(content);
+        syncWorkspaceView();
+        await renderPreview();
+      }
 
       if (selectionSeq !== activeSelectionSequence || workspaceState.activeNoteId !== note.id) return;
       suppressScrollSync("both", 200);
@@ -8249,12 +8812,825 @@
     }
     setupLibrarySidebar();
 
-    async function renderPreview() {
-      const sequence = ++renderSequence;
-      const content = input.value;
+    // =========================================================================
+    // INCREMENTAL BLOCK RENDER ENGINE, WEB WORKER & LAZY VIEWPORT HYDRATION (Faz 3)
+    // =========================================================================
+    const SANITIZED_BLOCK_CACHE_LIMIT = 2500;
+    const BLOCK_HEIGHT_CACHE_LIMIT = 4000;
+    const EAGER_BLOCK_THRESHOLD = 40;
+    const INITIAL_VIEWPORT_BLOCKS = 12;
+    const LAZY_MATH_CHUNK_SIZE = 16;
 
+    const sanitizedBlockCache = new Map();
+    const blockHeightCache = new Map();
+    const blockErrorCounts = new Map();
+
+    let currentDocBlocks = [];       // [{ key, hash, startLine, endLine, hasMacros, estHeight, raw? }]
+    let currentDocStructuredMd = false;
+    let currentDocRefDefs = "";
+    let currentDocContent = "";
+    let currentDocMacroSignature = "";
+    let docMacrosAppliedForSequence = -1;
+    let docMacrosAppliedSignature = "";
+    let workerSyncedDocKey = "";
+    let previewBlockObserver = null;
+    let pendingObserveIndices = new Set();
+    let observeFlushRaf = null;
+    let renderWorkerSingleton = null;
+    let renderWorkerDisabled = false;
+
+    function lruGet(map, key) {
+      if (!map.has(key)) return undefined;
+      const val = map.get(key);
+      map.delete(key);
+      map.set(key, val);
+      return val;
+    }
+
+    function lruSet(map, key, val, limit) {
+      if (map.has(key)) map.delete(key);
+      map.set(key, val);
+      if (map.size > limit) {
+        const firstKey = map.keys().next().value;
+        if (firstKey !== undefined) map.delete(firstKey);
+      }
+    }
+
+    function sanitizeBlockHtml(rawHtml) {
+      const clean = DOMPurify.sanitize(rawHtml, {
+        ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "disabled", "type", "checked", "align", "style"],
+        FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "animate", "set", "animateMotion", "animateTransform"],
+        FORBID_ATTR: ["id", "name"]
+      });
+      if (typeof document !== "undefined" && typeof document.createElement === "function") {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = clean;
+        if (typeof tmp.querySelectorAll === "function") {
+          tmp.querySelectorAll("[id], [name]").forEach(function(el) {
+            if (typeof el.removeAttribute === "function") {
+              el.removeAttribute("id");
+              el.removeAttribute("name");
+            }
+          });
+        }
+        return tmp.innerHTML;
+      }
+      return clean;
+    }
+
+    function renderSingleBlockRawSync(block, docStructuredMd, refDefs) {
+      const doc = prepareDocument(block.raw, {
+        structuredMd: docStructuredMd,
+        allowFrontmatter: Boolean(block.isFrontmatter)
+      });
+      const mdInput = (refDefs && doc.markdown.indexOf("[") !== -1)
+        ? (doc.markdown + "\n\n" + refDefs)
+        : doc.markdown;
+      let raw = marked.parse(mdInput);
+      raw = restoreMathHtml(raw, doc.tokens);
+      return raw;
+    }
+
+    function getOrBuildSanitizedBlockHtmlSync(blockMeta, blockIndex) {
+      const cached = lruGet(sanitizedBlockCache, blockMeta.hash);
+      if (cached !== undefined) return cached;
+      let rawText = typeof blockMeta.raw === "string" ? blockMeta.raw : null;
+      if (rawText === null && currentDocContent) {
+        const lines = norm(currentDocContent).split("\n");
+        rawText = lines.slice(blockMeta.startLine, blockMeta.endLine + 1).join("\n");
+        blockMeta.raw = rawText;
+      }
+      if (!rawText) return "";
+      const rawHtml = renderSingleBlockRawSync(
+        { raw: rawText, isFrontmatter: blockIndex === 0 && Boolean(blockMeta.isFrontmatter) },
+        currentDocStructuredMd,
+        currentDocRefDefs
+      );
+      const safe = sanitizeBlockHtml(rawHtml);
+      lruSet(sanitizedBlockCache, blockMeta.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+      return safe;
+    }
+
+    function getRenderWorkerClient() {
+      if (renderWorkerDisabled) return null;
+      if (renderWorkerSingleton) return renderWorkerSingleton;
+      if (
+        typeof Worker !== "function" ||
+        typeof Blob !== "function" ||
+        typeof URL === "undefined" ||
+        typeof URL.createObjectURL !== "function"
+      ) {
+        renderWorkerDisabled = true;
+        return null;
+      }
+      try {
+        const markedScriptEl = typeof document !== "undefined" && typeof document.getElementById === "function"
+          ? document.getElementById("marked-script")
+          : null;
+        const markedUrl = (markedScriptEl && markedScriptEl.src)
+          ? markedScriptEl.src
+          : "https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js";
+        const workerCode = [
+          `try { importScripts(${JSON.stringify(markedUrl)}); } catch (e) { self.postMessage({ type: "worker-fatal", error: String(e && e.message || e) }); }`,
+          `if (typeof marked !== "undefined" && typeof marked.setOptions === "function") { marked.setOptions({ gfm: true, breaks: false, mangle: false, headerIds: false }); }`,
+          `const utf8Encoder = (typeof TextEncoder !== "undefined") ? new TextEncoder() : null;`,
+          `const DEFAULT_NOTE_TITLE = "New Note";`,
+          `let mathAlignMode = "left";`,
+          `let strictMarkdownMode = false;`,
+          `const CMDS = ${JSON.stringify(CMDS)};`,
+          `const LATEX_ENVS = ${JSON.stringify(LATEX_ENVS)};`,
+          `const LATEX_ENV_REGEX = new RegExp("\\\\\\\\begin\\\\{(" + LATEX_ENVS.join("|") + ")\\\\}");`,
+          utf8ByteLength.toString(),
+          computeFastHash.toString(),
+          stripInlineMarkdownForTitle.toString(),
+          _collectContentSummaryLines.toString(),
+          _extractVisibleNoteLinesCore.toString(),
+          _extractVisibleNoteLines.toString(),
+          extractTitleFromFirstLine.toString(),
+          extractSnippetFromContent.toString(),
+          extractSearchExcerpt.toString(),
+          escapeHtml.toString(),
+          normalizeTex.toString(),
+          replaceAllLiteral.toString(),
+          parseFenceOpen.toString(),
+          isFenceClose.toString(),
+          isolateCodeFencesAndFrontmatter.toString(),
+          formatFrontmatterHtml.toString(),
+          stripQuotePrefixesIfQuoted.toString(),
+          protectMathChunk.toString(),
+          protectMathFragments.toString(),
+          getMathDisplayClass.toString(),
+          restoreMathHtml.toString(),
+          norm.toString(),
+          sep.toString(),
+          isGfmTableSeparator.toString(),
+          existing.toString(),
+          list.toString(),
+          getLatexEnvBegin.toString(),
+          isEnvEnd.toString(),
+          heading.toString(),
+          hasCmd.toString(),
+          words.toString(),
+          hasNaturalText.toString(),
+          startsMath.toString(),
+          tiny.toString(),
+          labelOnly.toString(),
+          formula.toString(),
+          protect.toString(),
+          cleanGroup.toString(),
+          mathBlock.toString(),
+          splitTableRow.toString(),
+          tabTable.toString(),
+          computeGfmTableMask.toString(),
+          tables.toString(),
+          heads.toString(),
+          inlineMath.toString(),
+          isCasesBegin.toString(),
+          isCasesEnd.toString(),
+          cleanCasesGroup.toString(),
+          cleanEnvGroup.toString(),
+          maths.toString(),
+          hasAtLeastTwoMarkdownHeadings.toString(),
+          preprocessCore.toString(),
+          prepareDocument.toString(),
+          extractDocumentRefDefs.toString(),
+          countUnescapedDollarPairs.toString(),
+          estimateBlockHeight.toString(),
+          splitMarkdownBlocks.toString(),
+          coalesceLargeDocBlocks.toString(),
+          slugifyHeading.toString(),
+          extractHeadingsFromBlocks.toString(),
+          `
+          const workerHtmlCache = new Map();
+          const WORKER_CACHE_LIMIT = 2500;
+          function wLruGet(k) {
+            if (!workerHtmlCache.has(k)) return undefined;
+            const v = workerHtmlCache.get(k);
+            workerHtmlCache.delete(k);
+            workerHtmlCache.set(k, v);
+            return v;
+          }
+          function wLruSet(k, v) {
+            if (workerHtmlCache.has(k)) workerHtmlCache.delete(k);
+            workerHtmlCache.set(k, v);
+            if (workerHtmlCache.size > WORKER_CACHE_LIMIT) {
+              const fk = workerHtmlCache.keys().next().value;
+              if (fk !== undefined) workerHtmlCache.delete(fk);
+            }
+          }
+          let curBlocks = [];
+          let curMeta = [];
+          let curDocStructuredMd = false;
+          let curRefDefs = "";
+          let curDocKey = "";
+          let curHeadingsSig = "";
+
+          function renderBlockAt(idx) {
+            const blk = curBlocks[idx];
+            const meta = curMeta[idx];
+            if (!blk || !meta) return "";
+            const cached = wLruGet(meta.hash);
+            if (cached !== undefined) return cached;
+            const doc = prepareDocument(blk.raw, {
+              structuredMd: curDocStructuredMd,
+              allowFrontmatter: Boolean(blk.isFrontmatter)
+            });
+            const mdInput = (curRefDefs && doc.markdown.indexOf("[") !== -1)
+              ? (doc.markdown + "\\n\\n" + curRefDefs)
+              : doc.markdown;
+            let html = marked.parse(mdInput);
+            html = restoreMathHtml(html, doc.tokens);
+            wLruSet(meta.hash, html);
+            return html;
+          }
+
+          self.onmessage = function(e) {
+            const msg = e.data || {};
+            if (msg.type === "computeNoteMeta") {
+              const text = String(msg.content == null ? "" : msg.content);
+              const title = String(msg.title || "").trim() || extractTitleFromFirstLine(text) || DEFAULT_NOTE_TITLE;
+              self.postMessage({
+                jobId: msg.jobId,
+                meta: {
+                  size: utf8ByteLength(text),
+                  hash: computeFastHash(text),
+                  snippet: extractSnippetFromContent(text, title),
+                  searchText: (title + "\\n" + extractSearchExcerpt(text, 4000)).toLowerCase()
+                }
+              });
+              return;
+            }
+            if (msg.type === "renderBlocks") {
+              const indices = Array.isArray(msg.indices) ? msg.indices : [];
+              const rendered = [];
+              for (let i = 0; i < indices.length; i++) {
+                const idx = indices[i];
+                if (idx < 0 || idx >= curMeta.length) continue;
+                rendered.push({
+                  index: idx,
+                  hash: curMeta[idx].hash,
+                  key: curMeta[idx].key,
+                  rawHtml: renderBlockAt(idx)
+                });
+              }
+              self.postMessage({ jobId: msg.jobId, rendered });
+              return;
+            }
+            if (msg.type === "syncDoc") {
+              strictMarkdownMode = Boolean(msg.strictMarkdownMode);
+              mathAlignMode = msg.mathAlignMode === "center" ? "center" : "left";
+              const content = String(msg.content == null ? "" : msg.content);
+              const docStructuredMd = strictMarkdownMode || hasAtLeastTwoMarkdownHeadings(content);
+              const refDefs = extractDocumentRefDefs(content);
+              const blocks = coalesceLargeDocBlocks(splitMarkdownBlocks(content));
+              const flagTag = (strictMarkdownMode ? "S1" : "S0") + (docStructuredMd ? "D1" : "D0") + (mathAlignMode === "center" ? "C1" : "C0") + (refDefs ? computeFastHash(refDefs) : "");
+
+              const occ = Object.create(null);
+              const nextMeta = new Array(blocks.length);
+              const macroHashes = [];
+              for (let i = 0; i < blocks.length; i++) {
+                const b = blocks[i];
+                const h = computeFastHash(flagTag + "|" + (b.isFrontmatter ? "FM|" : "") + b.raw);
+                const c = occ[h] || 0;
+                occ[h] = c + 1;
+                const key = h + "#" + c;
+                if (b.hasMacros) macroHashes.push(h);
+                nextMeta[i] = {
+                  key,
+                  hash: h,
+                  startLine: b.startLine,
+                  endLine: b.endLine,
+                  isFrontmatter: b.isFrontmatter,
+                  hasMacros: b.hasMacros,
+                  estHeight: b.estHeight
+                };
+              }
+
+              const reservedSet = new Set(Array.isArray(msg.reservedIds) ? msg.reservedIds : []);
+              const headings = extractHeadingsFromBlocks(blocks, docStructuredMd, reservedSet);
+              const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.blockIndex).join("|"));
+              const macroSig = macroHashes.join(",");
+
+              const canDiff = Boolean(msg.docKey && msg.docKey === curDocKey && curMeta.length > 0 && blocks.length > 0);
+              let diff = null;
+              let rendered = [];
+
+              curBlocks = blocks;
+              curDocStructuredMd = docStructuredMd;
+              curRefDefs = refDefs;
+              curDocKey = msg.docKey || "";
+
+              const prevMeta = curMeta;
+              curMeta = nextMeta;
+
+              if (canDiff) {
+                let prefix = 0;
+                const minLen = Math.min(prevMeta.length, nextMeta.length);
+                while (prefix < minLen && prevMeta[prefix].key === nextMeta[prefix].key) prefix++;
+                let suffix = 0;
+                while (
+                  suffix < (minLen - prefix) &&
+                  prevMeta[prevMeta.length - 1 - suffix].key === nextMeta[nextMeta.length - 1 - suffix].key
+                ) {
+                  suffix++;
+                }
+                const deleteCount = prevMeta.length - prefix - suffix;
+                const insertEnd = nextMeta.length - suffix;
+                const inserted = [];
+                for (let i = prefix; i < insertEnd; i++) {
+                  inserted.push(nextMeta[i]);
+                  if (inserted.length <= 40 || nextMeta[i].hasMacros) {
+                    rendered.push({
+                      index: i,
+                      hash: nextMeta[i].hash,
+                      key: nextMeta[i].key,
+                      rawHtml: renderBlockAt(i)
+                    });
+                  }
+                }
+                const lineShifts = [];
+                if (deleteCount !== inserted.length || (insertEnd < nextMeta.length && prevMeta[prevMeta.length - suffix] && prevMeta[prevMeta.length - suffix].startLine !== nextMeta[insertEnd].startLine)) {
+                  for (let i = insertEnd; i < nextMeta.length; i++) {
+                    lineShifts.push([i, nextMeta[i].startLine, nextMeta[i].endLine]);
+                  }
+                }
+                diff = { start: prefix, deleteCount, inserted, lineShifts };
+              } else {
+                const eagerCount = nextMeta.length <= ${EAGER_BLOCK_THRESHOLD}
+                  ? nextMeta.length
+                  : Math.min(nextMeta.length, Number(msg.eagerCount) || ${INITIAL_VIEWPORT_BLOCKS});
+                const renderSet = new Set();
+                for (let i = 0; i < eagerCount; i++) renderSet.add(i);
+                for (let i = 0; i < nextMeta.length; i++) {
+                  if (nextMeta[i].hasMacros) renderSet.add(i);
+                }
+                for (const idx of renderSet) {
+                  rendered.push({
+                    index: idx,
+                    hash: nextMeta[idx].hash,
+                    key: nextMeta[idx].key,
+                    rawHtml: renderBlockAt(idx)
+                  });
+                }
+              }
+
+              const headingsChanged = headingsSig !== curHeadingsSig || !canDiff;
+              curHeadingsSig = headingsSig;
+
+              self.postMessage({
+                jobId: msg.jobId,
+                docStructuredMd,
+                refDefs,
+                totalBlocks: nextMeta.length,
+                macroSig,
+                headingsSig,
+                headingsChanged,
+                headings: headingsChanged ? headings : null,
+                diff,
+                blocksMeta: diff ? null : nextMeta,
+                rendered
+              });
+            }
+          };`
+        ].join("\n");
+
+        const blob = new Blob([workerCode], { type: "application/javascript" });
+        const blobUrl = URL.createObjectURL(blob);
+        const worker = new Worker(blobUrl);
+        let seq = 0;
+        const pending = new Map();
+
+        const failAll = (err) => {
+          renderWorkerDisabled = true;
+          renderWorkerSingleton = null;
+          for (const entry of pending.values()) entry.reject(err);
+          pending.clear();
+          try { worker.terminate(); } catch (e) {}
+          try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+        };
+
+        worker.onmessage = function(e) {
+          const data = e.data || {};
+          if (data.type === "worker-fatal") {
+            failAll(new Error(data.error || "Render worker initialization failed"));
+            return;
+          }
+          const entry = pending.get(data.jobId);
+          if (entry) {
+            pending.delete(data.jobId);
+            entry.resolve(data);
+          }
+        };
+        worker.onerror = function(err) {
+          failAll(err || new Error("Render worker runtime error"));
+        };
+
+        renderWorkerSingleton = {
+          syncDoc(payload) {
+            return new Promise((resolve, reject) => {
+              const jobId = ++seq;
+              pending.set(jobId, { resolve, reject });
+              try {
+                worker.postMessage({ type: "syncDoc", jobId, ...payload });
+              } catch (err) {
+                pending.delete(jobId);
+                reject(err);
+              }
+            });
+          },
+          renderBlocks(indices) {
+            return new Promise((resolve, reject) => {
+              const jobId = ++seq;
+              pending.set(jobId, { resolve, reject });
+              try {
+                worker.postMessage({ type: "renderBlocks", jobId, indices });
+              } catch (err) {
+                pending.delete(jobId);
+                reject(err);
+              }
+            });
+          },
+          computeNoteMeta(content, title) {
+            return new Promise((resolve, reject) => {
+              const jobId = ++seq;
+              pending.set(jobId, { resolve, reject });
+              try {
+                worker.postMessage({ type: "computeNoteMeta", jobId, content, title });
+              } catch (err) {
+                pending.delete(jobId);
+                reject(err);
+              }
+            }).then(res => res && res.meta ? res.meta : null);
+          },
+          terminate() {
+            failAll(new Error("Render worker terminated"));
+          }
+        };
+        return renderWorkerSingleton;
+      } catch (e) {
+        renderWorkerDisabled = true;
+        return null;
+      }
+    }
+
+    function computeBlocksPlanMainThread(content, reservedIds) {
+      const docStructuredMd = strictMarkdownMode || hasAtLeastTwoMarkdownHeadings(content);
+      const refDefs = extractDocumentRefDefs(content);
+      const blocks = coalesceLargeDocBlocks(splitMarkdownBlocks(content));
+      const flagTag = (strictMarkdownMode ? "S1" : "S0") + (docStructuredMd ? "D1" : "D0") + (mathAlignMode === "center" ? "C1" : "C0") + (refDefs ? computeFastHash(refDefs) : "");
+      const occ = Object.create(null);
+      const blocksMeta = new Array(blocks.length);
+      const macroHashes = [];
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        const h = computeFastHash(flagTag + "|" + (b.isFrontmatter ? "FM|" : "") + b.raw);
+        const c = occ[h] || 0;
+        occ[h] = c + 1;
+        const key = h + "#" + c;
+        if (b.hasMacros) macroHashes.push(h);
+        blocksMeta[i] = {
+          key,
+          hash: h,
+          startLine: b.startLine,
+          endLine: b.endLine,
+          isFrontmatter: b.isFrontmatter,
+          hasMacros: b.hasMacros,
+          estHeight: b.estHeight,
+          raw: b.raw
+        };
+      }
+      const headings = extractHeadingsFromBlocks(blocks, docStructuredMd, reservedIds);
+      const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.blockIndex).join("|"));
+      return {
+        docStructuredMd,
+        refDefs,
+        blocksMeta,
+        macroSig: macroHashes.join(","),
+        headingsSig,
+        headingsChanged: true,
+        headings,
+        diff: null,
+        rendered: []
+      };
+    }
+
+    function updateMathErrorSummary() {
       const mathErrorBtn = document.getElementById("mathErrorBtn");
+      const errors = (preview && typeof preview.querySelectorAll === "function")
+        ? preview.querySelectorAll("mjx-merror")
+        : [];
+      if (errors.length > 0) {
+        if (mathStatusDot) {
+          mathStatusDot.classList.add("error");
+          mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
+        }
+        if (mathErrorBtn) {
+          mathErrorBtn.textContent = `${errors.length} syntax error${errors.length > 1 ? "s" : ""}`;
+          mathErrorBtn.hidden = false;
+        }
+      } else {
+        if (mathStatusDot) {
+          mathStatusDot.classList.remove("error");
+          mathStatusDot.title = "All formulas compiled cleanly";
+        }
+        if (mathErrorBtn) mathErrorBtn.hidden = true;
+      }
+    }
+
+    function markMathContainerError(container) {
+      if (!container || typeof container.querySelector !== "function") return;
+      const svgErr = container.querySelector('[data-mml-node="merror"], [data-mjx-error], merror');
+      if (svgErr && !container.querySelector("mjx-merror")) {
+        const errBadge = document.createElement("mjx-merror");
+        const msg = svgErr.getAttribute("data-mjx-error") || svgErr.getAttribute("title") || "LaTeX syntax error";
+        errBadge.setAttribute("title", msg);
+        errBadge.textContent = msg;
+        container.appendChild(errBadge);
+      }
+    }
+
+    async function typesetMathInElements(blockElements, expectedSequence, reservedAppIds) {
+      if (!window.MathJax || typeof window.MathJax.typesetPromise !== "function") return;
+      const mathHosts = [];
+      for (let bi = 0; bi < blockElements.length; bi++) {
+        const blk = blockElements[bi];
+        if (!blk || blk.isConnected === false || typeof blk.querySelectorAll !== "function") continue;
+        if (blk.getAttribute("data-math-done") === "1") continue;
+        const hosts = blk.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]");
+        if (hosts.length === 0) {
+          blk.setAttribute("data-math-done", "1");
+          continue;
+        }
+        for (let hi = 0; hi < hosts.length; hi++) {
+          if (!hosts[hi].querySelector("mjx-container")) {
+            mathHosts.push(hosts[hi]);
+          }
+        }
+      }
+      if (mathHosts.length === 0) {
+        updateMathErrorSummary();
+        return;
+      }
+
+      const untypesetNodes = [];
+      const resIds = reservedAppIds || collectReservedAppIds();
+      const chunkSize = mathHosts.length <= 24 ? mathHosts.length : LAZY_MATH_CHUNK_SIZE;
+
+      for (let i = 0; i < mathHosts.length; i += chunkSize) {
+        if (expectedSequence !== renderSequence) return;
+        const batch = mathHosts.slice(i, i + chunkSize);
+        await window.MathJax.typesetPromise(batch);
+        if (expectedSequence !== renderSequence) return;
+        for (let j = 0; j < batch.length; j++) {
+          const el = batch[j];
+          if (!el || typeof el.querySelectorAll !== "function") continue;
+          const rendered = el.querySelectorAll("mjx-container");
+          if (rendered && rendered.length > 0) {
+            rendered.forEach(mjx => {
+              sanitizeRenderedSvgContainer(mjx, resIds);
+              markMathContainerError(mjx);
+            });
+          } else {
+            untypesetNodes.push(el);
+          }
+        }
+        if (i + chunkSize < mathHosts.length) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+
+      if (expectedSequence !== renderSequence) return;
+      for (let i = 0; i < untypesetNodes.length; i++) {
+        const el = untypesetNodes[i];
+        const tex = el.getAttribute("data-tex") || "";
+        const isDisplay = Boolean(el.classList && el.classList.contains("math-display"));
+        let compiledNode = null;
+        if (window.MathJax && typeof window.MathJax.tex2svgPromise === "function") {
+          try { compiledNode = await window.MathJax.tex2svgPromise(tex, { display: isDisplay }); } catch (e) {}
+        } else if (window.MathJax && typeof window.MathJax.tex2svg === "function") {
+          try { compiledNode = window.MathJax.tex2svg(tex, { display: isDisplay }); } catch (e) {}
+        } else if (window.MathJax && typeof window.MathJax.tex2chtmlPromise === "function") {
+          try { compiledNode = await window.MathJax.tex2chtmlPromise(tex, { display: isDisplay }); } catch (e) {}
+        } else if (window.MathJax && typeof window.MathJax.tex2chtml === "function") {
+          try { compiledNode = window.MathJax.tex2chtml(tex, { display: isDisplay }); } catch (e) {}
+        }
+        if (expectedSequence !== renderSequence) return;
+        if (compiledNode) {
+          const copyBtn = el.querySelector(".math-copy-btn");
+          Array.from(el.childNodes || []).forEach(child => {
+            if (child !== copyBtn) el.removeChild(child);
+          });
+          el.insertBefore(compiledNode, copyBtn || null);
+          if (compiledNode.tagName && compiledNode.tagName.toLowerCase() === "mjx-container") {
+            sanitizeRenderedSvgContainer(compiledNode, resIds);
+            markMathContainerError(compiledNode);
+          } else if (typeof compiledNode.querySelectorAll === "function") {
+            compiledNode.querySelectorAll("mjx-container").forEach(mjx => {
+              sanitizeRenderedSvgContainer(mjx, resIds);
+              markMathContainerError(mjx);
+            });
+          }
+        } else {
+          const fallbackErr = document.createElement("mjx-merror");
+          fallbackErr.setAttribute("title", "LaTeX syntax error");
+          fallbackErr.textContent = "LaTeX syntax error";
+          el.appendChild(fallbackErr);
+        }
+      }
+
+      // Mark blocks done & record measured heights into LRU for stable scrollbars
+      for (let bi = 0; bi < blockElements.length; bi++) {
+        const blk = blockElements[bi];
+        if (!blk || blk.isConnected === false) continue;
+        blk.setAttribute("data-math-done", "1");
+        const h = blk.offsetHeight;
+        const bHash = blk.getAttribute("data-block-hash");
+        if (h > 0 && bHash) {
+          lruSet(blockHeightCache, bHash, h, BLOCK_HEIGHT_CACHE_LIMIT);
+          if (blk.getAttribute("data-lazy") === "true" && blk.style) {
+            blk.style.containIntrinsicSize = `auto ${h}px`;
+          }
+        }
+      }
+      updateMathErrorSummary();
+    }
+
+    function createPreviewBlockShell(meta, index, isLazyDoc) {
+      const el = document.createElement("div");
+      el.className = "preview-block";
+      el.setAttribute("data-block-key", meta.key);
+      el.setAttribute("data-block-hash", meta.hash);
+      el.setAttribute("data-block-index", String(index));
+      el.setAttribute("data-source-line", String(meta.startLine));
+      el.setAttribute("data-source-end-line", String(meta.endLine));
+      el.setAttribute("data-hydrated", "0");
+      if (meta.hasMacros) el.setAttribute("data-has-macros", "1");
+      if (isLazyDoc) {
+        const estH = lruGet(blockHeightCache, meta.hash) || meta.estHeight || 64;
+        el.setAttribute("data-lazy", "true");
+        if (el.style) {
+          el.style.setProperty("--block-est-h", `${estH}px`);
+          el.style.containIntrinsicSize = `auto ${estH}px`;
+        }
+      }
+      return el;
+    }
+
+    function hydrateBlockElementWithSafeHtml(blkEl, blockIndex, safeHtml, expectedSequence) {
+      if (!blkEl) return false;
+      blkEl.innerHTML = safeHtml;
+      blkEl.setAttribute("data-hydrated", "1");
+      blkEl.removeAttribute("data-math-done");
+      enhancePreview(expectedSequence, blkEl, true);
+      applyPrecomputedHeadingIdsToBlock(blkEl, blockIndex);
+      if (previewBlockObserver) {
+        try { previewBlockObserver.unobserve(blkEl); } catch (e) {}
+      }
+      return true;
+    }
+
+    function ensureBlockHydratedSync(blockIndex) {
+      if (blockIndex < 0 || blockIndex >= currentDocBlocks.length || !preview || !preview.children) return null;
+      const blkEl = preview.children[blockIndex];
+      const meta = currentDocBlocks[blockIndex];
+      if (!blkEl || !meta) return null;
+      if (blkEl.getAttribute("data-hydrated") === "1") return blkEl;
+      const safe = getOrBuildSanitizedBlockHtmlSync(meta, blockIndex);
+      hydrateBlockElementWithSafeHtml(blkEl, blockIndex, safe, renderSequence);
+      // Queue async MathJax / Mermaid enhancement for newly materialized block without blocking navigation
+      const seq = renderSequence;
+      Promise.resolve().then(async () => {
+        if (seq !== renderSequence) return;
+        await renderMermaidDiagrams(seq, blkEl);
+        await typesetMathInElements([blkEl], seq, collectReservedAppIds());
+      });
+      return blkEl;
+    }
+
+    function resetPreviewBlockObserver() {
+      if (previewBlockObserver) {
+        try { previewBlockObserver.disconnect(); } catch (e) {}
+      }
+      pendingObserveIndices.clear();
+      if (observeFlushRaf && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(observeFlushRaf);
+        observeFlushRaf = null;
+      }
+      if (typeof IntersectionObserver !== "function" || !previewShell) {
+        previewBlockObserver = null;
+        return;
+      }
+      previewBlockObserver = new IntersectionObserver((entries) => {
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          if (!entry.isIntersecting) continue;
+          const el = entry.target;
+          if (!el || el.getAttribute("data-hydrated") === "1") continue;
+          const idx = Number(el.getAttribute("data-block-index"));
+          if (Number.isFinite(idx) && idx >= 0) {
+            pendingObserveIndices.add(idx);
+          }
+        }
+        if (pendingObserveIndices.size > 0 && !observeFlushRaf) {
+          const sched = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+          observeFlushRaf = sched(() => {
+            observeFlushRaf = null;
+            flushObservedLazyBlocks(renderSequence);
+          });
+        }
+      }, { root: previewShell, rootMargin: "700px 0px", threshold: 0 });
+    }
+
+    async function flushObservedLazyBlocks(expectedSequence) {
+      if (expectedSequence !== renderSequence || pendingObserveIndices.size === 0) return;
+      const indices = Array.from(pendingObserveIndices).sort((a, b) => a - b);
+      pendingObserveIndices.clear();
+
+      const needWorker = [];
+      const hydratedNow = [];
+
+      for (let i = 0; i < indices.length; i++) {
+        const idx = indices[i];
+        const meta = currentDocBlocks[idx];
+        const blkEl = preview && preview.children ? preview.children[idx] : null;
+        if (!meta || !blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
+        const cached = lruGet(sanitizedBlockCache, meta.hash);
+        if (cached !== undefined) {
+          hydrateBlockElementWithSafeHtml(blkEl, idx, cached, expectedSequence);
+          hydratedNow.push(blkEl);
+        } else {
+          needWorker.push(idx);
+        }
+      }
+
+      if (needWorker.length > 0) {
+        const worker = getRenderWorkerClient();
+        if (worker) {
+          try {
+            const res = await worker.renderBlocks(needWorker);
+            if (expectedSequence !== renderSequence) return;
+            const list = Array.isArray(res && res.rendered) ? res.rendered : [];
+            for (let i = 0; i < list.length; i++) {
+              const item = list[i];
+              const blkEl = preview && preview.children ? preview.children[item.index] : null;
+              if (!blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
+              const safe = sanitizeBlockHtml(item.rawHtml);
+              lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+              hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, expectedSequence);
+              hydratedNow.push(blkEl);
+            }
+          } catch (e) {
+            for (let i = 0; i < needWorker.length; i++) {
+              const idx = needWorker[i];
+              const blkEl = ensureBlockHydratedSync(idx);
+              if (blkEl) hydratedNow.push(blkEl);
+            }
+          }
+        } else {
+          for (let i = 0; i < needWorker.length; i++) {
+            const idx = needWorker[i];
+            const blkEl = ensureBlockHydratedSync(idx);
+            if (blkEl) hydratedNow.push(blkEl);
+          }
+        }
+      }
+
+      if (hydratedNow.length === 0 || expectedSequence !== renderSequence) return;
+      const resIds = collectReservedAppIds();
+      for (let i = 0; i < hydratedNow.length; i++) {
+        if (expectedSequence !== renderSequence) return;
+        await renderMermaidDiagrams(expectedSequence, hydratedNow[i]);
+      }
+      await typesetMathInElements(hydratedNow, expectedSequence, resIds);
+    }
+
+    function canUseIncrementalBlockDom() {
+      return Boolean(
+        preview &&
+        typeof document !== "undefined" &&
+        typeof document.createElement === "function" &&
+        typeof document.createDocumentFragment === "function" &&
+        typeof preview.appendChild === "function" &&
+        typeof preview.insertBefore === "function" &&
+        typeof preview.removeChild === "function" &&
+        preview.children !== undefined
+      );
+    }
+
+    async function renderPreview(explicitContent = null) {
+      const sequence = ++renderSequence;
+      const content = typeof explicitContent === "string" ? explicitContent : input.value;
+      const mathErrorBtn = document.getElementById("mathErrorBtn");
+
       if (!content.trim()) {
+        currentDocBlocks = [];
+        currentDocContent = "";
+        currentDocMacroSignature = "";
+        docMacrosAppliedSignature = "";
+        workerSyncedDocKey = "";
+        lastOutlineSignature = "";
+        blockErrorCounts.clear();
+        resetPreviewBlockObserver();
         if (window.MathJax && window.MathJax.typesetClear) {
           try { window.MathJax.typesetClear([preview]); } catch (e) {}
         }
@@ -8274,150 +9650,432 @@
         return;
       }
 
-      const doc = prepareDocument(content);
-      let raw = marked.parse(doc.markdown);
-      raw = restoreMathHtml(raw, doc.tokens);
+      // Direct full-container fallback ONLY for minimal non-DOM Node vm test mocks
+      if (!canUseIncrementalBlockDom()) {
+        const doc = prepareDocument(content);
+        let raw = marked.parse(doc.markdown);
+        raw = restoreMathHtml(raw, doc.tokens);
+        if (activeRenderCount === 0 && previewShell) {
+          pendingRenderScrollTop = previewShell.scrollTop || 0;
+        }
+        activeRenderCount++;
+        suppressScrollSync("preview", 300);
+        try {
+          if (window.MathJax && window.MathJax.typesetClear) {
+            try { window.MathJax.typesetClear([preview]); } catch (e) {}
+          }
+          preview.innerHTML = sanitizeBlockHtml(raw);
+          enhancePreview(sequence);
+          if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
+            previewShell.scrollTop = pendingRenderScrollTop;
+          }
+          const tasks = [renderMermaidDiagrams(sequence)];
+          if (window.MathJax && window.MathJax.typesetPromise) {
+            tasks.push((async () => {
+              try {
+                if (window.MathJax && typeof window.MathJax.texReset === "function") {
+                  try { window.MathJax.texReset(); } catch (e) {}
+                }
+                const reservedAppIds = collectReservedAppIds();
+                const MATH_SINGLE_PASS_LIMIT = 300;
+                const MATH_BATCH_SIZE = 450;
+                const mathHosts = typeof preview.querySelectorAll === "function"
+                  ? Array.from(preview.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]"))
+                  : [];
+                const untypesetNodes = [];
+                if (mathHosts.length <= MATH_SINGLE_PASS_LIMIT) {
+                  await window.MathJax.typesetPromise([preview]);
+                  if (sequence !== renderSequence) return;
+                  if (typeof preview.querySelectorAll === "function") {
+                    preview.querySelectorAll("mjx-container").forEach(mjx => {
+                      sanitizeRenderedSvgContainer(mjx, reservedAppIds);
+                      markMathContainerError(mjx);
+                    });
+                    for (const el of mathHosts) {
+                      if (typeof el.querySelector === "function" && !el.querySelector("mjx-container")) {
+                        untypesetNodes.push(el);
+                      }
+                    }
+                  }
+                } else {
+                  for (let i = 0; i < mathHosts.length; i += MATH_BATCH_SIZE) {
+                    if (sequence !== renderSequence) return;
+                    const batch = mathHosts.slice(i, i + MATH_BATCH_SIZE);
+                    await window.MathJax.typesetPromise(batch);
+                    if (sequence !== renderSequence) return;
+                    for (const el of batch) {
+                      if (typeof el.querySelectorAll !== "function") continue;
+                      const rendered = el.querySelectorAll("mjx-container");
+                      if (rendered && rendered.length > 0) {
+                        rendered.forEach(mjx => {
+                          sanitizeRenderedSvgContainer(mjx, reservedAppIds);
+                          markMathContainerError(mjx);
+                        });
+                      } else {
+                        untypesetNodes.push(el);
+                      }
+                    }
+                    if (i + MATH_BATCH_SIZE < mathHosts.length) {
+                      await new Promise(resolve => setTimeout(resolve, 0));
+                    }
+                  }
+                }
+                if (sequence !== renderSequence) return;
+                for (const el of untypesetNodes) {
+                  const tex = el.getAttribute("data-tex") || "";
+                  const isDisplay = Boolean(el.classList && el.classList.contains("math-display"));
+                  let compiledNode = null;
+                  if (window.MathJax && typeof window.MathJax.tex2svgPromise === "function") {
+                    try { compiledNode = await window.MathJax.tex2svgPromise(tex, { display: isDisplay }); } catch (e) {}
+                  } else if (window.MathJax && typeof window.MathJax.tex2svg === "function") {
+                    try { compiledNode = window.MathJax.tex2svg(tex, { display: isDisplay }); } catch (e) {}
+                  }
+                  if (sequence !== renderSequence) return;
+                  if (compiledNode) {
+                    const copyBtn = el.querySelector(".math-copy-btn");
+                    Array.from(el.childNodes || []).forEach(child => {
+                      if (child !== copyBtn) el.removeChild(child);
+                    });
+                    el.insertBefore(compiledNode, copyBtn || null);
+                    if (compiledNode.tagName && compiledNode.tagName.toLowerCase() === "mjx-container") {
+                      sanitizeRenderedSvgContainer(compiledNode, reservedAppIds);
+                      markMathContainerError(compiledNode);
+                    }
+                  } else {
+                    const fallbackErr = document.createElement("mjx-merror");
+                    fallbackErr.setAttribute("title", "LaTeX syntax error");
+                    fallbackErr.textContent = "LaTeX syntax error";
+                    el.appendChild(fallbackErr);
+                  }
+                }
+                updateMathErrorSummary();
+              } catch (e) {
+                if (sequence !== renderSequence) return;
+                console.error("MathJax typeset error:", e);
+                if (mathStatusDot) {
+                  mathStatusDot.classList.add("error");
+                  mathStatusDot.title = "Formula compilation error";
+                }
+                if (mathErrorBtn) {
+                  mathErrorBtn.textContent = "Syntax error";
+                  mathErrorBtn.hidden = false;
+                }
+              }
+            })());
+          }
+          await Promise.all(tasks);
+          if (sequence !== renderSequence) return;
+          suppressScrollSync("preview", 250);
+          if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
+            previewShell.scrollTop = pendingRenderScrollTop;
+          }
+          const findInputEl = document.getElementById("findInput");
+          if (findInputEl && findInputEl.value && document.getElementById("findBar")?.classList.contains("open")) {
+            runFindInPreview(findInputEl.value, false);
+          }
+        } finally {
+          activeRenderCount = Math.max(0, activeRenderCount - 1);
+          if (activeRenderCount === 0) pendingRenderScrollTop = null;
+          suppressScrollSync("preview", 250);
+        }
+        return;
+      }
 
+      // Incremental Block Pipeline (Web Worker parse + Main-thread DOMPurify + data-block-key reconciliation + Lazy MathJax/Mermaid)
       if (activeRenderCount === 0 && previewShell) {
         pendingRenderScrollTop = previewShell.scrollTop || 0;
       }
       activeRenderCount++;
       suppressScrollSync("preview", 300);
+
       try {
-        if (window.MathJax && window.MathJax.typesetClear) {
-          try { window.MathJax.typesetClear([preview]); } catch (e) {}
+        const reservedAppIds = collectReservedAppIds();
+        const activeIdTag = (workspaceState && workspaceState.activeNoteId) ? workspaceState.activeNoteId : "__scratch__";
+        const prevHadBlocks = Boolean(
+          preview.children &&
+          preview.children.length > 0 &&
+          preview.children[0].classList &&
+          preview.children[0].classList.contains("preview-block")
+        );
+
+        let plan = null;
+        const useWorkerForDoc = content.length > 45000;
+        const worker = useWorkerForDoc ? getRenderWorkerClient() : null;
+        if (worker) {
+          if (!prevHadBlocks || !workerSyncedDocKey.startsWith(activeIdTag + ":")) {
+            workerSyncedDocKey = activeIdTag + ":" + sequence;
+          }
+          try {
+            plan = await worker.syncDoc({
+              docKey: workerSyncedDocKey,
+              content,
+              strictMarkdownMode,
+              mathAlignMode,
+              eagerCount: INITIAL_VIEWPORT_BLOCKS,
+              reservedIds: Array.from(reservedAppIds)
+            });
+          } catch (e) {
+            plan = null;
+          }
+        } else {
+          workerSyncedDocKey = "";
+        }
+        if (sequence !== renderSequence) return;
+
+        if (!plan) {
+          plan = computeBlocksPlanMainThread(content, reservedAppIds);
         }
 
-        preview.innerHTML = DOMPurify.sanitize(raw, {
-          ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "disabled", "type", "checked", "align", "style"],
-          FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "animate", "set", "animateMotion", "animateTransform"],
-          FORBID_ATTR: ["id", "name"]
-        });
-        if (preview && typeof preview.querySelectorAll === "function") {
-          preview.querySelectorAll("[id], [name]").forEach(function(el) {
-            if (typeof el.removeAttribute === "function") {
-              el.removeAttribute("id");
-              el.removeAttribute("name");
+        currentDocStructuredMd = Boolean(plan.docStructuredMd);
+        currentDocRefDefs = plan.refDefs || "";
+        currentDocContent = content;
+
+        // Index worker-provided raw HTML (sanitized on main thread only for dirty/uncached blocks!)
+        const renderedRawByIndex = new Map();
+        if (Array.isArray(plan.rendered)) {
+          for (let i = 0; i < plan.rendered.length; i++) {
+            const item = plan.rendered[i];
+            renderedRawByIndex.set(item.index, item.rawHtml);
+          }
+        }
+
+        const isLazyDoc = plan.totalBlocks > EAGER_BLOCK_THRESHOLD || (plan.blocksMeta && plan.blocksMeta.length > EAGER_BLOCK_THRESHOLD);
+        const dirtyBlockElements = [];
+        const macroBlockElements = [];
+        let fullDomReset = false;
+
+        if (plan.diff && prevHadBlocks && preview.children.length === currentDocBlocks.length) {
+          // Fast O(changed) prefix/suffix DOM reconciliation — untouched blocks & compiled MathJax SVGs stay intact!
+          const { start, deleteCount, inserted, lineShifts } = plan.diff;
+          currentDocBlocks.splice(start, deleteCount, ...inserted);
+
+          for (let d = 0; d < deleteCount; d++) {
+            const rm = preview.children[start];
+            if (rm) {
+              if (previewBlockObserver) { try { previewBlockObserver.unobserve(rm); } catch (e) {} }
+              if (window.MathJax && typeof window.MathJax.typesetClear === "function") {
+                try { window.MathJax.typesetClear([rm]); } catch (e) {}
+              }
+              preview.removeChild(rm);
             }
-          });
+          }
+
+          const insertBeforeNode = preview.children[start] || null;
+          for (let k = 0; k < inserted.length; k++) {
+            const idx = start + k;
+            const meta = inserted[k];
+            const shell = createPreviewBlockShell(meta, idx, isLazyDoc);
+            let safe = lruGet(sanitizedBlockCache, meta.hash);
+            if (safe === undefined && renderedRawByIndex.has(idx)) {
+              safe = sanitizeBlockHtml(renderedRawByIndex.get(idx));
+              lruSet(sanitizedBlockCache, meta.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+            } else if (safe === undefined && (!isLazyDoc || meta.hasMacros || inserted.length <= 20)) {
+              safe = getOrBuildSanitizedBlockHtmlSync(meta, idx);
+            }
+            preview.insertBefore(shell, insertBeforeNode);
+            if (safe !== undefined) {
+              hydrateBlockElementWithSafeHtml(shell, idx, safe, sequence);
+              dirtyBlockElements.push(shell);
+            } else if (previewBlockObserver) {
+              previewBlockObserver.observe(shell);
+            }
+          }
+
+          // Update shifted indices & source lines on trailing siblings without recreating DOM nodes
+          if (deleteCount !== inserted.length) {
+            for (let i = start + inserted.length; i < preview.children.length; i++) {
+              preview.children[i].setAttribute("data-block-index", String(i));
+            }
+          }
+          if (Array.isArray(lineShifts) && lineShifts.length > 0) {
+            for (let s = 0; s < lineShifts.length; s++) {
+              const [idx, sLine, eLine] = lineShifts[s];
+              if (currentDocBlocks[idx]) {
+                currentDocBlocks[idx].startLine = sLine;
+                currentDocBlocks[idx].endLine = eLine;
+              }
+              const el = preview.children[idx];
+              if (el) {
+                el.setAttribute("data-source-line", String(sLine));
+                el.setAttribute("data-source-end-line", String(eLine));
+              }
+            }
+          }
+        } else {
+          // Full document mount (or main-thread key-reconciled mount)
+          const nextBlocks = Array.isArray(plan.blocksMeta) ? plan.blocksMeta : [];
+          const existingByKey = new Map();
+          if (prevHadBlocks) {
+            Array.from(preview.children).forEach(el => {
+              const k = el.getAttribute && el.getAttribute("data-block-key");
+              if (k) existingByKey.set(k, el);
+            });
+          } else {
+            fullDomReset = true;
+            if (window.MathJax && typeof window.MathJax.typesetClear === "function") {
+              try { window.MathJax.typesetClear([preview]); } catch (e) {}
+            }
+            preview.innerHTML = "";
+          }
+
+          resetPreviewBlockObserver();
+          currentDocBlocks = nextBlocks;
+
+          const eagerLimit = isLazyDoc ? Math.min(nextBlocks.length, INITIAL_VIEWPORT_BLOCKS) : nextBlocks.length;
+          let reuseCount = 0;
+          if (!fullDomReset && existingByKey.size > 0) {
+            for (let i = 0; i < nextBlocks.length; i++) {
+              if (existingByKey.has(nextBlocks[i].key)) reuseCount++;
+            }
+          }
+          const lowOverlapReset = existingByKey.size > 0 && reuseCount < Math.max(1, Math.floor(nextBlocks.length * 0.25));
+          if (fullDomReset || existingByKey.size === 0 || lowOverlapReset) {
+            fullDomReset = true;
+            if (window.MathJax && typeof window.MathJax.typesetClear === "function") {
+              try { window.MathJax.typesetClear([preview]); } catch (e) {}
+            }
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < nextBlocks.length; i++) {
+              const meta = nextBlocks[i];
+              const shell = createPreviewBlockShell(meta, i, isLazyDoc);
+              const shouldHydrateNow = i < eagerLimit || meta.hasMacros;
+              if (shouldHydrateNow) {
+                let safe = lruGet(sanitizedBlockCache, meta.hash);
+                if (safe === undefined && renderedRawByIndex.has(i)) {
+                  safe = sanitizeBlockHtml(renderedRawByIndex.get(i));
+                  lruSet(sanitizedBlockCache, meta.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+                } else if (safe === undefined) {
+                  safe = getOrBuildSanitizedBlockHtmlSync(meta, i);
+                }
+                hydrateBlockElementWithSafeHtml(shell, i, safe, sequence);
+                dirtyBlockElements.push(shell);
+              } else if (previewBlockObserver) {
+                previewBlockObserver.observe(shell);
+              }
+              frag.appendChild(shell);
+            }
+            preview.innerHTML = "";
+            preview.appendChild(frag);
+          } else {
+            // Reconcile existing keyed blocks in place preserving untouched MathJax DOM
+            const desiredNodes = new Array(nextBlocks.length);
+            for (let i = 0; i < nextBlocks.length; i++) {
+              const meta = nextBlocks[i];
+              const reuse = existingByKey.get(meta.key);
+              if (reuse) {
+                reuse.setAttribute("data-block-index", String(i));
+                reuse.setAttribute("data-source-line", String(meta.startLine));
+                reuse.setAttribute("data-source-end-line", String(meta.endLine));
+                if (reuse.getAttribute("data-hydrated") !== "1" && (i < eagerLimit || meta.hasMacros)) {
+                  let safe = lruGet(sanitizedBlockCache, meta.hash);
+                  if (safe === undefined && renderedRawByIndex.has(i)) {
+                    safe = sanitizeBlockHtml(renderedRawByIndex.get(i));
+                    lruSet(sanitizedBlockCache, meta.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+                  } else if (safe === undefined) {
+                    safe = getOrBuildSanitizedBlockHtmlSync(meta, i);
+                  }
+                  hydrateBlockElementWithSafeHtml(reuse, i, safe, sequence);
+                  dirtyBlockElements.push(reuse);
+                } else if (reuse.getAttribute("data-hydrated") !== "1" && previewBlockObserver) {
+                  previewBlockObserver.observe(reuse);
+                }
+                desiredNodes[i] = reuse;
+              } else {
+                const shell = createPreviewBlockShell(meta, i, isLazyDoc);
+                const shouldHydrateNow = i < eagerLimit || meta.hasMacros;
+                if (shouldHydrateNow) {
+                  let safe = lruGet(sanitizedBlockCache, meta.hash);
+                  if (safe === undefined && renderedRawByIndex.has(i)) {
+                    safe = sanitizeBlockHtml(renderedRawByIndex.get(i));
+                    lruSet(sanitizedBlockCache, meta.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+                  } else if (safe === undefined) {
+                    safe = getOrBuildSanitizedBlockHtmlSync(meta, i);
+                  }
+                  hydrateBlockElementWithSafeHtml(shell, i, safe, sequence);
+                  dirtyBlockElements.push(shell);
+                } else if (previewBlockObserver) {
+                  previewBlockObserver.observe(shell);
+                }
+                desiredNodes[i] = shell;
+              }
+            }
+            reconcileListChildren(preview, desiredNodes);
+          }
         }
 
-        enhancePreview(sequence);
+        // Sync full-document Outline (skips DOM rebuild if headings signature didn't change!)
+        if (plan.headingsChanged && Array.isArray(plan.headings)) {
+          assignHeadingAnchorsAndOutline(plan.headings, plan.headingsSig);
+        } else {
+          assignHeadingAnchorsAndOutline(currentDocHeadings, plan.headingsSig);
+        }
+
         if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
           previewShell.scrollTop = pendingRenderScrollTop;
         }
 
+        // Macro ordering guarantee: if doc changed or macro definitions changed, reset TeX & process macro blocks in order first!
+        const nextMacroSig = String(plan.macroSig || "");
+        const macrosChanged = fullDomReset || !prevHadBlocks || nextMacroSig !== currentDocMacroSignature;
+        currentDocMacroSignature = nextMacroSig;
+
+        if (macrosChanged && window.MathJax && typeof window.MathJax.texReset === "function") {
+          try { window.MathJax.texReset(); } catch (e) {}
+          docMacrosAppliedSignature = "";
+        }
+
+        if (nextMacroSig && (macrosChanged || docMacrosAppliedSignature !== nextMacroSig)) {
+          for (let i = 0; i < currentDocBlocks.length; i++) {
+            if (currentDocBlocks[i].hasMacros) {
+              const mEl = preview.children[i];
+              if (mEl) {
+                if (mEl.getAttribute("data-hydrated") !== "1") {
+                  ensureBlockHydratedSync(i);
+                }
+                mEl.removeAttribute("data-math-done");
+                macroBlockElements.push(mEl);
+              }
+            }
+          }
+          // If macros changed on an existing doc, also re-typeset hydrated math blocks so updated macros apply everywhere
+          if (!fullDomReset && prevHadBlocks) {
+            for (let i = 0; i < preview.children.length; i++) {
+              const el = preview.children[i];
+              if (el.getAttribute("data-hydrated") === "1" && !macroBlockElements.includes(el)) {
+                el.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]").forEach(host => {
+                  const tex = host.getAttribute("data-tex") || "";
+                  const isDisp = host.classList.contains("math-display");
+                  const copyBtn = host.querySelector(".math-copy-btn");
+                  Array.from(host.childNodes).forEach(ch => { if (ch !== copyBtn) host.removeChild(ch); });
+                  host.insertBefore(document.createTextNode(isDisp ? `\\[${tex}\\]` : `\\(${tex}\\)`), copyBtn || null);
+                });
+                el.removeAttribute("data-math-done");
+                if (!dirtyBlockElements.includes(el)) dirtyBlockElements.push(el);
+              }
+            }
+          }
+        }
+
+        // Render Mermaid & MathJax ONLY on macro blocks (in document order) + dirty blocks!
         const tasks = [];
-        tasks.push(renderMermaidDiagrams(sequence));
-        if (window.MathJax && window.MathJax.typesetPromise) {
+        for (let i = 0; i < dirtyBlockElements.length; i++) {
+          tasks.push(renderMermaidDiagrams(sequence, dirtyBlockElements[i]));
+        }
+        if (window.MathJax && typeof window.MathJax.typesetPromise === "function") {
           tasks.push((async () => {
             try {
-              if (window.MathJax && typeof window.MathJax.texReset === "function") {
-                try { window.MathJax.texReset(); } catch (e) {}
-              }
-              const markMathContainerError = container => {
-                if (!container || typeof container.querySelector !== "function") return;
-                const svgErr = container.querySelector('[data-mml-node="merror"], [data-mjx-error], merror');
-                if (svgErr && !container.querySelector("mjx-merror")) {
-                  const errBadge = document.createElement("mjx-merror");
-                  const msg = svgErr.getAttribute("data-mjx-error") || svgErr.getAttribute("title") || "LaTeX syntax error";
-                  errBadge.setAttribute("title", msg);
-                  errBadge.textContent = msg;
-                  container.appendChild(errBadge);
-                }
-              };
-              const finalizeMathContainer = (mjx, reservedAppIds) => {
-                sanitizeRenderedSvgContainer(mjx, reservedAppIds);
-                markMathContainerError(mjx);
-              };
-
-              const reservedAppIds = collectReservedAppIds();
-              const MATH_SINGLE_PASS_LIMIT = 300;
-              const MATH_BATCH_SIZE = 450;
-              const mathHosts = typeof preview.querySelectorAll === "function"
-                ? Array.from(preview.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]"))
-                : [];
-              const untypesetNodes = [];
-
-              if (mathHosts.length <= MATH_SINGLE_PASS_LIMIT) {
-                await window.MathJax.typesetPromise([preview]);
+              if (macroBlockElements.length > 0) {
+                await typesetMathInElements(macroBlockElements, sequence, reservedAppIds);
                 if (sequence !== renderSequence) return;
-                if (typeof preview.querySelectorAll === "function") {
-                  preview.querySelectorAll("mjx-container").forEach(function(mjx) {
-                    finalizeMathContainer(mjx, reservedAppIds);
-                  });
-                  for (const el of mathHosts) {
-                    if (typeof el.querySelector === "function" && !el.querySelector("mjx-container")) {
-                      untypesetNodes.push(el);
-                    }
-                  }
-                }
-              } else {
-                for (let i = 0; i < mathHosts.length; i += MATH_BATCH_SIZE) {
-                  if (sequence !== renderSequence) return;
-                  const batch = mathHosts.slice(i, i + MATH_BATCH_SIZE);
-                  await window.MathJax.typesetPromise(batch);
-                  if (sequence !== renderSequence) return;
-                  for (const el of batch) {
-                    if (typeof el.querySelectorAll !== "function") continue;
-                    const rendered = el.querySelectorAll("mjx-container");
-                    if (rendered && rendered.length > 0) {
-                      rendered.forEach(mjx => finalizeMathContainer(mjx, reservedAppIds));
-                    } else {
-                      untypesetNodes.push(el);
-                    }
-                  }
-                  if (i + MATH_BATCH_SIZE < mathHosts.length) {
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                  }
-                }
+                docMacrosAppliedSignature = nextMacroSig;
               }
-
-              if (sequence !== renderSequence) return;
-              for (const el of untypesetNodes) {
-                const tex = el.getAttribute("data-tex") || "";
-                const isDisplay = Boolean(el.classList && el.classList.contains("math-display"));
-                let compiledNode = null;
-                if (window.MathJax && typeof window.MathJax.tex2svgPromise === "function") {
-                  try { compiledNode = await window.MathJax.tex2svgPromise(tex, { display: isDisplay }); } catch (e) {}
-                } else if (window.MathJax && typeof window.MathJax.tex2svg === "function") {
-                  try { compiledNode = window.MathJax.tex2svg(tex, { display: isDisplay }); } catch (e) {}
-                }
-                if (sequence !== renderSequence) return;
-                if (compiledNode) {
-                  const copyBtn = el.querySelector(".math-copy-btn");
-                  Array.from(el.childNodes || []).forEach(child => {
-                    if (child !== copyBtn) el.removeChild(child);
-                  });
-                  el.insertBefore(compiledNode, copyBtn || null);
-                  if (compiledNode.tagName && compiledNode.tagName.toLowerCase() === "mjx-container") {
-                    finalizeMathContainer(compiledNode, reservedAppIds);
-                  } else if (typeof compiledNode.querySelectorAll === "function") {
-                    compiledNode.querySelectorAll("mjx-container").forEach(mjx => finalizeMathContainer(mjx, reservedAppIds));
-                  }
-                } else {
-                  const fallbackErr = document.createElement("mjx-merror");
-                  fallbackErr.setAttribute("title", "LaTeX syntax error");
-                  fallbackErr.textContent = "LaTeX syntax error";
-                  el.appendChild(fallbackErr);
-                }
-              }
-              const errors = typeof preview.querySelectorAll === "function" ? preview.querySelectorAll("mjx-merror") : [];
-              if (errors.length > 0) {
-                if (mathStatusDot) {
-                  mathStatusDot.classList.add("error");
-                  mathStatusDot.title = `${errors.length} formula syntax error${errors.length > 1 ? "s" : ""} (Click to jump)`;
-                }
-                if (mathErrorBtn) {
-                  mathErrorBtn.textContent = `${errors.length} syntax error${errors.length > 1 ? "s" : ""}`;
-                  mathErrorBtn.hidden = false;
-                }
+              const remainingDirty = macroBlockElements.length > 0
+                ? dirtyBlockElements.filter(el => !macroBlockElements.includes(el))
+                : dirtyBlockElements;
+              if (remainingDirty.length > 0) {
+                await typesetMathInElements(remainingDirty, sequence, reservedAppIds);
               } else {
-                if (mathStatusDot) {
-                  mathStatusDot.classList.remove("error");
-                  mathStatusDot.title = "All formulas compiled cleanly";
-                }
-                if (mathErrorBtn) mathErrorBtn.hidden = true;
+                updateMathErrorSummary();
               }
             } catch (e) {
               if (sequence !== renderSequence) return;
@@ -8433,8 +10091,10 @@
             }
           })());
         }
+
         await Promise.all(tasks);
         if (sequence !== renderSequence) return;
+
         suppressScrollSync("preview", 250);
         if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
           previewShell.scrollTop = pendingRenderScrollTop;
@@ -8557,10 +10217,79 @@
       return activeFileName.replace(/\.(md|markdown|mkd|txt)$/i, "") || "claritypad-note";
     }
 
+    async function materializeAllPreviewBlocksForExport() {
+      if (!preview || !preview.children || currentDocBlocks.length === 0) return;
+      const unhydratedIndices = [];
+      for (let i = 0; i < currentDocBlocks.length; i++) {
+        const el = preview.children[i];
+        if (el && el.getAttribute && el.getAttribute("data-hydrated") === "0") {
+          unhydratedIndices.push(i);
+        }
+      }
+      if (unhydratedIndices.length === 0) return;
+      const worker = getRenderWorkerClient();
+      const seq = renderSequence;
+      const hydrated = [];
+      const BATCH = 100;
+      for (let offset = 0; offset < unhydratedIndices.length; offset += BATCH) {
+        const slice = unhydratedIndices.slice(offset, offset + BATCH);
+        if (worker) {
+          try {
+            const res = await worker.renderBlocks(slice);
+            const list = Array.isArray(res && res.rendered) ? res.rendered : [];
+            for (let i = 0; i < list.length; i++) {
+              const item = list[i];
+              const blkEl = preview.children[item.index];
+              if (!blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
+              const safe = sanitizeBlockHtml(item.rawHtml);
+              lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+              hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, seq);
+              hydrated.push(blkEl);
+            }
+            continue;
+          } catch (e) {}
+        }
+        for (let i = 0; i < slice.length; i++) {
+          const blkEl = ensureBlockHydratedSync(slice[i]);
+          if (blkEl) hydrated.push(blkEl);
+        }
+      }
+      for (let i = 0; i < hydrated.length; i++) {
+        await renderMermaidDiagrams(seq, hydrated[i]);
+      }
+    }
+
+    function materializeAllPreviewBlocksSync() {
+      if (!preview || !preview.children || currentDocBlocks.length === 0) return;
+      for (let i = 0; i < currentDocBlocks.length; i++) {
+        const el = preview.children[i];
+        if (el && el.getAttribute && el.getAttribute("data-hydrated") === "0") {
+          const safe = getOrBuildSanitizedBlockHtmlSync(currentDocBlocks[i], i);
+          hydrateBlockElementWithSafeHtml(el, i, safe, renderSequence);
+        }
+      }
+    }
+
     function getCleanExportHtml() {
       clearFindMarks();
       if (!preview.cloneNode) return preview.innerHTML || "";
       const clone = preview.cloneNode(true);
+      // Materialize any lazy offscreen blocks directly inside the export clone so exports are ALWAYS 100% complete
+      if (typeof clone.querySelectorAll === "function" && currentDocBlocks.length > 0) {
+        const lazyShells = clone.querySelectorAll('.preview-block[data-hydrated="0"]');
+        if (lazyShells && lazyShells.length > 0) {
+          lazyShells.forEach(shell => {
+            const idx = Number(shell.getAttribute("data-block-index"));
+            const meta = Number.isFinite(idx) ? currentDocBlocks[idx] : null;
+            if (!meta) return;
+            const safe = getOrBuildSanitizedBlockHtmlSync(meta, idx);
+            shell.innerHTML = safe;
+            shell.setAttribute("data-hydrated", "1");
+            enhancePreview(renderSequence, shell, true);
+            applyPrecomputedHeadingIdsToBlock(shell, idx);
+          });
+        }
+      }
       clone.querySelectorAll(".heading-anchor, .math-copy-btn, .code-copy-btn, .mermaid-actions").forEach(el => el.remove());
       clone.querySelectorAll(".mermaid-card").forEach(card => {
         if (!card.querySelector(".mermaid-error-banner")) {
@@ -8632,6 +10361,7 @@
     }
 
     async function copyPreviewHtml() {
+      await materializeAllPreviewBlocksForExport();
       await copyToClipboard(getCleanExportHtml());
       closeMoreMenu();
       showToast("✓ Preview HTML copied to clipboard.");
@@ -8803,7 +10533,8 @@ ${bodyTex}
       showToast("✓ LaTeX (.tex) file downloaded (Overleaf compatible).");
     }
 
-    function downloadHtml() {
+    async function downloadHtml() {
+      await materializeAllPreviewBlocksForExport();
       const css = document.querySelector("style").innerHTML;
       const isDark = document.body.classList.contains("dark");
       const exportedBody = getCleanExportHtml();
@@ -8858,12 +10589,20 @@ ${bodyTex}
       showToast("✓ Standalone HTML exported.");
     }
 
+    async function printDocument() {
+      closeMoreMenu();
+      await materializeAllPreviewBlocksForExport();
+      if (typeof window !== "undefined" && typeof window.print === "function") {
+        window.print();
+      }
+    }
+
     function toggleTheme() {
       document.body.classList.toggle("dark");
       safeSetStorage("clarityPadTheme", document.body.classList.contains("dark") ? "dark" : "light");
       syncModeButtons();
       closeMoreMenu();
-      renderMermaidDiagrams(renderSequence);
+      renderMermaidDiagrams(renderSequence, preview, true);
     }
 
     function hideEditor() {
@@ -10110,6 +11849,33 @@ ${bodyTex}
         return;
       }
       const lowerQ = q.toLowerCase();
+
+      // Hydrate matching lazy offscreen blocks before walking preview text so Find covers the entire document
+      if (currentDocBlocks.length > 0 && currentDocContent && preview && preview.children) {
+        let hasLazy = false;
+        for (let i = 0; i < currentDocBlocks.length; i++) {
+          const el = preview.children[i];
+          if (el && el.getAttribute && el.getAttribute("data-hydrated") === "0") { hasLazy = true; break; }
+        }
+        if (hasLazy) {
+          const docLines = norm(currentDocContent).split("\n");
+          let hydratedBudget = 40;
+          for (let i = 0; i < currentDocBlocks.length && hydratedBudget > 0; i++) {
+            const el = preview.children[i];
+            if (!el || !el.getAttribute || el.getAttribute("data-hydrated") !== "0") continue;
+            const meta = currentDocBlocks[i];
+            const raw = typeof meta.raw === "string"
+              ? meta.raw
+              : docLines.slice(meta.startLine, meta.endLine + 1).join("\n");
+            if (raw.toLowerCase().includes(lowerQ)) {
+              meta.raw = raw;
+              ensureBlockHydratedSync(i);
+              hydratedBudget--;
+            }
+          }
+        }
+      }
+
       const nodesToSearch = [];
       const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
@@ -10530,13 +12296,41 @@ ${bodyTex}
         .trim();
     }
 
-    function jumpToText(rawTarget) {
+    function getLineStartCharOffset(text, targetLine) {
+      if (!targetLine || targetLine <= 0) return 0;
+      let line = 0;
+      let pos = 0;
+      while (line < targetLine && pos < text.length) {
+        const nl = text.indexOf("\n", pos);
+        if (nl === -1) return text.length;
+        pos = nl + 1;
+        line++;
+      }
+      return pos;
+    }
+
+    function jumpToText(rawTarget, hintRange = null) {
       if (!rawTarget) return;
       const cleanTarget = rawTarget.replace(/^[#\s>*-]+/, "").trim();
       const firstLine = cleanTarget.split("\n")[0].trim().slice(0, 35);
       if (!firstLine) return;
 
-      let idx = input.value.indexOf(firstLine);
+      let idx = -1;
+      if (hintRange && Number.isFinite(hintRange.startLine) && hintRange.startLine >= 0) {
+        const sliceStart = getLineStartCharOffset(input.value, hintRange.startLine);
+        const sliceEnd = Number.isFinite(hintRange.endLine) && hintRange.endLine >= hintRange.startLine
+          ? getLineStartCharOffset(input.value, hintRange.endLine + 1)
+          : input.value.length;
+        const localSlice = input.value.slice(sliceStart, sliceEnd);
+        let rel = localSlice.indexOf(firstLine);
+        if (rel === -1) rel = localSlice.toLowerCase().indexOf(firstLine.toLowerCase());
+        if (rel !== -1) {
+          idx = sliceStart + rel;
+        }
+      }
+      if (idx === -1) {
+        idx = input.value.indexOf(firstLine);
+      }
       if (idx === -1) {
         idx = input.value.toLowerCase().indexOf(firstLine.toLowerCase());
       }
@@ -10964,30 +12758,37 @@ ${bodyTex}
     // Preview interactions: Anchor Links, SyncTeX Double-Click Jump & Error Navigation
     if (preview && preview.addEventListener) {
       preview.addEventListener("dblclick", function(e) {
+        const blockEl = e.target && typeof e.target.closest === "function" ? e.target.closest(".preview-block") : null;
+        const hintRange = blockEl
+          ? {
+              startLine: Number(blockEl.getAttribute("data-source-line")),
+              endLine: Number(blockEl.getAttribute("data-source-end-line"))
+            }
+          : null;
         const mermaidCard = e.target.closest(".mermaid-card");
         if (mermaidCard) {
           const code = mermaidCard.querySelector(".mermaid-source code");
-          if (code && code.textContent) { jumpToText(code.textContent.trim().slice(0, 35)); return; }
+          if (code && code.textContent) { jumpToText(code.textContent.trim().slice(0, 35), hintRange); return; }
         }
         const mathBlock = e.target.closest(".math-display, .math-inline");
         if (mathBlock) {
           const tex = mathBlock.getAttribute("data-tex") || mathBlock.innerText.trim();
-          if (tex) { jumpToText(tex); return; }
+          if (tex) { jumpToText(tex, hintRange); return; }
         }
         const heading = e.target.closest("h1, h2, h3, h4, h5, h6");
         if (heading) {
-          jumpToText(heading.innerText.replace(/#$/, "").trim());
+          jumpToText(heading.innerText.replace(/#$/, "").trim(), hintRange);
           return;
         }
         const pre = e.target.closest("pre");
         if (pre) {
           const code = pre.innerText.trim().slice(0, 30);
-          if (code) { jumpToText(code); return; }
+          if (code) { jumpToText(code, hintRange); return; }
         }
         const p = e.target.closest("p, blockquote, td, li");
         if (p) {
           const text = p.innerText.trim().slice(0, 35);
-          if (text) { jumpToText(text); }
+          if (text) { jumpToText(text, hintRange); }
         }
       });
 
@@ -11087,12 +12888,12 @@ ${bodyTex}
       // Decoupled async save debounce (~300 ms) independent of preview render
       scheduleActiveNoteSave(300);
 
-      // Independent preview render debounce
+      // Independent preview render debounce (snappy thanks to incremental worker block diffing)
       if (window.__inputTimer) {
         clearTimeout(window.__inputTimer);
         window.__inputTimer = null;
       }
-      const delay = len > 350000 ? 850 : (len > 100000 ? 600 : (len > 20000 ? 380 : 220));
+      const delay = len > 20000 ? 260 : 200;
       window.__inputTimer = setTimeout(async () => {
         window.__inputTimer = null;
         if (window.__titleSyncTimer) {
@@ -11143,6 +12944,7 @@ ${bodyTex}
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("beforeunload", () => flushActiveNoteSave(true));
       window.addEventListener("pagehide", () => flushActiveNoteSave(true));
+      window.addEventListener("beforeprint", () => materializeAllPreviewBlocksSync());
     }
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("visibilitychange", () => {

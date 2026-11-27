@@ -2415,6 +2415,74 @@ function runAllTests(htmlFilePath) {
     void f2Vm;
   })();
 
+  // 9. Faz 3 — Block splitter invariants (atomic blocks, macro detection, heading extraction)
+  let faz3BlockSplitterOk = false;
+  (() => {
+    const f3Doc = [
+      "---",
+      "title: Atomic Test",
+      "author: ClarityPad",
+      "---",
+      "",
+      "# Macro & Atomic Blocks",
+      "",
+      "$$",
+      "\\newcommand{\\R}{\\mathbb{R}}",
+      "",
+      "x \\in \\R^n",
+      "$$",
+      "",
+      "```js",
+      "// \\newcommand should NOT count as macro inside fence",
+      "",
+      "const a = 1;",
+      "```",
+      "",
+      "\\[",
+      "\\begin{cases}",
+      "1 & x > 0 \\\\",
+      "",
+      "0 & x \\le 0",
+      "\\end{cases}",
+      "\\]",
+      "",
+      "<think>",
+      "Step 1 reasoning",
+      "",
+      "Step 2 reasoning",
+      "</think>",
+      "",
+      "| A | B |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "| 3 | 4 |",
+      "",
+      "## Duplicate Heading",
+      "",
+      "## Duplicate Heading"
+    ].join("\n");
+
+    const blocks = fmtVm.sandbox.splitMarkdownBlocks(f3Doc);
+    const fmBlock = blocks[0];
+    const macroBlock = blocks.find(b => b.raw.includes("\\newcommand{\\R}"));
+    const fenceBlock = blocks.find(b => b.raw.startsWith("```js"));
+    const casesBlock = blocks.find(b => b.raw.includes("\\begin{cases}"));
+    const thinkBlock = blocks.find(b => b.raw.startsWith("<think>"));
+    const tableBlock = blocks.find(b => b.raw.includes("| A | B |"));
+    const headings = fmtVm.sandbox.extractHeadingsFromBlocks(blocks, true, new Set());
+
+    faz3BlockSplitterOk =
+      Boolean(fmBlock && fmBlock.isFrontmatter && fmBlock.raw.includes("author: ClarityPad")) &&
+      Boolean(macroBlock && macroBlock.hasMacros === true && macroBlock.raw.includes("x \\in \\R^n")) &&
+      Boolean(fenceBlock && fenceBlock.hasMacros === false && fenceBlock.raw.includes("const a = 1;")) &&
+      Boolean(casesBlock && casesBlock.raw.includes("\\end{cases}") && casesBlock.raw.includes("\\]")) &&
+      Boolean(thinkBlock && thinkBlock.raw.includes("Step 2 reasoning") && thinkBlock.raw.includes("</think>")) &&
+      Boolean(tableBlock && tableBlock.raw.includes("| 3 | 4 |")) &&
+      headings.length === 3 &&
+      headings[1].id === "duplicate-heading" &&
+      headings[2].id === "duplicate-heading-1";
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
   return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
@@ -2438,6 +2506,7 @@ function runAllTests(htmlFilePath) {
     test("Unavailable IndexedDB displays warning toast and falls back seamlessly to localStorage", idbUnavailableFallbackOk);
     test("Save is decoupled from renderPreview, uses separate debounce, flushes on visibilitychange, and avoids content read-back", faz2DecoupledSaveOk);
     test("importMarkdownFiles preserves subfolder hierarchy via webkitRelativePath and supports mid-import cancellation", faz2FolderAndCancelImportOk);
+    test("splitMarkdownBlocks keeps frontmatter, fences, display math, LaTeX envs, think cards & tables atomic and tracks macros/headings", faz3BlockSplitterOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
