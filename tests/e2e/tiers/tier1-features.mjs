@@ -1094,5 +1094,63 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.equal(mobileState.syncOutsideMenu, false, '#syncScroll must not occupy outer topbar slot');
       },
     },
+    {
+      id: 'T1-F8-06',
+      tier: 1,
+      feature: 'F8',
+      title: 'Back-to-Top (#backToTopBtn) scrolls both Preview and Editor to top together when Sync Scroll is enabled',
+      async run({ app }) {
+        await app.open('/');
+        await app.createTextNote({ title: 'Long Scroll Note', newFolderName: 'ScrollTest', from: 'empty' });
+        const longMd = Array.from({ length: 120 }, (_, i) => `## Section ${i + 1}\n\nParagraph content for section ${i + 1} with enough vertical height to require scrolling.\n`).join('\n');
+        await app.typeInEditor(longMd);
+        await app.waitForPreviewReady();
+
+        // Scroll both preview and editor down far enough to reveal #backToTopBtn
+        await app.page.evaluate(() => {
+          const shell = document.getElementById('previewShell');
+          const inp = document.getElementById('input');
+          shell.scrollTop = 1400;
+          inp.scrollTop = 1200;
+          shell.dispatchEvent(new Event('scroll'));
+        });
+        await app.page.waitFor(() => document.getElementById('backToTopBtn')?.classList.contains('visible'), {
+          timeoutMs: 3000,
+          label: '#backToTopBtn visible',
+        });
+
+        // Click Top with Sync Scroll On -> both preview and editor scroll to 0
+        await app.click('#backToTopBtn', 'Back to Top button');
+        await app.page.waitFor(() => {
+          const shell = document.getElementById('previewShell');
+          const inp = document.getElementById('input');
+          return shell && inp && shell.scrollTop <= 2 && inp.scrollTop <= 2;
+        }, { timeoutMs: 4000, label: 'both previewShell and input scrolled to top' });
+
+        // Pause Sync Scroll -> click Top -> preview returns to 0 while editor stays put
+        await app.openMoreMenu();
+        await app.click('#syncScroll', 'Pause Sync Scroll');
+        await app.pressShortcut('Escape');
+
+        await app.page.evaluate(() => {
+          const shell = document.getElementById('previewShell');
+          const inp = document.getElementById('input');
+          shell.scrollTop = 1400;
+          inp.scrollTop = 900;
+          shell.dispatchEvent(new Event('scroll'));
+        });
+        await app.page.waitFor(() => document.getElementById('backToTopBtn')?.classList.contains('visible'), {
+          timeoutMs: 3000,
+          label: '#backToTopBtn visible (sync off)',
+        });
+        await app.click('#backToTopBtn', 'Back to Top button (sync off)');
+        await app.page.waitFor(() => {
+          const shell = document.getElementById('previewShell');
+          return shell && shell.scrollTop <= 2;
+        }, { timeoutMs: 4000, label: 'previewShell scrolled to top with sync off' });
+        const inputScrollSyncOff = await app.page.evaluate(() => document.getElementById('input')?.scrollTop || 0);
+        assert.ok(inputScrollSyncOff >= 850, `Expected #input to stay scrolled when Sync Scroll is Off, got ${inputScrollSyncOff}`);
+      },
+    },
   ];
 }

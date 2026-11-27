@@ -12398,6 +12398,19 @@ ${bodyTex}
 
     function scrollToPreviewTop() {
       scrollPreviewTo(0, true);
+      if (input && isSyncScrollEnabled() && (input.scrollTop || 0) > 0) {
+        const wrapEl = document.getElementById("wrap");
+        const isHidden = Boolean(wrapEl && wrapEl.classList && wrapEl.classList.contains("reading-only"));
+        if (!isHidden && typeof input.scrollTo === "function") {
+          programmaticInputScrollUntil = Date.now() + 1400;
+          suppressScrollSync("both", 1400);
+          input.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          programmaticInputScrollUntil = 0;
+          suppressScrollSync("input", 250);
+          input.scrollTop = 0;
+        }
+      }
     }
 
     let scrollUiQueued = false;
@@ -12512,6 +12525,7 @@ ${bodyTex}
     let activeRenderCount = 0;
     let pendingRenderScrollTop = null;
     let programmaticPreviewScrollUntil = 0;
+    let programmaticInputScrollUntil = 0;
     const syncSuppressUntil = { input: 0, preview: 0 };
 
     function suppressScrollSync(pane, durationMs = 150) {
@@ -12546,12 +12560,19 @@ ${bodyTex}
       }
       const valueEl = document.getElementById("syncScrollValue");
       if (valueEl) valueEl.textContent = syncScrollEnabled ? "On" : "Off";
+      if (syncScrollEnabled) {
+        programmaticPreviewScrollUntil = 0;
+        programmaticInputScrollUntil = 0;
+        syncSuppressUntil.input = 0;
+        syncSuppressUntil.preview = 0;
+      }
       showToast(syncScrollEnabled ? "Scroll sync enabled." : "Scroll sync paused.", 1800);
     }
 
     function syncScroll(source, target) {
       if (!isSyncScrollEnabled() || isSyncing) return;
       if (source === previewShell && (activeRenderCount > 0 || Date.now() < programmaticPreviewScrollUntil)) return;
+      if (source === input && Date.now() < programmaticInputScrollUntil) return;
       const sourceKey = source === input ? "input" : "preview";
       const targetKey = target === input ? "input" : "preview";
       if (Date.now() < syncSuppressUntil[sourceKey]) return;
@@ -12560,6 +12581,7 @@ ${bodyTex}
       window.requestAnimationFrame(() => {
         try {
           if (source === previewShell && (activeRenderCount > 0 || Date.now() < programmaticPreviewScrollUntil)) return;
+          if (source === input && Date.now() < programmaticInputScrollUntil) return;
           if (Date.now() < syncSuppressUntil[sourceKey]) return;
           const maxS = source.scrollHeight - source.clientHeight;
           const maxT = target.scrollHeight - target.clientHeight;
@@ -13270,6 +13292,7 @@ ${bodyTex}
       const cancelAutoScrollOwnership = () => {
         if (activeRenderCount > 0) pendingRenderScrollTop = null;
         programmaticPreviewScrollUntil = 0;
+        syncSuppressUntil.preview = 0;
       };
       previewShell.addEventListener("wheel", cancelAutoScrollOwnership, { passive: true });
       previewShell.addEventListener("touchstart", cancelAutoScrollOwnership, { passive: true });
@@ -13277,6 +13300,19 @@ ${bodyTex}
       previewShell.addEventListener("scrollend", () => {
         programmaticPreviewScrollUntil = 0;
         suppressScrollSync("preview", 120);
+      });
+    }
+    if (input.addEventListener) {
+      const cancelInputAutoScrollOwnership = () => {
+        programmaticInputScrollUntil = 0;
+        syncSuppressUntil.input = 0;
+      };
+      input.addEventListener("wheel", cancelInputAutoScrollOwnership, { passive: true });
+      input.addEventListener("touchstart", cancelInputAutoScrollOwnership, { passive: true });
+      input.addEventListener("pointerdown", cancelInputAutoScrollOwnership, { passive: true });
+      input.addEventListener("scrollend", () => {
+        programmaticInputScrollUntil = 0;
+        suppressScrollSync("input", 120);
       });
     }
 

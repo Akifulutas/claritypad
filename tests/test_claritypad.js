@@ -665,6 +665,24 @@ function runAllTests(htmlFilePath) {
   }
   test("Programmatic preview smooth scroll never triggers reverse editor syncScroll", smoothScrollOwnedOk);
 
+  let topSyncTogetherOk = false;
+  if (typeof sandbox.scrollToPreviewTop === "function" && typeof sandbox.toggleSyncScroll === "function") {
+    mockElements.previewShell.scrollTop = 900;
+    mockElements.input.scrollTop = 750;
+    sandbox.scrollToPreviewTop();
+    const bothTopWhenSyncOn = mockElements.previewShell.scrollTop === 0 && mockElements.input.scrollTop === 0;
+
+    sandbox.toggleSyncScroll(); // pause Sync Scroll
+    mockElements.previewShell.scrollTop = 900;
+    mockElements.input.scrollTop = 750;
+    sandbox.scrollToPreviewTop();
+    const onlyPreviewTopWhenSyncOff = mockElements.previewShell.scrollTop === 0 && mockElements.input.scrollTop === 750;
+    sandbox.toggleSyncScroll(); // restore Sync Scroll On
+
+    topSyncTogetherOk = bothTopWhenSyncOn && onlyPreviewTopWhenSyncOff;
+  }
+  test("scrollToPreviewTop scrolls both preview and editor to top when Sync Scroll is On and respects Sync Scroll Off", topSyncTogetherOk);
+
   test("Overlapping renderPreview calls preserve initial scrollTop without jumping upward",
     html.includes("if (activeRenderCount === 0 && previewShell)") &&
     html.includes("pendingRenderScrollTop = null") &&
