@@ -1602,6 +1602,16 @@
       user-select: none;
     }
 
+    .sidebar-virtual-spacer {
+      display: block;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      flex-shrink: 0;
+      pointer-events: none;
+    }
+
     .sidebar-row {
       display: flex;
       align-items: center;
@@ -2044,6 +2054,80 @@
       font-size: 11.5px;
       cursor: pointer;
       flex-shrink: 0;
+    }
+
+    /* Bulk Import Progress Bar (Liquid Glass Floating Status) */
+    .import-progress-bar {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(420px, calc(100vw - 24px));
+      z-index: 1010;
+      padding: 12px 16px;
+      border-radius: 16px;
+      background: var(--glass-surface-raised);
+      border: 1px solid var(--glass-border-strong);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-floating);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .import-progress-bar[hidden] {
+      display: none !important;
+    }
+
+    .import-progress-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .import-progress-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .import-cancel-btn {
+      padding: 3px 10px;
+      border-radius: 9999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--status-error-ink);
+      background: var(--status-error-bg);
+      border: 1px solid color-mix(in srgb, var(--status-error) 28%, transparent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .import-cancel-btn:hover {
+      background: color-mix(in srgb, var(--status-error) 22%, transparent);
+    }
+
+    .import-progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+      overflow: hidden;
+    }
+
+    .import-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 9999px;
+      background: var(--accent);
+      transition: width 0.12s ease-out;
     }
 
     /* Command Palette (Cmd+K) */
@@ -2679,6 +2763,10 @@
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span>Storage</span></span>
                 <span class="menu-value" id="storageEstimateValue">Local</span>
               </button>
+              <button id="importFolderMenuBtn" type="button" onclick="triggerFolderImport()" title="Import a folder of Markdown files preserving subfolders" aria-label="Import Folder">
+                <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg><span>Import Folder</span></span>
+                <span class="menu-value">Subfolders</span>
+              </button>
               <div class="menu-separator"></div>
               <button type="button" class="menu-danger" onclick="clearNote()">
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span>Clear Note</span></span>
@@ -2814,6 +2902,7 @@
     </div>
   </div>
   <input type="file" id="fileInput" accept=".md,.markdown,.mkd,.txt,text/markdown,text/plain" multiple hidden />
+  <input type="file" id="folderInput" webkitdirectory directory multiple hidden />
 
   <!-- Row Action Menu & Move Note Popover (Zero native dropdown elements) -->
   <div class="row-menu" id="rowActionMenu" role="menu" aria-label="Note actions" hidden></div>
@@ -2849,6 +2938,17 @@
     <button class="undo-btn" id="undoBtnAction" onclick="handleUndo()" hidden style="display: none;">Undo (5s)</button>
   </div>
 
+  <!-- Bulk Import Progress Bar -->
+  <div class="import-progress-bar" id="importProgressBar" role="status" aria-live="polite" hidden>
+    <div class="import-progress-head">
+      <span class="import-progress-label" id="importProgressText">Importing 0 / 0</span>
+      <button type="button" class="import-cancel-btn" id="importCancelBtn" onclick="cancelActiveImport()">Cancel</button>
+    </div>
+    <div class="import-progress-track" aria-hidden="true">
+      <div class="import-progress-fill" id="importProgressFill"></div>
+    </div>
+  </div>
+
   <!-- Command + K Floating Palette -->
   <div class="cmd-backdrop" id="cmdBackdrop" onclick="toggleCommandPalette(false)">
     <div class="cmd-palette" onclick="event.stopPropagation()">
@@ -2869,6 +2969,10 @@
         <div class="cmd-item" onclick="executeCmd('open-file')">
           <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Open Markdown File (.md)</span>
           <span class="cmd-shortcut">Cmd+O</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('import-folder')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg> Import Folder (Preserve Subfolders)</span>
+          <span class="cmd-shortcut">Bulk</span>
         </div>
         <div class="cmd-item" data-requires-note="true" onclick="executeCmd('toggle-outline')">
           <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Toggle Document Outline</span>
@@ -5579,7 +5683,11 @@
         return "";
       }
       const raw = safeGetStorage(NOTE_CONTENT_PREFIX + noteId);
-      return raw === null ? "" : raw;
+      if (raw !== null) {
+        savedNoteSignatures.set(noteId, { hash: computeFastHash(raw), size: utf8ByteLength(raw) });
+        return raw;
+      }
+      return "";
     }
 
     async function getNoteContentAsync(noteId) {
@@ -5597,6 +5705,7 @@
           const fromDb = await clarityDb.getContent(noteId);
           if (typeof fromDb === "string") {
             cacheNoteContent(noteId, fromDb);
+            savedNoteSignatures.set(noteId, { hash: computeFastHash(fromDb), size: utf8ByteLength(fromDb) });
             return fromDb;
           }
         } catch (err) {
@@ -5605,7 +5714,81 @@
         return "";
       }
       const raw = safeGetStorage(NOTE_CONTENT_PREFIX + noteId);
-      return raw === null ? "" : raw;
+      if (raw !== null) {
+        savedNoteSignatures.set(noteId, { hash: computeFastHash(raw), size: utf8ByteLength(raw) });
+        return raw;
+      }
+      return "";
+    }
+
+    const savedNoteSignatures = new Map();
+    let activeEditVersion = 0;
+    let activeSavedVersion = 0;
+
+    function clearSaveTimers(clearRenderTimer = false) {
+      if (typeof window !== "undefined") {
+        if (window.__saveTimer) {
+          clearTimeout(window.__saveTimer);
+          window.__saveTimer = null;
+        }
+        if (window.__titleSyncTimer) {
+          clearTimeout(window.__titleSyncTimer);
+          window.__titleSyncTimer = null;
+        }
+        if (clearRenderTimer && window.__inputTimer) {
+          clearTimeout(window.__inputTimer);
+          window.__inputTimer = null;
+        }
+      }
+    }
+
+    function persistActiveEditorContent() {
+      hasPendingInputSave = false;
+      activeSavedVersion = activeEditVersion;
+      if (typeof window !== "undefined" && window.__saveTimer) {
+        clearTimeout(window.__saveTimer);
+        window.__saveTimer = null;
+      }
+      if (!input) {
+        if (saveDot && saveDot.classList) saveDot.classList.remove("saving");
+        return true;
+      }
+      const content = input.value;
+      let savedOk = true;
+      if (workspaceState && workspaceState.activeNoteId) {
+        savedOk = saveNoteContent(workspaceState.activeNoteId, content);
+      } else {
+        savedOk = safeSetStorage(LEGACY_TEXT_KEY, content);
+        if (savedOk && volatileNoteContents.size === 0) {
+          storageWarned = false;
+        }
+      }
+      if (!savedOk && !storageWarned && content.length > 0) {
+        storageWarned = true;
+        showToast("⚠️ Document exceeds browser autosave quota; export changes before closing.", 4500);
+      }
+      if (saveDot && saveDot.classList && !hasPendingInputSave && !(typeof window !== "undefined" && window.__saveTimer)) {
+        saveDot.classList.remove("saving");
+      }
+      return savedOk;
+    }
+
+    function scheduleActiveNoteSave(delayMs = 300) {
+      activeEditVersion++;
+      hasPendingInputSave = true;
+      if (saveDot && saveDot.classList) {
+        saveDot.classList.add("saving");
+      }
+      if (typeof window !== "undefined") {
+        if (window.__saveTimer) {
+          clearTimeout(window.__saveTimer);
+          window.__saveTimer = null;
+        }
+        window.__saveTimer = setTimeout(() => {
+          window.__saveTimer = null;
+          persistActiveEditorContent();
+        }, delayMs);
+      }
     }
 
     function saveNoteContent(noteId, content) {
@@ -5617,9 +5800,9 @@
           clearTimeout(window.__titleSyncTimer);
           window.__titleSyncTimer = null;
         }
-        if (window.__inputTimer && (!input || text === input.value)) {
-          clearTimeout(window.__inputTimer);
-          window.__inputTimer = null;
+        if (window.__saveTimer && (!input || text === input.value)) {
+          clearTimeout(window.__saveTimer);
+          window.__saveTimer = null;
           if (saveDot && saveDot.classList) {
             saveDot.classList.remove("saving");
           }
@@ -5627,8 +5810,8 @@
       }
       const titleChanged = syncNoteTitleFromContent(noteId, text, false);
       const note = workspaceState.notes.find(n => n.id === noteId) || null;
-      const prevHash = note ? note.hash : undefined;
-      const prevSize = note ? note.size : undefined;
+      const memSig = savedNoteSignatures.get(noteId) ||
+        (note && note.hash !== undefined && note.size !== undefined ? { hash: note.hash, size: note.size } : null);
       const nextSize = utf8ByteLength(text);
       const nextHash = computeFastHash(text);
 
@@ -5641,19 +5824,24 @@
       cacheNoteContent(noteId, text);
 
       if (isIdbActive()) {
-        const unchanged = prevHash !== undefined && prevHash === nextHash && prevSize === nextSize && !volatileNoteContents.has(noteId);
+        const unchanged = Boolean(memSig && memSig.hash === nextHash && memSig.size === nextSize && !volatileNoteContents.has(noteId));
         if (unchanged && !titleChanged) {
           if (volatileNoteContents.size === 0) storageWarned = false;
           return true;
         }
-        if (note) {
+        if (note && !unchanged) {
           note.updatedAt = Date.now();
         }
-        const metaSnapshot = titleChanged ? buildWorkspaceMetaRecord() : null;
         const noteSnapshot = note ? { ...note } : { id: noteId };
+        // Incremental index update: write ONLY the changed note record (and content if changed), never full workspace index
         const op = (async () => {
           try {
-            await clarityDb.putNoteAndContent(noteSnapshot, text, metaSnapshot);
+            if (unchanged && titleChanged && note) {
+              await clarityDb.putNotesMetaBatch([noteSnapshot]);
+            } else {
+              await clarityDb.putNoteAndContent(noteSnapshot, text, null);
+            }
+            savedNoteSignatures.set(noteId, { hash: nextHash, size: nextSize });
             volatileNoteContents.delete(noteId);
             if (volatileNoteContents.size === 0) storageWarned = false;
             return true;
@@ -5668,8 +5856,19 @@
         return true;
       }
 
-      const prevStored = !volatileNoteContents.has(noteId) ? safeGetStorage(NOTE_CONTENT_PREFIX + noteId) : null;
-      if (prevStored !== null && prevStored === text && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
+      // localStorage fallback: compare against in-memory hash/size first to avoid reading saved content back
+      let contentMatchesStored = false;
+      if (!volatileNoteContents.has(noteId) && memSig && memSig.hash === nextHash && memSig.size === nextSize) {
+        contentMatchesStored = safeGetStorage(WORKSPACE_STORAGE_KEY) !== null;
+      } else if (!volatileNoteContents.has(noteId) && !memSig) {
+        const prevStored = safeGetStorage(NOTE_CONTENT_PREFIX + noteId);
+        if (prevStored !== null) {
+          const prevSig = { hash: computeFastHash(prevStored), size: utf8ByteLength(prevStored) };
+          savedNoteSignatures.set(noteId, prevSig);
+          contentMatchesStored = prevSig.hash === nextHash && prevSig.size === nextSize && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null;
+        }
+      }
+      if (contentMatchesStored) {
         let indexOk = true;
         if (titleChanged) {
           indexOk = saveWorkspaceIndex();
@@ -5686,6 +5885,7 @@
         if (isQuotaExceededError(lastStorageError)) notifyStorageQuotaOnce();
         return false;
       }
+      savedNoteSignatures.set(noteId, { hash: nextHash, size: nextSize });
       volatileNoteContents.delete(noteId);
       let indexOk = true;
       if (note) {
@@ -5706,7 +5906,10 @@
     function loadWorkspace() {
       activeSelectionSequence++;
       hasPendingInputSave = false;
+      activeEditVersion = 0;
+      activeSavedVersion = 0;
       volatileNoteContents.clear();
+      savedNoteSignatures.clear();
       clearNoteContentCache();
       noteSummaryCache.clear();
       librarySearchQuery = "";
@@ -5715,16 +5918,7 @@
         if (searchEl && "value" in searchEl) searchEl.value = "";
       }
       if (typeof mobileSidebarOpen !== "undefined") mobileSidebarOpen = false;
-      if (typeof window !== "undefined") {
-        if (window.__inputTimer) {
-          clearTimeout(window.__inputTimer);
-          window.__inputTimer = null;
-        }
-        if (window.__titleSyncTimer) {
-          clearTimeout(window.__titleSyncTimer);
-          window.__titleSyncTimer = null;
-        }
-      }
+      clearSaveTimers(true);
       if (saveDot && saveDot.classList) {
         saveDot.classList.remove("saving");
       }
@@ -6009,7 +6203,10 @@
     async function loadWorkspaceFromIdb() {
       activeSelectionSequence++;
       hasPendingInputSave = false;
+      activeEditVersion = 0;
+      activeSavedVersion = 0;
       volatileNoteContents.clear();
+      savedNoteSignatures.clear();
       clearNoteContentCache();
       noteSummaryCache.clear();
       librarySearchQuery = "";
@@ -6018,10 +6215,7 @@
         if (searchEl && "value" in searchEl) searchEl.value = "";
       }
       if (typeof mobileSidebarOpen !== "undefined") mobileSidebarOpen = false;
-      if (typeof window !== "undefined") {
-        if (window.__inputTimer) { clearTimeout(window.__inputTimer); window.__inputTimer = null; }
-        if (window.__titleSyncTimer) { clearTimeout(window.__titleSyncTimer); window.__titleSyncTimer = null; }
-      }
+      clearSaveTimers(true);
       if (saveDot && saveDot.classList) saveDot.classList.remove("saving");
       lastWorkspaceUndo = null;
       lastClearedContent = "";
@@ -6137,20 +6331,12 @@
     }
 
     function flushActiveNoteSave(onlyIfDirty = false) {
-      if (onlyIfDirty && !hasPendingInputSave && !(typeof window !== "undefined" && (window.__inputTimer || window.__titleSyncTimer))) {
+      if (onlyIfDirty && !hasPendingInputSave && activeEditVersion === activeSavedVersion && !(typeof window !== "undefined" && (window.__saveTimer || window.__inputTimer || window.__titleSyncTimer))) {
         return;
       }
       hasPendingInputSave = false;
-      if (typeof window !== "undefined") {
-        if (window.__inputTimer) {
-          clearTimeout(window.__inputTimer);
-          window.__inputTimer = null;
-        }
-        if (window.__titleSyncTimer) {
-          clearTimeout(window.__titleSyncTimer);
-          window.__titleSyncTimer = null;
-        }
-      }
+      activeSavedVersion = activeEditVersion;
+      clearSaveTimers(true);
       if (saveDot && saveDot.classList) {
         saveDot.classList.remove("saving");
       }
@@ -7606,6 +7792,158 @@
       }
     }
 
+    const VIRTUAL_NOTE_THRESHOLD = 60;
+    const VIRTUAL_NOTE_OVERSCAN = 10;
+    let virtualNoteState = {
+      active: false,
+      items: [],
+      totalHeight: 0,
+      showFolderTags: false,
+      folderMap: new Map(),
+      renderedStart: -1,
+      renderedEnd: -1,
+      lastScrolledActiveId: null,
+      scrollRaf: null
+    };
+
+    function populateNoteRowElement(row, note, folderMap, showFolderTags) {
+      const isActive = note.id === workspaceState.activeNoteId;
+      if (row.classList) row.classList.toggle("active", isActive);
+      if (isActive) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+
+      const iconHost = row.querySelector(".sidebar-note-icon-host");
+      const nextKind = note.kind === "markdown-file" ? "markdown-file" : "text-note";
+      if (iconHost && iconHost.getAttribute("data-kind") !== nextKind) {
+        iconHost.setAttribute("data-kind", nextKind);
+        iconHost.innerHTML = nextKind === "markdown-file"
+          ? createSvgIconMarkup('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', "sidebar-row-icon")
+          : "";
+      }
+
+      const isEditingThis = Boolean(activeInlineRename && activeInlineRename.type === "note" && activeInlineRename.id === note.id);
+      const titleEl = row.querySelector('[data-role="note-title"]');
+      if (titleEl && !isEditingThis && titleEl.textContent !== note.title) {
+        titleEl.textContent = note.title;
+        titleEl.title = note.title;
+      }
+
+      const summary = getNoteSummaryInfo(note);
+      const dateEl = row.querySelector('[data-role="note-date"]');
+      const dateLabel = formatNoteTimestamp(note.updatedAt);
+      if (dateEl && dateEl.textContent !== dateLabel) {
+        dateEl.textContent = dateLabel;
+      }
+      const snippetEl = row.querySelector('[data-role="note-snippet"]');
+      if (snippetEl && snippetEl.textContent !== summary.snippet) {
+        snippetEl.textContent = summary.snippet;
+      }
+
+      const folderTagEl = row.querySelector(".note-row-folder");
+      const folderTagLabelEl = row.querySelector('[data-role="note-folder-name"]');
+      if (folderTagEl && typeof folderTagEl.hidden === "boolean") {
+        folderTagEl.hidden = !showFolderTags;
+      }
+      if (folderTagLabelEl) {
+        const fname = folderMap.get(note.folderId) || "Notes";
+        if (folderTagLabelEl.textContent !== fname) folderTagLabelEl.textContent = fname;
+      }
+      return row;
+    }
+
+    function createVirtualSpacer(which, heightPx, existing) {
+      const li = existing || document.createElement("li");
+      li.className = "sidebar-virtual-spacer";
+      li.setAttribute("data-placeholder", "true");
+      li.setAttribute("data-virtual-spacer", which);
+      li.setAttribute("aria-hidden", "true");
+      if (li.style) li.style.height = `${Math.max(0, Math.round(heightPx))}px`;
+      return li;
+    }
+
+    function findVirtualIndexAtOffset(items, offsetY) {
+      let lo = 0;
+      let hi = items.length - 1;
+      let ans = items.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (items[mid].top + items[mid].height >= offsetY) {
+          ans = mid;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      return ans;
+    }
+
+    function renderVirtualNoteWindow(noteListEl, force = false) {
+      if (!virtualNoteState.active || !noteListEl) return;
+      const items = virtualNoteState.items;
+      if (items.length === 0) return;
+
+      const scrollEl = noteListEl.parentElement;
+      const scrollTop = scrollEl ? (scrollEl.scrollTop || 0) : 0;
+      const viewportHeight = scrollEl ? (scrollEl.clientHeight || 640) : 640;
+
+      const firstVis = findVirtualIndexAtOffset(items, scrollTop);
+      const lastVis = findVirtualIndexAtOffset(items, scrollTop + viewportHeight);
+      const start = Math.max(0, firstVis - VIRTUAL_NOTE_OVERSCAN);
+      const end = Math.min(items.length - 1, lastVis + VIRTUAL_NOTE_OVERSCAN);
+
+      if (!force && start === virtualNoteState.renderedStart && end === virtualNoteState.renderedEnd) {
+        return;
+      }
+      virtualNoteState.renderedStart = start;
+      virtualNoteState.renderedEnd = end;
+
+      const existingNotes = new Map();
+      const existingHeaders = new Map();
+      let topSpacer = null;
+      let bottomSpacer = null;
+      Array.from(noteListEl.children).forEach(el => {
+        const nid = el.getAttribute && el.getAttribute("data-note-id");
+        const grp = el.getAttribute && el.getAttribute("data-date-group");
+        const sp = el.getAttribute && el.getAttribute("data-virtual-spacer");
+        if (nid) existingNotes.set(nid, el);
+        else if (grp) existingHeaders.set(grp, el);
+        else if (sp === "top") topSpacer = el;
+        else if (sp === "bottom") bottomSpacer = el;
+      });
+
+      const desiredNodes = [];
+      const topPad = items[start].top;
+      const lastItem = items[end];
+      const bottomPad = Math.max(0, virtualNoteState.totalHeight - (lastItem.top + lastItem.height));
+
+      if (topPad > 0) {
+        desiredNodes.push(createVirtualSpacer("top", topPad, topSpacer));
+      }
+      for (let i = start; i <= end; i++) {
+        const item = items[i];
+        if (item.type === "group") {
+          let hdr = existingHeaders.get(item.label);
+          if (!hdr) {
+            hdr = document.createElement("li");
+            hdr.className = "sidebar-date-group";
+            hdr.setAttribute("data-placeholder", "true");
+            hdr.setAttribute("data-date-group", item.label);
+          }
+          if (hdr.textContent !== item.label) hdr.textContent = item.label;
+          desiredNodes.push(hdr);
+        } else {
+          const row = existingNotes.get(item.note.id) || createNoteRowElement(item.note.id);
+          populateNoteRowElement(row, item.note, virtualNoteState.folderMap, virtualNoteState.showFolderTags);
+          desiredNodes.push(row);
+        }
+      }
+      if (bottomPad > 0) {
+        desiredNodes.push(createVirtualSpacer("bottom", bottomPad, bottomSpacer));
+      }
+
+      reconcileListChildren(noteListEl, desiredNodes);
+    }
+
     function renderLibrarySidebar() {
       const folderListEl = document.getElementById("folderList");
       const noteListEl = document.getElementById("noteList");
@@ -7618,6 +7956,13 @@
 
       const folders = workspaceState.folders.slice().sort((a, b) => a.order - b.order);
       const folderMap = new Map(folders.map(f => [f.id, f.name]));
+      // Single-pass O(N) folder note counts
+      const folderNoteCounts = new Map();
+      for (let i = 0; i < workspaceState.notes.length; i++) {
+        const fid = workspaceState.notes[i].folderId;
+        folderNoteCounts.set(fid, (folderNoteCounts.get(fid) || 0) + 1);
+      }
+
       const folderCountEl = document.getElementById("folderCountLabel");
       if (folderCountEl) folderCountEl.textContent = String(folders.length);
 
@@ -7640,7 +7985,7 @@
       const desiredFolderNodes = folders.map(folder => {
         const row = existingFolders.get(folder.id) || createFolderRowElement(folder.id);
         const isActive = !isAllView && folder.id === workspaceState.activeFolderId;
-        const count = workspaceState.notes.filter(n => n.folderId === folder.id).length;
+        const count = folderNoteCounts.get(folder.id) || 0;
 
         if (row.classList) row.classList.toggle("active", isActive);
         if (isActive) row.setAttribute("aria-current", "true");
@@ -7698,6 +8043,14 @@
       }
 
       if (visibleNotes.length === 0) {
+        virtualNoteState.active = false;
+        virtualNoteState.items = [];
+        virtualNoteState.renderedStart = -1;
+        virtualNoteState.renderedEnd = -1;
+        if (typeof noteListEl.removeAttribute === "function") {
+          noteListEl.removeAttribute("data-virtualized");
+          noteListEl.removeAttribute("data-total-items");
+        }
         const emptyLi = noteListEl.querySelector("[data-empty]") || document.createElement("li");
         emptyLi.className = "sidebar-list-empty";
         emptyLi.setAttribute("data-empty", "true");
@@ -7706,6 +8059,69 @@
           : (isAllView ? "No notes yet." : (activeFolder ? "No notes in this folder yet." : "Select a folder."));
         reconcileListChildren(noteListEl, [emptyLi]);
         return;
+      }
+
+      const showFolderTags = isAllView || q.length > 0;
+      const noteRowH = showFolderTags ? 76 : 60;
+      const groupRowH = 30;
+      const flatItems = [];
+      let currentGroup = null;
+      let cursorY = 0;
+      let activeItemIndex = -1;
+
+      for (let i = 0; i < visibleNotes.length; i++) {
+        const note = visibleNotes[i];
+        if (isAllView) {
+          const grpLabel = getDateGroupLabel(note.updatedAt);
+          if (grpLabel !== currentGroup) {
+            currentGroup = grpLabel;
+            flatItems.push({ type: "group", label: grpLabel, height: groupRowH, top: cursorY });
+            cursorY += groupRowH;
+          }
+        }
+        if (note.id === workspaceState.activeNoteId) {
+          activeItemIndex = flatItems.length;
+        }
+        flatItems.push({ type: "note", note, height: noteRowH, top: cursorY });
+        cursorY += noteRowH;
+      }
+
+      if (flatItems.length > VIRTUAL_NOTE_THRESHOLD) {
+        virtualNoteState.active = true;
+        virtualNoteState.items = flatItems;
+        virtualNoteState.totalHeight = cursorY;
+        virtualNoteState.showFolderTags = showFolderTags;
+        virtualNoteState.folderMap = folderMap;
+        if (typeof noteListEl.setAttribute === "function") {
+          noteListEl.setAttribute("data-virtualized", "true");
+          noteListEl.setAttribute("data-total-items", String(visibleNotes.length));
+        }
+        const scrollEl = noteListEl.parentElement;
+        if (
+          scrollEl &&
+          activeItemIndex !== -1 &&
+          workspaceState.activeNoteId &&
+          virtualNoteState.lastScrolledActiveId !== workspaceState.activeNoteId
+        ) {
+          virtualNoteState.lastScrolledActiveId = workspaceState.activeNoteId;
+          const activeItem = flatItems[activeItemIndex];
+          const viewH = scrollEl.clientHeight || 640;
+          const curTop = scrollEl.scrollTop || 0;
+          if (activeItem.top < curTop || activeItem.top + activeItem.height > curTop + viewH) {
+            scrollEl.scrollTop = Math.max(0, activeItem.top - Math.floor(viewH / 3));
+          }
+        }
+        renderVirtualNoteWindow(noteListEl, true);
+        return;
+      }
+
+      virtualNoteState.active = false;
+      virtualNoteState.items = [];
+      virtualNoteState.renderedStart = -1;
+      virtualNoteState.renderedEnd = -1;
+      if (typeof noteListEl.removeAttribute === "function") {
+        noteListEl.removeAttribute("data-virtualized");
+        noteListEl.removeAttribute("data-total-items");
       }
 
       const existingNotes = new Map();
@@ -7717,77 +8133,43 @@
         else if (grp) existingHeaders.set(grp, el);
       });
 
-      const showFolderTags = isAllView || q.length > 0;
       const desiredNodes = [];
-      let currentGroup = null;
-
-      visibleNotes.forEach(note => {
-        if (isAllView) {
-          const grpLabel = getDateGroupLabel(note.updatedAt);
-          if (grpLabel !== currentGroup) {
-            currentGroup = grpLabel;
-            let hdr = existingHeaders.get(grpLabel);
-            if (!hdr) {
-              hdr = document.createElement("li");
-              hdr.className = "sidebar-date-group";
-              hdr.setAttribute("data-placeholder", "true");
-              hdr.setAttribute("data-date-group", grpLabel);
-            }
-            if (hdr.textContent !== grpLabel) hdr.textContent = grpLabel;
-            desiredNodes.push(hdr);
+      for (let i = 0; i < flatItems.length; i++) {
+        const item = flatItems[i];
+        if (item.type === "group") {
+          let hdr = existingHeaders.get(item.label);
+          if (!hdr) {
+            hdr = document.createElement("li");
+            hdr.className = "sidebar-date-group";
+            hdr.setAttribute("data-placeholder", "true");
+            hdr.setAttribute("data-date-group", item.label);
           }
+          if (hdr.textContent !== item.label) hdr.textContent = item.label;
+          desiredNodes.push(hdr);
+        } else {
+          const row = existingNotes.get(item.note.id) || createNoteRowElement(item.note.id);
+          populateNoteRowElement(row, item.note, folderMap, showFolderTags);
+          desiredNodes.push(row);
         }
-
-        const row = existingNotes.get(note.id) || createNoteRowElement(note.id);
-        const isActive = note.id === workspaceState.activeNoteId;
-        if (row.classList) row.classList.toggle("active", isActive);
-        if (isActive) row.setAttribute("aria-current", "true");
-        else row.removeAttribute("aria-current");
-
-        const iconHost = row.querySelector(".sidebar-note-icon-host");
-        const nextKind = note.kind === "markdown-file" ? "markdown-file" : "text-note";
-        if (iconHost && iconHost.getAttribute("data-kind") !== nextKind) {
-          iconHost.setAttribute("data-kind", nextKind);
-          iconHost.innerHTML = nextKind === "markdown-file"
-            ? createSvgIconMarkup('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>', "sidebar-row-icon")
-            : "";
-        }
-
-        const isEditingThis = Boolean(activeInlineRename && activeInlineRename.type === "note" && activeInlineRename.id === note.id);
-        const titleEl = row.querySelector('[data-role="note-title"]');
-        if (titleEl && !isEditingThis && titleEl.textContent !== note.title) {
-          titleEl.textContent = note.title;
-          titleEl.title = note.title;
-        }
-
-        const summary = getNoteSummaryInfo(note);
-        const dateEl = row.querySelector('[data-role="note-date"]');
-        const dateLabel = formatNoteTimestamp(note.updatedAt);
-        if (dateEl && dateEl.textContent !== dateLabel) {
-          dateEl.textContent = dateLabel;
-        }
-        const snippetEl = row.querySelector('[data-role="note-snippet"]');
-        if (snippetEl && snippetEl.textContent !== summary.snippet) {
-          snippetEl.textContent = summary.snippet;
-        }
-
-        const folderTagEl = row.querySelector(".note-row-folder");
-        const folderTagLabelEl = row.querySelector('[data-role="note-folder-name"]');
-        if (folderTagEl && typeof folderTagEl.hidden === "boolean") {
-          folderTagEl.hidden = !showFolderTags;
-        }
-        if (folderTagLabelEl) {
-          const fname = folderMap.get(note.folderId) || "Notes";
-          if (folderTagLabelEl.textContent !== fname) folderTagLabelEl.textContent = fname;
-        }
-
-        desiredNodes.push(row);
-      });
+      }
 
       reconcileListChildren(noteListEl, desiredNodes);
     }
 
     function setupLibrarySidebar() {
+      const noteListEl = document.getElementById("noteList");
+      const noteScrollEl = noteListEl && noteListEl.parentElement;
+      if (noteScrollEl && typeof noteScrollEl.addEventListener === "function") {
+        noteScrollEl.addEventListener("scroll", () => {
+          if (!virtualNoteState.active) return;
+          if (virtualNoteState.scrollRaf) return;
+          const schedule = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+          virtualNoteState.scrollRaf = schedule(() => {
+            virtualNoteState.scrollRaf = null;
+            renderVirtualNoteWindow(noteListEl, false);
+          });
+        }, { passive: true });
+      }
       const searchInputEl = document.getElementById("librarySearchInput");
       const searchClearEl = document.getElementById("librarySearchClearBtn");
       if (searchInputEl && typeof searchInputEl.addEventListener === "function") {
@@ -7870,19 +8252,6 @@
     async function renderPreview() {
       const sequence = ++renderSequence;
       const content = input.value;
-      let savedOk = true;
-      if (workspaceState && workspaceState.activeNoteId) {
-        savedOk = saveNoteContent(workspaceState.activeNoteId, content);
-      } else {
-        savedOk = safeSetStorage(LEGACY_TEXT_KEY, content);
-        if (savedOk && volatileNoteContents.size === 0) {
-          storageWarned = false;
-        }
-      }
-      if (!savedOk && !storageWarned && content.length > 0) {
-        storageWarned = true;
-        showToast("⚠️ Document exceeds browser autosave quota; export changes before closing.", 4500);
-      }
 
       const mathErrorBtn = document.getElementById("mathErrorBtn");
       if (!content.trim()) {
@@ -8573,6 +8942,7 @@ ${bodyTex}
       if (workspaceState.activeNoteId) {
         saveNoteContent(workspaceState.activeNoteId, "");
       } else {
+        safeSetStorage(LEGACY_TEXT_KEY, "");
         setActiveFileName("");
       }
       syncWorkspaceView();
@@ -8962,181 +9332,628 @@ ${bodyTex}
     }
 
     let importCompletionSeq = 0;
+    let activeImportControl = null;
+
+    function cancelActiveImport() {
+      if (activeImportControl && !activeImportControl.cancelled) {
+        activeImportControl.cancelled = true;
+        const cancelBtn = document.getElementById("importCancelBtn");
+        if (cancelBtn) {
+          cancelBtn.disabled = true;
+          cancelBtn.textContent = "Stopping…";
+        }
+      }
+    }
+
+    function updateImportProgressUi(visible, doneCount = 0, totalCount = 0, doneBytes = 0, totalBytes = 0) {
+      const bar = document.getElementById("importProgressBar");
+      const textEl = document.getElementById("importProgressText");
+      const fillEl = document.getElementById("importProgressFill");
+      const cancelBtn = document.getElementById("importCancelBtn");
+      if (!bar) return;
+      if (!visible) {
+        bar.hidden = true;
+        if (cancelBtn) {
+          cancelBtn.disabled = false;
+          cancelBtn.textContent = "Cancel";
+        }
+        return;
+      }
+      bar.hidden = false;
+      const pct = totalCount > 0 ? Math.min(100, Math.round((doneCount / totalCount) * 100)) : 0;
+      const doneMb = (doneBytes / (1024 * 1024)).toFixed(1);
+      const totalMb = (Math.max(totalBytes, doneBytes) / (1024 * 1024)).toFixed(1);
+      if (textEl) {
+        textEl.textContent = totalBytes >= 1024 * 1024
+          ? `Importing ${doneCount} / ${totalCount} · ${doneMb} / ${totalMb} MB`
+          : `Importing ${doneCount} / ${totalCount} files…`;
+      }
+      if (fillEl && fillEl.style) {
+        fillEl.style.width = `${pct}%`;
+      }
+    }
+
+    function createImportWorkerClient() {
+      if (
+        typeof Worker !== "function" ||
+        typeof Blob !== "function" ||
+        typeof URL === "undefined" ||
+        typeof URL.createObjectURL !== "function"
+      ) {
+        return null;
+      }
+      let worker = null;
+      let blobUrl = null;
+      let seq = 0;
+      const pending = new Map();
+      try {
+        const workerSource = [
+          'const utf8Encoder = (typeof TextEncoder !== "undefined") ? new TextEncoder() : null;',
+          utf8ByteLength.toString(),
+          computeFastHash.toString(),
+          stripInlineMarkdownForTitle.toString(),
+          _collectContentSummaryLines.toString(),
+          _extractVisibleNoteLinesCore.toString(),
+          _extractVisibleNoteLines.toString(),
+          extractTitleFromFirstLine.toString(),
+          extractSnippetFromContent.toString(),
+          extractSearchExcerpt.toString(),
+          `self.onmessage = function(e) {
+            const msg = e.data || {};
+            const items = Array.isArray(msg.items) ? msg.items : [];
+            const results = new Array(items.length);
+            for (let i = 0; i < items.length; i++) {
+              const it = items[i];
+              const text = String(it.text == null ? "" : it.text);
+              const title = String(it.name || "").trim() || extractTitleFromFirstLine(text) || "New Note";
+              results[i] = {
+                idx: it.idx,
+                size: utf8ByteLength(text),
+                hash: computeFastHash(text),
+                title: title,
+                snippet: extractSnippetFromContent(text, title),
+                searchText: (title + "\\n" + extractSearchExcerpt(text, 4000)).toLowerCase()
+              };
+            }
+            self.postMessage({ jobId: msg.jobId, results: results });
+          };`
+        ].join("\n");
+        const blob = new Blob([workerSource], { type: "application/javascript" });
+        blobUrl = URL.createObjectURL(blob);
+        worker = new Worker(blobUrl);
+        worker.onmessage = function(e) {
+          const data = e.data || {};
+          const entry = pending.get(data.jobId);
+          if (entry) {
+            pending.delete(data.jobId);
+            entry.resolve(data.results || []);
+          }
+        };
+        worker.onerror = function(err) {
+          for (const entry of pending.values()) {
+            entry.reject(err);
+          }
+          pending.clear();
+        };
+      } catch (err) {
+        if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (e) {} }
+        return null;
+      }
+
+      return {
+        processBatch(items) {
+          return new Promise((resolve, reject) => {
+            const jobId = ++seq;
+            pending.set(jobId, { resolve, reject });
+            try {
+              worker.postMessage({ jobId, items });
+            } catch (err) {
+              pending.delete(jobId);
+              reject(err);
+            }
+          });
+        },
+        terminate() {
+          for (const entry of pending.values()) {
+            entry.reject(new Error("Import worker terminated"));
+          }
+          pending.clear();
+          if (worker) { try { worker.terminate(); } catch (e) {} worker = null; }
+          if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (e) {} blobUrl = null; }
+        }
+      };
+    }
+
+    function computeImportMetaFallback(items) {
+      return items.map(it => {
+        const text = String(it.text == null ? "" : it.text);
+        const title = String(it.name || "").trim() || extractTitleFromFirstLine(text) || DEFAULT_NOTE_TITLE;
+        return {
+          idx: it.idx,
+          size: utf8ByteLength(text),
+          hash: computeFastHash(text),
+          title,
+          snippet: extractSnippetFromContent(text, title),
+          searchText: (title + "\n" + extractSearchExcerpt(text, 4000)).toLowerCase()
+        };
+      });
+    }
+
+    function normalizeRelativeDirectoryPath(rawRelPath) {
+      if (!rawRelPath || typeof rawRelPath !== "string") return "";
+      const cleaned = rawRelPath.replace(/\\/g, "/").replace(/^\/+/, "");
+      const slashIdx = cleaned.lastIndexOf("/");
+      if (slashIdx <= 0) return "";
+      const dirPart = cleaned.slice(0, slashIdx)
+        .split("/")
+        .map(seg => seg.trim())
+        .filter(seg => seg && seg !== "." && seg !== "..")
+        .join("/");
+      return dirPart;
+    }
+
+    function resolveSubfolderIdForRelativePath(relativePath, fallbackFolderId, folderPathCache, autoCreatedFolderIds) {
+      const dirPath = normalizeRelativeDirectoryPath(relativePath);
+      if (!dirPath) return fallbackFolderId;
+      const cacheKey = dirPath.toLowerCase();
+      if (folderPathCache.has(cacheKey)) return folderPathCache.get(cacheKey);
+
+      const existing = workspaceState.folders.find(f => (f.name || "").toLowerCase() === cacheKey);
+      if (existing) {
+        folderPathCache.set(cacheKey, existing.id);
+        return existing.id;
+      }
+
+      // Link parentId if an ancestor folder already exists
+      let parentId = null;
+      const lastSlash = dirPath.lastIndexOf("/");
+      if (lastSlash > 0) {
+        const parentPath = dirPath.slice(0, lastSlash).toLowerCase();
+        if (folderPathCache.has(parentPath)) {
+          parentId = folderPathCache.get(parentPath);
+        } else {
+          const parentFolder = workspaceState.folders.find(f => (f.name || "").toLowerCase() === parentPath);
+          if (parentFolder) parentId = parentFolder.id;
+        }
+      }
+
+      const now = Date.now();
+      const folder = {
+        id: generateId("fld"),
+        name: dirPath,
+        order: workspaceState.folders.length,
+        parentId,
+        createdAt: now,
+        updatedAt: now
+      };
+      workspaceState.folders.push(folder);
+      folderPathCache.set(cacheKey, folder.id);
+      autoCreatedFolderIds.add(folder.id);
+      return folder.id;
+    }
+
+    async function readDirectoryEntryRecursive(entry, prefix = "", out = []) {
+      if (!entry) return out;
+      if (entry.isFile) {
+        const file = await new Promise((resolve) => {
+          try {
+            entry.file(f => resolve(f), () => resolve(null));
+          } catch (e) {
+            resolve(null);
+          }
+        });
+        if (file) {
+          const relPath = prefix ? `${prefix}/${file.name}` : file.name;
+          out.push({ file, relativePath: relPath });
+        }
+        return out;
+      }
+      if (entry.isDirectory && typeof entry.createReader === "function") {
+        const reader = entry.createReader();
+        const dirPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const readBatch = () => new Promise((resolve) => {
+          try {
+            reader.readEntries(entries => resolve(Array.from(entries || [])), () => resolve([]));
+          } catch (e) {
+            resolve([]);
+          }
+        });
+        while (true) {
+          const children = await readBatch();
+          if (!children || children.length === 0) break;
+          for (const child of children) {
+            await readDirectoryEntryRecursive(child, dirPrefix, out);
+          }
+        }
+      }
+      return out;
+    }
+
+    async function collectDroppedFileEntries(dataTransfer) {
+      if (!dataTransfer) return [];
+      const items = dataTransfer.items ? Array.from(dataTransfer.items) : [];
+      const rootEntries = [];
+      for (const item of items) {
+        if (item && typeof item.webkitGetAsEntry === "function") {
+          try {
+            const entry = item.webkitGetAsEntry();
+            if (entry) rootEntries.push(entry);
+          } catch (e) {}
+        }
+      }
+      if (rootEntries.length > 0 && rootEntries.some(ent => ent.isDirectory)) {
+        const collected = [];
+        for (const ent of rootEntries) {
+          await readDirectoryEntryRecursive(ent, "", collected);
+        }
+        if (collected.length > 0) return collected;
+      }
+      return Array.from(dataTransfer.files || []).filter(Boolean).map(file => ({
+        file,
+        relativePath: typeof file.webkitRelativePath === "string" ? file.webkitRelativePath : ""
+      }));
+    }
+
+    function triggerFolderImport() {
+      closeMoreMenu();
+      const folderInput = document.getElementById("folderInput");
+      if (folderInput && typeof folderInput.click === "function") {
+        folderInput.value = "";
+        folderInput.click();
+      } else {
+        showToast("⚠️ Folder import is not supported in this browser; drop a folder or select .md files.", 4000);
+      }
+    }
 
     async function importMarkdownFiles(fileList, targetSpec) {
       if (typeof document !== "undefined" && document.body && typeof document.body.setAttribute === "function") {
         document.body.setAttribute("data-importing", "true");
       }
-      try {
-      const files = Array.from(fileList || []).filter(Boolean);
-      if (files.length === 0) return [];
-
-      const validItems = [];
-      let rejectedCount = 0;
-
-      for (const file of files) {
-        if (!isSupportedMarkdownFile(file)) {
-          rejectedCount++;
-          continue;
+      const control = { cancelled: false };
+      activeImportControl = control;
+      let workerClient = null;
+      const rawInputs = Array.from(fileList || []).filter(Boolean);
+      const entries = rawInputs.map(entry => {
+        if (entry && entry.file && typeof entry.relativePath === "string") {
+          return { file: entry.file, relativePath: entry.relativePath };
         }
-        try {
-          const text = await readFileTextSafe(file);
-          if (text === null) {
-            rejectedCount++;
+        return {
+          file: entry,
+          relativePath: entry && typeof entry.webkitRelativePath === "string" ? entry.webkitRelativePath : ""
+        };
+      });
+      const totalFiles = entries.length;
+      let totalBytes = 0;
+      for (let i = 0; i < entries.length; i++) {
+        totalBytes += Number(entries[i].file && entries[i].file.size) || 0;
+      }
+      const showProgress = totalFiles >= 2 || totalBytes >= 262144;
+
+      try {
+        if (totalFiles === 0) return [];
+
+        flushActiveNoteSave();
+        const prevFolderIds = new Set(workspaceState.folders.map(f => f.id));
+        const prevActiveFolderId = workspaceState.activeFolderId;
+        const prevActiveNoteId = workspaceState.activeNoteId;
+        const hasRelativeDirs = entries.some(e => Boolean(normalizeRelativeDirectoryPath(e.relativePath)));
+        let fallbackFolderId = null;
+        const autoCreatedFolderIds = new Set();
+        const folderPathCache = new Map();
+        const touchedFolderIds = new Set();
+
+        const getFallbackFolderId = () => {
+          if (fallbackFolderId) return fallbackFolderId;
+          fallbackFolderId = resolveTargetFolderId(targetSpec);
+          if (!prevFolderIds.has(fallbackFolderId)) {
+            autoCreatedFolderIds.add(fallbackFolderId);
+          }
+          return fallbackFolderId;
+        };
+
+        const folderNextOrder = new Map();
+        const getNextOrderForFolder = (fid) => {
+          if (!folderNextOrder.has(fid)) {
+            let count = 0;
+            for (let i = 0; i < workspaceState.notes.length; i++) {
+              if (workspaceState.notes[i].folderId === fid) count++;
+            }
+            folderNextOrder.set(fid, count);
+          }
+          const ord = folderNextOrder.get(fid);
+          folderNextOrder.set(fid, ord + 1);
+          return ord;
+        };
+
+        const IMPORT_CONCURRENCY = 4;
+        const IDB_BATCH_SIZE = 50;
+        const created = [];
+        const failedQuotaFiles = [];
+        let rejectedCount = 0;
+        let processedFiles = 0;
+        let processedBytes = 0;
+        let validSeenCount = 0;
+        let lastCreatedNoteId = null;
+        let lastCreatedText = "";
+        let lastProgressAt = 0;
+
+        const maybePaintProgress = (force = false) => {
+          if (!showProgress) return;
+          const now = Date.now();
+          if (force || now - lastProgressAt >= 40) {
+            lastProgressAt = now;
+            updateImportProgressUi(true, processedFiles, totalFiles, processedBytes, totalBytes);
+          }
+        };
+
+        maybePaintProgress(true);
+        if (isIdbActive() && totalFiles >= 2) {
+          workerClient = createImportWorkerClient();
+        }
+
+        const readChunkConcurrent = async (chunkEntries) => {
+          const results = new Array(chunkEntries.length);
+          let cursor = 0;
+          const workerCount = Math.min(IMPORT_CONCURRENCY, chunkEntries.length);
+          const runners = [];
+          for (let w = 0; w < workerCount; w++) {
+            runners.push((async () => {
+              while (!control.cancelled) {
+                const idx = cursor++;
+                if (idx >= chunkEntries.length) break;
+                const entry = chunkEntries[idx];
+                const file = entry.file;
+                const fSize = Number(file && file.size) || 0;
+                if (!isSupportedMarkdownFile(file)) {
+                  rejectedCount++;
+                  processedFiles++;
+                  processedBytes += fSize;
+                  results[idx] = null;
+                  maybePaintProgress(false);
+                  continue;
+                }
+                try {
+                  const text = await readFileTextSafe(file);
+                  processedFiles++;
+                  processedBytes += fSize || (text ? text.length : 0);
+                  if (text === null) {
+                    rejectedCount++;
+                    results[idx] = null;
+                  } else {
+                    results[idx] = {
+                      name: String(file.name || "document.md").trim() || "document.md",
+                      relativePath: entry.relativePath,
+                      text
+                    };
+                  }
+                } catch (e) {
+                  rejectedCount++;
+                  processedFiles++;
+                  processedBytes += fSize;
+                  results[idx] = null;
+                }
+                maybePaintProgress(false);
+              }
+            })());
+          }
+          await Promise.all(runners);
+          return results.filter(Boolean);
+        };
+
+        for (let offset = 0; offset < totalFiles; offset += IDB_BATCH_SIZE) {
+          if (control.cancelled) break;
+          const chunk = entries.slice(offset, offset + IDB_BATCH_SIZE);
+          const validChunk = await readChunkConcurrent(chunk);
+          if (validChunk.length === 0) {
+            if (showProgress && !control.cancelled) {
+              await new Promise(r => setTimeout(r, 0));
+            }
             continue;
           }
-          validItems.push({
-            name: String(file.name || "document.md").trim() || "document.md",
-            text
-          });
-        } catch (e) {
-          rejectedCount++;
-        }
-      }
+          validSeenCount += validChunk.length;
 
-      if (validItems.length === 0) {
-        showToast("⚠️ Unsupported or binary file. Please choose .md, .markdown, or .txt files.", 3500);
-        return [];
-      }
-
-      flushActiveNoteSave();
-      const prevFolderIds = new Set(workspaceState.folders.map(f => f.id));
-      const prevActiveFolderId = workspaceState.activeFolderId;
-      const prevActiveNoteId = workspaceState.activeNoteId;
-      const folderId = resolveTargetFolderId(targetSpec);
-      const folderAutoCreated = !prevFolderIds.has(folderId);
-
-      const created = [];
-      const failedQuotaFiles = [];
-      if (isIdbActive()) {
-        const BATCH_SIZE = 50;
-        let baseOrder = workspaceState.notes.filter(n => n.folderId === folderId).length;
-        for (let i = 0; i < validItems.length; i += BATCH_SIZE) {
-          const slice = validItems.slice(i, i + BATCH_SIZE);
-          const nowBatch = Date.now();
-          const batchEntries = [];
-          for (const item of slice) {
-            const note = {
-              id: generateId("nte"),
-              folderId,
-              title: item.name,
-              titleManual: true,
-              kind: "markdown-file",
-              sourceFileName: item.name,
-              order: baseOrder++,
-              createdAt: nowBatch,
-              updatedAt: nowBatch
-            };
-            enrichNoteMeta(note, item.text);
-            batchEntries.push({ note, content: item.text });
-          }
-          try {
-            await clarityDb.putNotesAndContentsBatch(batchEntries);
-            for (const entry of batchEntries) {
-              workspaceState.notes.push(entry.note);
-              created.push({ ...entry.note });
-            }
-          } catch (err) {
-            lastStorageError = err;
-            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
-            // Retry individually on batch failure so partial batch succeeds cleanly
-            for (const entry of batchEntries) {
+          if (isIdbActive()) {
+            const metaInputs = validChunk.map((item, idx) => ({ idx, name: item.name, text: item.text }));
+            let computedMetas;
+            if (workerClient) {
               try {
-                await clarityDb.putNoteAndContent(entry.note, entry.content);
+                computedMetas = await workerClient.processBatch(metaInputs);
+              } catch (wErr) {
+                workerClient.terminate();
+                workerClient = null;
+                computedMetas = computeImportMetaFallback(metaInputs);
+              }
+            } else {
+              computedMetas = computeImportMetaFallback(metaInputs);
+            }
+
+            const nowBatch = Date.now();
+            const batchEntries = [];
+            for (let i = 0; i < validChunk.length; i++) {
+              const item = validChunk[i];
+              const m = computedMetas[i] || computeImportMetaFallback([metaInputs[i]])[0];
+              const targetFid = hasRelativeDirs && normalizeRelativeDirectoryPath(item.relativePath)
+                ? resolveSubfolderIdForRelativePath(item.relativePath, null, folderPathCache, autoCreatedFolderIds)
+                : getFallbackFolderId();
+              touchedFolderIds.add(targetFid);
+              const note = {
+                id: generateId("nte"),
+                folderId: targetFid,
+                title: item.name,
+                titleManual: true,
+                kind: "markdown-file",
+                sourceFileName: item.name,
+                order: getNextOrderForFolder(targetFid),
+                createdAt: nowBatch,
+                updatedAt: nowBatch,
+                size: m.size,
+                hash: m.hash,
+                snippet: m.snippet,
+                searchText: m.searchText
+              };
+              batchEntries.push({ note, content: item.text });
+            }
+
+            try {
+              await clarityDb.putNotesAndContentsBatch(batchEntries);
+              for (let i = 0; i < batchEntries.length; i++) {
+                const entry = batchEntries[i];
                 workspaceState.notes.push(entry.note);
+                savedNoteSignatures.set(entry.note.id, { hash: entry.note.hash, size: entry.note.size });
                 created.push({ ...entry.note });
-              } catch (itemErr) {
-                lastStorageError = itemErr;
-                if (isQuotaExceededError(itemErr)) notifyStorageQuotaOnce();
-                failedQuotaFiles.push(entry.note.title);
+                lastCreatedNoteId = entry.note.id;
+                lastCreatedText = entry.content;
+              }
+            } catch (err) {
+              lastStorageError = err;
+              if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+              for (let i = 0; i < batchEntries.length; i++) {
+                const entry = batchEntries[i];
+                try {
+                  await clarityDb.putNoteAndContent(entry.note, entry.content);
+                  workspaceState.notes.push(entry.note);
+                  savedNoteSignatures.set(entry.note.id, { hash: entry.note.hash, size: entry.note.size });
+                  created.push({ ...entry.note });
+                  lastCreatedNoteId = entry.note.id;
+                  lastCreatedText = entry.content;
+                } catch (itemErr) {
+                  lastStorageError = itemErr;
+                  if (isQuotaExceededError(itemErr)) notifyStorageQuotaOnce();
+                  failedQuotaFiles.push(entry.note.title);
+                }
+              }
+            }
+          } else {
+            for (let i = 0; i < validChunk.length; i++) {
+              if (control.cancelled) break;
+              const item = validChunk[i];
+              const targetFid = hasRelativeDirs && normalizeRelativeDirectoryPath(item.relativePath)
+                ? resolveSubfolderIdForRelativePath(item.relativePath, null, folderPathCache, autoCreatedFolderIds)
+                : getFallbackFolderId();
+              touchedFolderIds.add(targetFid);
+              const note = createNote(targetFid, {
+                title: item.name,
+                content: item.text,
+                kind: "markdown-file",
+                sourceFileName: item.name,
+                select: false,
+                rollbackOnStorageFailure: true
+              });
+              if (note) {
+                created.push(note);
+                lastCreatedNoteId = note.id;
+                lastCreatedText = item.text;
+              } else {
+                failedQuotaFiles.push(item.name);
               }
             }
           }
+
+          maybePaintProgress(true);
+          if (offset + IDB_BATCH_SIZE < totalFiles && !control.cancelled) {
+            await new Promise(r => setTimeout(r, 0));
+          }
         }
-        if (created.length > 0) {
-          reindexFolderNotes(folderId);
-          if (workspaceState.activeFolderId === null) {
-            workspaceState.activeFolderId = folderId;
+
+        if (validSeenCount === 0 && !control.cancelled) {
+          if (autoCreatedFolderIds.size > 0) {
+            workspaceState.folders = workspaceState.folders.filter(f => !autoCreatedFolderIds.has(f.id));
+            workspaceState.activeFolderId = prevActiveFolderId;
+            workspaceState.activeNoteId = prevActiveNoteId;
+            reindexFolders();
+            saveWorkspaceIndex();
+          }
+          showToast("⚠️ Unsupported or binary file. Please choose .md, .markdown, or .txt files.", 3500);
+          return [];
+        }
+
+        if (created.length === 0) {
+          if (autoCreatedFolderIds.size > 0) {
+            workspaceState.folders = workspaceState.folders.filter(f => !autoCreatedFolderIds.has(f.id));
+            workspaceState.activeFolderId = prevActiveFolderId;
+            workspaceState.activeNoteId = prevActiveNoteId;
+            reindexFolders();
+            saveWorkspaceIndex();
+          }
+          syncWorkspaceView();
+          if (control.cancelled) {
+            showToast("Import cancelled.", 3000);
+            return [];
+          }
+          storageWarned = true;
+          const failedLabel = failedQuotaFiles.length === 1
+            ? failedQuotaFiles[0]
+            : `${failedQuotaFiles.length} file(s) (${failedQuotaFiles.slice(0, 2).join(", ")}${failedQuotaFiles.length > 2 ? ", …" : ""})`;
+          showToast(`⚠️ Storage quota exceeded — could not import ${failedLabel}.`, 5000);
+          return [];
+        }
+
+        // Remove any auto-created folders that ended up with 0 notes (e.g., partial quota failure or cancel)
+        if (autoCreatedFolderIds.size > 0) {
+          const populatedFolderIds = new Set(workspaceState.notes.map(n => n.folderId));
+          workspaceState.folders = workspaceState.folders.filter(f => !autoCreatedFolderIds.has(f.id) || populatedFolderIds.has(f.id));
+          reindexFolders();
+        }
+
+        if (isIdbActive()) {
+          for (const fid of touchedFolderIds) {
+            reindexFolderNotes(fid);
+          }
+          if (workspaceState.activeFolderId === null && created[0]) {
+            workspaceState.activeFolderId = created[0].folderId;
           }
           await clarityDb.putMeta(buildWorkspaceMetaRecord()).catch(err => {
             lastStorageError = err;
             if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
           });
-          // Cache last created note so immediate selectNote() doesn't re-read from IDB
-          const lastItem = validItems[validItems.length - 1];
-          const lastNote = created[created.length - 1];
-          if (lastItem && lastNote && lastNote.title === lastItem.name) {
-            cacheNoteContent(lastNote.id, lastItem.text);
+          if (lastCreatedNoteId) {
+            cacheNoteContent(lastCreatedNoteId, lastCreatedText);
           }
         }
-      } else {
-        for (const item of validItems) {
-          const note = createNote(folderId, {
-            title: item.name,
-            content: item.text,
-            kind: "markdown-file",
-            sourceFileName: item.name,
-            select: false,
-            rollbackOnStorageFailure: true
-          });
-          if (note) {
-            created.push(note);
-          } else {
-            failedQuotaFiles.push(item.name);
-          }
-        }
-      }
 
-      if (created.length === 0) {
-        if (folderAutoCreated) {
-          workspaceState.folders = workspaceState.folders.filter(f => f.id !== folderId);
-          workspaceState.activeFolderId = prevActiveFolderId;
-          workspaceState.activeNoteId = prevActiveNoteId;
-          reindexFolders();
+        const wrapEl = document.getElementById("wrap");
+        if (wrapEl && wrapEl.classList && wrapEl.classList.contains("reading-only")) {
+          wrapEl.classList.remove("reading-only");
+        }
+        if (workspaceState && workspaceState.ui && workspaceState.ui.readingOnly) {
+          workspaceState.ui.readingOnly = false;
           saveWorkspaceIndex();
         }
-        syncWorkspaceView();
-        storageWarned = true;
-        const failedLabel = failedQuotaFiles.length === 1
-          ? failedQuotaFiles[0]
-          : `${failedQuotaFiles.length} file(s) (${failedQuotaFiles.slice(0, 2).join(", ")}${failedQuotaFiles.length > 2 ? ", …" : ""})`;
-        showToast(`⚠️ Storage quota exceeded — could not import ${failedLabel}.`, 5000);
-        return [];
-      }
 
-      const wrapEl = document.getElementById("wrap");
-      if (wrapEl && wrapEl.classList && wrapEl.classList.contains("reading-only")) {
-        wrapEl.classList.remove("reading-only");
-      }
-      if (workspaceState && workspaceState.ui && workspaceState.ui.readingOnly) {
-        workspaceState.ui.readingOnly = false;
-        saveWorkspaceIndex();
-      }
+        const lastCreated = created[created.length - 1];
+        if (lastCreated) {
+          await selectNote(lastCreated.id);
+        }
 
-      const lastCreated = created[created.length - 1];
-      if (lastCreated) {
-        await selectNote(lastCreated.id);
-      }
-
-      if (failedQuotaFiles.length > 0) {
-        storageWarned = true;
-        const failedLabel = failedQuotaFiles.length === 1
-          ? failedQuotaFiles[0]
-          : `${failedQuotaFiles.length} file(s) (${failedQuotaFiles.slice(0, 2).join(", ")}${failedQuotaFiles.length > 2 ? ", …" : ""})`;
-        const skippedNote = rejectedCount > 0 ? `; skipped ${rejectedCount} unsupported` : "";
-        showToast(`⚠️ Imported ${created.length} file(s); storage quota exceeded — could not import ${failedLabel}${skippedNote}.`, 5000);
-      } else if (lastCreated && volatileNoteContents.has(lastCreated.id)) {
-        storageWarned = true;
-        showToast("⚠️ Imported in memory only — browser storage quota exceeded; export notes before closing.", 5000);
-      } else if (created.length === 1 && rejectedCount === 0) {
-        showToast(`✓ Imported ${created[0].title}`, 3500);
-      } else if (rejectedCount === 0) {
-        showToast(`✓ Imported ${created.length} files.`, 3500);
-      } else {
-        showToast(`✓ Imported ${created.length} file(s); skipped ${rejectedCount} unsupported file(s).`, 4000);
-      }
-      return created;
+        if (control.cancelled) {
+          showToast(`Import cancelled — saved ${created.length} of ${totalFiles} files.`, 4500);
+        } else if (failedQuotaFiles.length > 0) {
+          storageWarned = true;
+          const failedLabel = failedQuotaFiles.length === 1
+            ? failedQuotaFiles[0]
+            : `${failedQuotaFiles.length} file(s) (${failedQuotaFiles.slice(0, 2).join(", ")}${failedQuotaFiles.length > 2 ? ", …" : ""})`;
+          const skippedNote = rejectedCount > 0 ? `; skipped ${rejectedCount} unsupported` : "";
+          showToast(`⚠️ Imported ${created.length} file(s); storage quota exceeded — could not import ${failedLabel}${skippedNote}.`, 5000);
+        } else if (lastCreated && volatileNoteContents.has(lastCreated.id)) {
+          storageWarned = true;
+          showToast("⚠️ Imported in memory only — browser storage quota exceeded; export notes before closing.", 5000);
+        } else if (created.length === 1 && rejectedCount === 0) {
+          showToast(`✓ Imported ${created[0].title}`, 3500);
+        } else if (rejectedCount === 0) {
+          showToast(`✓ Imported ${created.length} files.`, 3500);
+        } else {
+          showToast(`✓ Imported ${created.length} file(s); skipped ${rejectedCount} unsupported file(s).`, 4000);
+        }
+        return created;
       } finally {
+        if (workerClient) {
+          workerClient.terminate();
+          workerClient = null;
+        }
+        if (activeImportControl === control) {
+          activeImportControl = null;
+        }
+        updateImportProgressUi(false);
         importCompletionSeq++;
         if (typeof document !== "undefined" && document.body) {
           if (typeof document.body.removeAttribute === "function") {
@@ -9172,6 +9989,17 @@ ${bodyTex}
         });
         fileInput.addEventListener("cancel", () => {
           pendingImportContext = null;
+        });
+      }
+
+      const folderInput = document.getElementById("folderInput");
+      if (folderInput && folderInput.addEventListener) {
+        folderInput.addEventListener("change", async function() {
+          const files = Array.from(this.files || []);
+          this.value = "";
+          if (files.length > 0) {
+            await importMarkdownFiles(files, null);
+          }
         });
       }
 
@@ -9214,9 +10042,9 @@ ${bodyTex}
         e.preventDefault();
         dragDepth = 0;
         dropOverlay.classList.remove("active");
-        const files = Array.from(e.dataTransfer.files || []);
-        if (files.length > 0) {
-          await importMarkdownFiles(files, null);
+        const droppedEntries = await collectDroppedFileEntries(e.dataTransfer);
+        if (droppedEntries.length > 0) {
+          await importMarkdownFiles(droppedEntries, null);
         }
       });
     }
@@ -9593,6 +10421,7 @@ ${bodyTex}
           this.value = val.substring(0, start) + "  " + val.substring(end);
           this.selectionStart = this.selectionEnd = start + 2;
         }
+        scheduleActiveNoteSave(300);
         renderPreview();
         return;
       }
@@ -9606,6 +10435,7 @@ ${bodyTex}
         }
         if (e.key === "Enter") {
           e.preventDefault();
+          flushActiveNoteSave(true);
           renderPreview();
           return;
         }
@@ -9635,6 +10465,7 @@ ${bodyTex}
       textarea.value = val.substring(0, start) + before + selected + after + val.substring(end);
       textarea.selectionStart = start + before.length;
       textarea.selectionEnd = end + before.length;
+      scheduleActiveNoteSave(300);
       renderPreview();
     }
 
@@ -9650,6 +10481,7 @@ ${bodyTex}
 
       input.value = before + insertText + after;
       input.selectionStart = input.selectionEnd = before.length + padBefore.length + snippet.length;
+      scheduleActiveNoteSave(300);
       renderPreview();
       input.focus();
       showToast("✓ Template snippet inserted.");
@@ -9998,6 +10830,7 @@ ${bodyTex}
       }
       if (cmd === 'toggle-sidebar') { toggleLibrarySidebar(); return; }
       if (cmd === 'open-file') { triggerFileOpen(); return; }
+      if (cmd === 'import-folder') { triggerFolderImport(); return; }
       if (cmd === 'toggle-theme') { toggleTheme(); return; }
       if (!hasNote) return;
       if (cmd === 'toggle-outline') toggleOutline();
@@ -10240,19 +11073,21 @@ ${bodyTex}
       }
       if (workspaceState && workspaceState.activeNoteId) {
         if (len <= 20000) {
-          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
+          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, false);
         } else {
           const targetId = workspaceState.activeNoteId;
           window.__titleSyncTimer = setTimeout(() => {
             window.__titleSyncTimer = null;
             if (workspaceState && workspaceState.activeNoteId === targetId) {
-              syncNoteTitleFromContent(targetId, input.value, true);
+              syncNoteTitleFromContent(targetId, input.value, false);
             }
           }, 180);
         }
       }
-      hasPendingInputSave = true;
-      saveDot.classList.add("saving");
+      // Decoupled async save debounce (~300 ms) independent of preview render
+      scheduleActiveNoteSave(300);
+
+      // Independent preview render debounce
       if (window.__inputTimer) {
         clearTimeout(window.__inputTimer);
         window.__inputTimer = null;
@@ -10265,13 +11100,9 @@ ${bodyTex}
           window.__titleSyncTimer = null;
         }
         if (workspaceState && workspaceState.activeNoteId && len > 20000) {
-          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
+          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, false);
         }
-        try {
-          await renderPreview();
-        } finally {
-          saveDot.classList.remove("saving");
-        }
+        await renderPreview();
       }, delay);
     });
 
@@ -10312,6 +11143,13 @@ ${bodyTex}
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       window.addEventListener("beforeunload", () => flushActiveNoteSave(true));
       window.addEventListener("pagehide", () => flushActiveNoteSave(true));
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          flushActiveNoteSave(true);
+        }
+      });
     }
 
     // Initial load (IndexedDB primary in browser; synchronous localStorage fallback if IDB unavailable)

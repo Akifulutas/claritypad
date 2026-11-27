@@ -1272,5 +1272,92 @@ export function buildTier2Tests({ fixturesDir }) {
         }
       },
     },
+    {
+      id: 'T2-F6-07',
+      tier: 2,
+      feature: 'F6',
+      title: 'Bulk import preserves subfolders, virtualizes 100+ sidebar note list, and flushes decoupled saves on visibilitychange',
+      async run({ createPage, baseUrl }) {
+        const { app, close } = await createPage();
+        try {
+          await app.open(baseUrl);
+
+          // 1. Subfolder hierarchy import via relativePath entries (simulating folder drag-drop / webkitdirectory)
+          const hierResult = await app.page.evaluate(async () => {
+            const mkFile = (name, rel, body) => ({
+              file: new File([body], name, { type: 'text/markdown' }),
+              relativePath: rel,
+            });
+            const entries = [
+              mkFile('overview.md', 'CS101/overview.md', '# CS101 Overview\nCourse syllabus'),
+              mkFile('week1.md', 'CS101/Week1/week1.md', '# Week 1\nBig-O analysis'),
+              mkFile('week2.md', 'CS101/Week2/week2.md', '# Week 2\nRecurrence relations'),
+            ];
+            await importMarkdownFiles(entries, null);
+            const ws = getWorkspaceState();
+            return {
+              folderNames: ws.folders.map(f => f.name),
+              noteCount: ws.notes.length,
+            };
+          });
+          assert.ok(hierResult.folderNames.includes('CS101'), `Missing CS101 folder: ${JSON.stringify(hierResult.folderNames)}`);
+          assert.ok(hierResult.folderNames.includes('CS101/Week1'), `Missing CS101/Week1 folder: ${JSON.stringify(hierResult.folderNames)}`);
+          assert.ok(hierResult.folderNames.includes('CS101/Week2'), `Missing CS101/Week2 folder: ${JSON.stringify(hierResult.folderNames)}`);
+          assert.equal(hierResult.noteCount, 3);
+
+          // 2. Bulk import 120 files into CS101 -> verify sidebar list virtualization keeps rendered DOM rows bounded
+          const virtMetrics = await app.page.evaluate(async () => {
+            const ws = getWorkspaceState();
+            const csFolder = ws.folders.find(f => f.name === 'CS101');
+            const files = [];
+            for (let i = 1; i <= 120; i++) {
+              files.push(new File([`# Lecture ${i}\n\nNotes for lecture ${i}.`], `lecture_${String(i).padStart(3, '0')}.md`, { type: 'text/markdown' }));
+            }
+            await importMarkdownFiles(files, { folderId: csFolder.id });
+            const list = document.getElementById('noteList');
+            const scroller = list.parentElement;
+            const initialRendered = list.querySelectorAll('[data-note-id]').length;
+            const totalAttr = list.getAttribute('data-total-items');
+            const isVirt = list.getAttribute('data-virtualized');
+            const initialScrollTop = scroller.scrollTop;
+
+            // Scroll to top -> row 0 (overview.md) should become rendered
+            scroller.scrollTop = 0;
+            scroller.dispatchEvent(new Event('scroll'));
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const topTitles = Array.from(list.querySelectorAll('[data-note-id] [data-role="note-title"]')).map(el => el.textContent.trim());
+            const topRendered = list.querySelectorAll('[data-note-id]').length;
+
+            return {
+              initialRendered,
+              topRendered,
+              totalAttr,
+              isVirt,
+              initialScrollTop,
+              hasTopNote: topTitles.includes('overview.md'),
+            };
+          });
+          assert.equal(virtMetrics.isVirt, 'true', 'Sidebar note list should activate virtualization for >60 notes');
+          assert.equal(virtMetrics.totalAttr, '121');
+          assert.ok(virtMetrics.initialRendered < 55, `Expected bounded virtual DOM (<55 rows), got ${virtMetrics.initialRendered}`);
+          assert.ok(virtMetrics.topRendered < 55, `Expected bounded virtual DOM after scroll (<55 rows), got ${virtMetrics.topRendered}`);
+          assert.equal(virtMetrics.hasTopNote, true, 'Scrolling to top of virtualized list should materialize first note');
+
+          // 3. Decoupled save flushes on visibilitychange -> hidden and survives reload
+          await app.page.evaluate(() => {
+            const el = document.getElementById('input');
+            el.value = '# Visibility Flushed Note\n\nSaved via visibilitychange hidden event.';
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+          await app.reload();
+          assert.ok((await app.getEditorValue()).includes('Saved via visibilitychange hidden event.'));
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
+      },
+    },
   ];
 }

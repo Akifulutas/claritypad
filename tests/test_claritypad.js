@@ -2255,8 +2255,168 @@ function runAllTests(htmlFilePath) {
       vmFb.elements.undoToastMessage.textContent.toLowerCase().includes("indexeddb");
   })();
 
+  // 8. Faz 2 — Decoupled save (separate debounce, visibilitychange flush, zero read-back), folder hierarchy & cancelable bulk import
+  let faz2DecoupledSaveOk = false;
+  let faz2FolderAndCancelImportOk = false;
+  const faz2Promise = (async () => {
+    // 8A. Decoupled save: renderPreview() does NOT write to IDB, input schedules __saveTimer separately, visibilitychange flushes immediately without read-back
+    const backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const docListeners = {};
+    const f2Vm = bootIdbSandbox({}, createMockIndexedDb(backing));
+    // Re-boot with custom visibilityState/document listener capture
+    const fakeTimers = new Map();
+    let timerSeq = 500;
+    const inputListeners = {};
+    const visState = { value: "visible" };
+    const mkEl = (id) => {
+      const cls = new Set();
+      return {
+        id, value: "", innerHTML: "", textContent: "", hidden: false, style: {}, dataset: {},
+        scrollTop: 0, scrollHeight: 1000, clientHeight: 600, children: [],
+        classList: { add: c => cls.add(c), remove: c => cls.delete(c), toggle: (c, f) => (f === undefined ? (cls.has(c) ? cls.delete(c) : cls.add(c)) : (f ? cls.add(c) : cls.delete(c))), contains: c => cls.has(c) },
+        setAttribute: () => {}, getAttribute: () => null, removeAttribute: () => {},
+        addEventListener: (ev, fn) => { if (id === "input") { (inputListeners[ev] = inputListeners[ev] || []).push(fn); } },
+        querySelector: () => null, querySelectorAll: () => [], focus: () => {},
+        appendChild: () => {}, insertBefore: () => {}, removeChild: () => {}
+      };
+    };
+    const els = {
+      input: mkEl("input"), preview: mkEl("preview"), previewShell: mkEl("previewShell"),
+      saveDot: mkEl("saveDot"), mathStatusDot: mkEl("mathStatusDot"), mathErrorBtn: mkEl("mathErrorBtn"),
+      undoToast: mkEl("undoToast"), undoToastMessage: mkEl("undoToastMessage"), undoBtnAction: mkEl("undoBtnAction"),
+      importProgressBar: mkEl("importProgressBar"), importProgressText: mkEl("importProgressText"),
+      importProgressFill: mkEl("importProgressFill"), importCancelBtn: mkEl("importCancelBtn"),
+      storageEstimateValue: mkEl("storageEstimateValue"), storageInfoBtn: mkEl("storageInfoBtn")
+    };
+    const winObj = {
+      innerWidth: 1440, innerHeight: 900,
+      MathJax: { typesetClear: () => {}, typesetPromise: async () => {} },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      requestAnimationFrame: fn => fn(),
+      addEventListener: () => {},
+      indexedDB: createMockIndexedDb(backing)
+    };
+    const docObj = {
+      title: "ClarityPad",
+      get visibilityState() { return visState.value; },
+      getElementById: id => els[id] || mkEl(id),
+      addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+      querySelector: () => ({ innerHTML: "" }),
+      querySelectorAll: () => [],
+      createElement: tag => mkEl(tag),
+      body: mkEl("body")
+    };
+    const sb2 = {
+      window: winObj,
+      indexedDB: winObj.indexedDB,
+      document: docObj,
+      localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} },
+      marked: { setOptions: () => {}, parse: md => `<p>${md}</p>` },
+      DOMPurify: { sanitize: h => h },
+      navigator: { clipboard: { writeText: async () => {} }, storage: { persist: async () => true, estimate: async () => ({ usage: 1024, quota: 1024 * 1024 }) } },
+      setTimeout: (fn, ms) => { const id = timerSeq++; fakeTimers.set(id, { fn, ms }); return id; },
+      clearTimeout: id => { fakeTimers.delete(id); },
+      console,
+      MathJax: winObj.MathJax
+    };
+    vm.createContext(sb2);
+    vm.runInContext(scriptContent, sb2);
+    for (let i = 0; i < 60 && !sb2.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await sb2.window.__waitStorageIdle();
+
+    const fld = sb2.createFolder("Notes");
+    const n1 = sb2.createNote(fld.id, { title: "Decoupled", titleManual: true, content: "Initial Body" });
+    await sb2.window.__waitStorageIdle();
+    backing.contentGets.length = 0;
+
+    // 1. Calling renderPreview() directly must NOT persist edited input.value to IndexedDB
+    els.input.value = "Edited via renderPreview only";
+    await sb2.renderPreview();
+    await sb2.window.__waitStorageIdle();
+    const renderDidNotWrite = backing.stores.get("contents").get(n1.id).content === "Initial Body";
+
+    // 2. Firing input event arms __saveTimer (~300ms) separately from __inputTimer
+    els.input.value = "Edited via input event";
+    (inputListeners.input || []).forEach(fn => fn());
+    const bothTimersArmed = Boolean(winObj.__saveTimer && winObj.__inputTimer && winObj.__saveTimer !== winObj.__inputTimer);
+
+    // 3. Firing visibilitychange -> hidden flushes pending save immediately & updates IDB without any content read-back
+    visState.value = "hidden";
+    (docListeners.visibilitychange || []).forEach(fn => fn());
+    await sb2.window.__waitStorageIdle();
+    const flushedOnHide =
+      backing.stores.get("contents").get(n1.id).content === "Edited via input event" &&
+      winObj.__saveTimer === null &&
+      backing.contentGets.length === 0;
+
+    // 4. Saving identical content again skips write & does zero read-back
+    const prevUpdated = sb2.getWorkspaceState().notes.find(n => n.id === n1.id).updatedAt;
+    sb2.saveNoteContent(n1.id, "Edited via input event");
+    await sb2.window.__waitStorageIdle();
+    const zeroReadBackDedup =
+      backing.contentGets.length === 0 &&
+      sb2.getWorkspaceState().notes.find(n => n.id === n1.id).updatedAt === prevUpdated;
+
+    faz2DecoupledSaveOk = renderDidNotWrite && bothTimersArmed && flushedOnHide && zeroReadBackDedup;
+
+    // 8B. Folder hierarchy preservation (webkitRelativePath) + mid-batch cancelActiveImport()
+    const impBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const impVm = bootIdbSandbox({}, createMockIndexedDb(impBacking));
+    for (let i = 0; i < 60 && !impVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+
+    const mkRelFile = (name, relPath, body) => ({
+      name,
+      size: body.length,
+      type: "text/markdown",
+      webkitRelativePath: relPath,
+      text: async () => body
+    });
+    const hierarchyFiles = [
+      mkRelFile("syllabus.md", "Courses/syllabus.md", "# Syllabus\nOverview"),
+      mkRelFile("lec1.md", "Courses/Math/lec1.md", "# Calculus\nIntegrals"),
+      mkRelFile("lab1.md", "Courses/Physics/lab1.md", "# Optics\nLenses")
+    ];
+    const impCreated = await impVm.sb.importMarkdownFiles(hierarchyFiles, null);
+    await impVm.sb.window.__waitStorageIdle();
+    const wsHier = impVm.sb.getWorkspaceState();
+    const rootFld = wsHier.folders.find(f => f.name === "Courses");
+    const mathFld = wsHier.folders.find(f => f.name === "Courses/Math");
+    const physFld = wsHier.folders.find(f => f.name === "Courses/Physics");
+    const hierarchyOk =
+      impCreated.length === 3 &&
+      Boolean(rootFld && mathFld && physFld) &&
+      mathFld.parentId === rootFld.id &&
+      physFld.parentId === rootFld.id &&
+      wsHier.notes.find(n => n.title === "lec1.md").folderId === mathFld.id &&
+      wsHier.notes.find(n => n.title === "lab1.md").folderId === physFld.id;
+
+    // Cancel after first 50-file batch out of 120 files
+    let readCount = 0;
+    const cancelFiles = Array.from({ length: 120 }, (_, idx) => ({
+      name: `bulk_${idx}.md`,
+      size: 64,
+      type: "text/markdown",
+      text: async () => {
+        readCount++;
+        if (readCount === 55) impVm.sb.cancelActiveImport();
+        return `# Bulk ${idx}\nBody content ${idx}`;
+      }
+    }));
+    const beforeCancelCount = impVm.sb.getWorkspaceState().notes.length;
+    const partialCancel = await impVm.sb.importMarkdownFiles(cancelFiles, { folderId: rootFld.id });
+    await impVm.sb.window.__waitStorageIdle();
+    const cancelOk =
+      partialCancel.length >= 50 &&
+      partialCancel.length < 120 &&
+      impVm.sb.getWorkspaceState().notes.length === beforeCancelCount + partialCancel.length &&
+      impVm.elements.undoToastMessage.textContent.toLowerCase().includes("cancel");
+
+    faz2FolderAndCancelImportOk = hierarchyOk && cancelOk;
+    void f2Vm;
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -2276,6 +2436,8 @@ function runAllTests(htmlFilePath) {
     test("IndexedDB creates 5 stores, migrates & verifies localStorage before cleanup, and loads only active content on startup", idbMigrationAndStartupOk);
     test("Interrupted IndexedDB migration preserves localStorage and resumes cleanly on next load", idbMigrationCrashSafetyOk);
     test("Unavailable IndexedDB displays warning toast and falls back seamlessly to localStorage", idbUnavailableFallbackOk);
+    test("Save is decoupled from renderPreview, uses separate debounce, flushes on visibilitychange, and avoids content read-back", faz2DecoupledSaveOk);
+    test("importMarkdownFiles preserves subfolder hierarchy via webkitRelativePath and supports mid-import cancellation", faz2FolderAndCancelImportOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
