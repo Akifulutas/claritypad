@@ -427,10 +427,14 @@ function runAllTests(htmlFilePath) {
     html.includes(".callout-note") && html.includes(".callout-tip") && html.includes(".callout-warning")
   );
 
-  // --- SUITE 17: Token Estimation & Copy LaTeX Data Attribute ---
-  console.log(`\n[Suite 17: Token Estimation & Copy LaTeX Attribute]`);
-  test("Token estimator is present in HTML telemetry/stats",
-    html.includes("tokenCount") && html.includes("Math.round(chars / 3.8)")
+  // --- SUITE 17: Clean Pane Footer Removal & Copy LaTeX Data Attribute ---
+  console.log(`\n[Suite 17: Minimal Panes & Copy LaTeX Attribute]`);
+  test("Redundant bottom pane stats/hint footers are removed for distraction-free workspace",
+    !html.includes('id="wordCount"') &&
+    !html.includes('id="charCount"') &&
+    !html.includes('id="tokenCount"') &&
+    !html.includes('id="readTime"') &&
+    !html.includes('<div class="hint">')
   );
   test("Display math containers include data-tex attribute for 1-click clipboard copy",
     html.includes('data-tex="') && html.includes(".math-copy-btn")
@@ -575,8 +579,12 @@ function runAllTests(htmlFilePath) {
     `Result: ${convertedRichTex}`
   );
 
-  test("Toolbar Math Alignment select dropdown is removed without breaking More Menu alignment toggle",
-    !html.includes('id="mathAlign"') && !html.includes("<select") && html.includes("id=\"mathAlignBtn\"")
+  test("Math Alignment select dropdown and verbose More Menu parser/align toggles are removed cleanly",
+    !html.includes('id="mathAlign"') &&
+    !html.includes("<select") &&
+    !html.includes('id="mathAlignBtn"') &&
+    !html.includes('id="mdModeBtn"') &&
+    typeof sandbox.cycleMathAlign === "function"
   );
 
   let toggledCenterOk = false;
@@ -715,14 +723,637 @@ function runAllTests(htmlFilePath) {
     !html.includes(".callout::before")
   );
 
-  console.log(`\n======================================================`);
-  console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
-  console.log(`======================================================\n`);
+  // Helper for v6.0 Workspace, Empty State, Folder & Reload Persistence Suites (21-25)
+  function bootWorkspaceSandbox(seedStorage = {}, opts = {}) {
+    const storageData = seedStorage;
+    const storageApi = {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(storageData, k) ? storageData[k] : null),
+      setItem: (k, v) => {
+        if (typeof opts.onSetItem === "function") opts.onSetItem(k, String(v));
+        storageData[k] = String(v);
+      },
+      removeItem: (k) => { delete storageData[k]; }
+    };
+    const makeEl = (id, extra = {}) => {
+      const classes = new Set(extra.initialClasses || []);
+      const attrs = Object.assign({}, extra.initialAttrs || {});
+      return Object.assign({
+        id,
+        value: '',
+        innerHTML: '',
+        textContent: '',
+        hidden: Boolean(extra.hidden),
+        style: {},
+        scrollTop: 0,
+        scrollHeight: 1000,
+        clientHeight: 400,
+        dataset: {},
+        classList: {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          toggle: (c, force) => {
+            if (force === undefined) {
+              if (classes.has(c)) classes.delete(c);
+              else classes.add(c);
+            } else if (force) {
+              classes.add(c);
+            } else {
+              classes.delete(c);
+            }
+          },
+          contains: (c) => classes.has(c)
+        },
+        setAttribute: (k, v) => { attrs[k] = String(v); },
+        getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+        addEventListener: () => {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        focus: () => {}
+      }, extra);
+    };
 
-  return { passed, failed, total: passed + failed, failures };
+    const wsElements = {
+      input: makeEl('input', { selectionStart: 0, selectionEnd: 0 }),
+      preview: makeEl('preview'),
+      previewShell: makeEl('previewShell', { scrollHeight: 2200 }),
+      syncScroll: makeEl('syncScroll', { initialClasses: ['toggle-btn', 'desktop-only', 'active'], initialAttrs: { 'aria-pressed': 'true' } }),
+      moreMenu: makeEl('moreMenu'),
+      moreButton: makeEl('moreButton'),
+      wrap: makeEl('wrap'),
+      appShell: makeEl('appShell', { hidden: true }),
+      librarySidebar: makeEl('librarySidebar', { hidden: true }),
+      sidebarBackdrop: makeEl('sidebarBackdrop', { hidden: true }),
+      libraryToggleBtn: makeEl('libraryToggleBtn', { hidden: true, initialClasses: ['toggle-btn', 'icon-btn', 'active'] }),
+      workspaceEmptyState: makeEl('workspaceEmptyState', { hidden: true }),
+      folderEmptyState: makeEl('folderEmptyState', { hidden: true }),
+      folderEmptyStateTitle: makeEl('folderEmptyStateTitle'),
+      activeFilePill: makeEl('activeFilePill'),
+      saveDot: makeEl('saveDot'),
+      mathStatusDot: makeEl('mathStatusDot', { title: '' }),
+      mathErrorBtn: makeEl('mathErrorBtn', { hidden: true }),
+      copied: makeEl('copied'),
+      'mathjax-script': makeEl('mathjax-script'),
+      charCount: makeEl('charCount'),
+      wordCount: makeEl('wordCount'),
+      cmdInput: makeEl('cmdInput'),
+      undoToast: makeEl('undoToast'),
+      undoToastMessage: makeEl('undoToastMessage'),
+      undoBtnAction: makeEl('undoBtnAction')
+    };
+
+    const wsDocument = {
+      title: 'ClarityPad',
+      getElementById: (id) => wsElements[id] || makeEl(id),
+      addEventListener: () => {},
+      querySelector: () => ({ innerHTML: '' }),
+      querySelectorAll: () => [],
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(),
+        classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+        appendChild: () => {},
+        setAttribute: () => {},
+        getAttribute: () => '',
+        style: {}
+      }),
+      body: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } }
+    };
+
+    const wsWindow = {
+      innerWidth: 1440,
+      innerHeight: 900,
+      MathJax: { typesetClear: () => {}, typesetPromise: async () => {} },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      requestAnimationFrame: (fn) => setTimeout(fn, 16),
+      addEventListener: () => {}
+    };
+
+    const wsSandbox = {
+      window: wsWindow,
+      document: wsDocument,
+      localStorage: storageApi,
+      marked: { setOptions: () => {}, parse: (md) => `<p>${md}</p>` },
+      DOMPurify: { sanitize: (h) => h },
+      navigator: { clipboard: { writeText: async () => {} } },
+      setTimeout,
+      clearTimeout,
+      console,
+      MathJax: wsWindow.MathJax
+    };
+
+    vm.createContext(wsSandbox);
+    vm.runInContext(scriptContent, wsSandbox);
+    return { sandbox: wsSandbox, elements: wsElements, storageData };
+  }
+
+  // --- SUITE 21: Clean Empty State & Recovery (R3) ---
+  console.log(`\n[Suite 21: Clean Empty State & Recovery]`);
+  const freshVm = bootWorkspaceSandbox({});
+  const freshState = freshVm.sandbox.getWorkspaceState();
+  test("Fresh boot initializes zero folders, zero notes, and zero sample content",
+    freshState.folders.length === 0 &&
+    freshState.notes.length === 0 &&
+    freshState.activeFolderId === null &&
+    freshState.activeNoteId === null &&
+    freshVm.elements.input.value === "" &&
+    freshVm.elements.workspaceEmptyState.hidden === false &&
+    freshVm.elements.librarySidebar.hidden === true &&
+    freshVm.elements.appShell.hidden === true
+  );
+
+  test("Empty state & unified Apple Notes 2-column library DOM contracts exist cleanly with zero <select>",
+    html.includes('id="workspaceEmptyState"') &&
+    html.includes('id="emptyAddContentBtn"') &&
+    html.includes('id="emptyImportBtn"') &&
+    !html.includes('class="empty-state-shortcuts"') &&
+    !html.includes('class="empty-state-subtitle"') &&
+    html.includes('id="folderEmptyState"') &&
+    !html.includes('id="folderAddContentBtn"') &&
+    !html.includes('id="folderImportBtn"') &&
+    html.includes('id="allNotesBtn"') &&
+    html.includes('id="librarySearchInput"') &&
+    html.includes('id="headerAddContentBtn"') &&
+    html.includes('id="headerImportBtn"') &&
+    html.includes('id="findToggleBtn"') &&
+    !html.includes('id="sidebarAddContentBtn"') &&
+    !html.includes('id="sidebarImportBtn"') &&
+    !html.includes('id="addContentModal"') &&
+    !html.includes('id="addContentNoteTitle"') &&
+    !html.includes("<select")
+  );
+
+  // When existing notes are present on launch, loadWorkspace auto-opens the topmost note even if activeNoteId was null
+  const seedTopNote = {
+    version: 1,
+    activeFolderId: "fld_empty",
+    activeNoteId: null,
+    ui: { sidebarOpen: true, sidebarView: "folder" },
+    folders: [
+      { id: "fld_empty", name: "Empty", order: 0, createdAt: 1000, updatedAt: 1000 },
+      { id: "fld_docs", name: "Docs", order: 1, createdAt: 2000, updatedAt: 2000 }
+    ],
+    notes: [
+      { id: "nte_top", folderId: "fld_docs", title: "Top Note", titleManual: false, kind: "text-note", sourceFileName: "", order: 0, createdAt: 3000, updatedAt: 3000 }
+    ]
+  };
+  const autoOpenVm = bootWorkspaceSandbox({
+    clarityPadWorkspace: JSON.stringify(seedTopNote),
+    clarityPadNote_nte_top: "# Top Note\n\nBody"
+  });
+  const autoOpenState = autoOpenVm.sandbox.getWorkspaceState();
+  test("Launching with stored notes auto-selects the topmost note instead of stranding on an empty folder",
+    autoOpenState.activeNoteId === "nte_top" &&
+    autoOpenState.activeFolderId === "fld_docs" &&
+    autoOpenVm.elements.input.value === "# Top Note\n\nBody"
+  );
+
+  const wsOnlyLegacyVm = bootWorkspaceSandbox({ clarityPadText: "   \n\t  " });
+  const wsOnlyState = wsOnlyLegacyVm.sandbox.getWorkspaceState();
+  test("Whitespace-only legacy clarityPadText stays in clean empty state",
+    wsOnlyState.folders.length === 0 && wsOnlyState.notes.length === 0
+  );
+
+  const corruptWsVm = bootWorkspaceSandbox({ clarityPadWorkspace: "{corrupt-json" });
+  const corruptWsState = corruptWsVm.sandbox.getWorkspaceState();
+  test("Corrupt clarityPadWorkspace JSON recovers gracefully to clean empty state",
+    corruptWsState.folders.length === 0 && corruptWsState.notes.length === 0
+  );
+
+  // --- SUITE 22: Folder CRUD, Switching, Rename & 5s Undo (R2) ---
+  console.log(`\n[Suite 22: Folder CRUD, Switching, Rename & 5s Undo]`);
+  const folderVm = bootWorkspaceSandbox({});
+  const fCalc = folderVm.sandbox.createFolder("Calculus");
+  const fAlgo = folderVm.sandbox.createFolder("Algorithms", { select: false });
+  let fState = folderVm.sandbox.getWorkspaceState();
+  test("createFolder creates multiple ordered folders and reveals workspace shell",
+    fState.folders.length === 2 &&
+    fState.folders[0].name === "Calculus" &&
+    fState.folders[1].name === "Algorithms" &&
+    folderVm.elements.appShell.hidden === false &&
+    folderVm.elements.librarySidebar.hidden === false
+  );
+
+  const renamedOk = folderVm.sandbox.renameFolder(fCalc.id, "Linear Algebra");
+  const blankRenameRejected = folderVm.sandbox.renameFolder(fCalc.id, "   \t  ") === false;
+  fState = folderVm.sandbox.getWorkspaceState();
+  test("renameFolder updates name and rejects blank/whitespace names",
+    renamedOk && blankRenameRejected && fState.folders[0].name === "Linear Algebra"
+  );
+
+  folderVm.sandbox.createNote(fCalc.id, { title: "Matrices", content: "# Matrices\n\n$$Ax = b$$" });
+  folderVm.sandbox.selectFolder(fAlgo.id);
+  fState = folderVm.sandbox.getWorkspaceState();
+  test("Switching to an empty folder sets activeNoteId to null and shows #folderEmptyState",
+    fState.activeFolderId === fAlgo.id &&
+    fState.activeNoteId === null &&
+    folderVm.elements.folderEmptyState.hidden === false &&
+    folderVm.elements.folderEmptyStateTitle.textContent.includes("Algorithms") &&
+    folderVm.elements.input.value === ""
+  );
+
+  folderVm.sandbox.deleteFolder(fCalc.id);
+  fState = folderVm.sandbox.getWorkspaceState();
+  const blockedLastFolderDelete = folderVm.sandbox.deleteFolder(fAlgo.id) === false && folderVm.sandbox.getWorkspaceState().folders.length === 1;
+  const noteRemovedFromStorage = Object.keys(folderVm.storageData).every(k => !k.startsWith("clarityPadNote_"));
+  folderVm.sandbox.handleUndo();
+  const restoredFolderState = folderVm.sandbox.getWorkspaceState();
+  const restoredNote = restoredFolderState.notes.find(n => n.title === "Matrices");
+  test("deleteFolder removes custom folder & note keys, protects sole remaining folder, and 5s Undo restores both",
+    fState.folders.length === 1 &&
+    blockedLastFolderDelete &&
+    noteRemovedFromStorage &&
+    restoredFolderState.folders.length === 2 &&
+    Boolean(restoredNote) &&
+    folderVm.sandbox.getNoteContent(restoredNote.id) === "# Matrices\n\n$$Ax = b$$"
+  );
+
+  // --- SUITE 23: .md Import, Text Notes & Non-Empty Legacy Migration (R2, R4) ---
+  console.log(`\n[Suite 23: .md Import, Text Notes & Legacy Migration]`);
+  const importVm = bootWorkspaceSandbox({});
+  const mockBinFile = { name: "diagram.png", type: "image/png", text: async () => "\u0000PNG" };
+  let binRejectedOk = false;
+  let mdImportedOk = false;
+  // Synchronously resolve async file helper via Promise microtask verification
+  const importCheckPromise = (async () => {
+    const binRes = await importVm.sandbox.importMarkdownFiles([mockBinFile], null);
+    const afterBin = importVm.sandbox.getWorkspaceState();
+    binRejectedOk = binRes.length === 0 && afterBin.folders.length === 0 && afterBin.notes.length === 0;
+
+    const targetFolder = importVm.sandbox.createFolder("Lectures");
+    const mockMdFile = {
+      name: "lecture1.md",
+      type: "text/markdown",
+      text: async () => "# Week 1\n\n$$\\int_a^b f(x)\\,dx$$"
+    };
+    const mockTxtFile = {
+      name: "notes.txt",
+      type: "text/plain",
+      text: async () => "Bare math: \\alpha + \\beta = \\gamma"
+    };
+    const imported = await importVm.sandbox.importMarkdownFiles([mockMdFile, mockTxtFile], { folderId: targetFolder.id });
+    const afterImport = importVm.sandbox.getWorkspaceState();
+    mdImportedOk =
+      imported.length === 2 &&
+      afterImport.notes[0].kind === "markdown-file" &&
+      afterImport.notes[0].sourceFileName === "lecture1.md" &&
+      afterImport.notes[1].title === "notes.txt" &&
+      importVm.sandbox.getNoteContent(imported[0].id).includes("$$\\int_a^b f(x)\\,dx$$");
+  })();
+
+  // --- SUITE 24 & 25 (Sync + Async Continuation Runner) ---
+  const legacySeedVm = bootWorkspaceSandbox({ clarityPadText: "# Legacy Study Note\n\n$$E = mc^2$$" });
+  const legacyState = legacySeedVm.sandbox.getWorkspaceState();
+  test("Non-empty legacy clarityPadText migrates once to General folder with extracted heading title",
+    legacyState.folders.length === 1 &&
+    legacyState.folders[0].name === "General" &&
+    legacyState.notes.length === 1 &&
+    legacyState.notes[0].title === "Legacy Study Note" &&
+    legacySeedVm.elements.input.value.includes("$$E = mc^2$$")
+  );
+  legacySeedVm.sandbox.deleteNote(legacyState.notes[0].id);
+  const afterDeleteReload = bootWorkspaceSandbox(legacySeedVm.storageData).sandbox.getWorkspaceState();
+  test("Deleting migrated note keeps General folder empty and does not resurrect legacy clarityPadText on reload",
+    afterDeleteReload.folders.length === 1 && afterDeleteReload.notes.length === 0
+  );
+
+  // --- SUITE 24: Rename, Within-Folder Reorder, Cross-Folder Move & Reload Persistence (R2) ---
+  console.log(`\n[Suite 24: Rename, Reorder, Cross-Folder Move & Reload Persistence]`);
+  const orgVm = bootWorkspaceSandbox({});
+  const fldInbox = orgVm.sandbox.createFolder("Inbox");
+  const fldArchive = orgVm.sandbox.createFolder("Archive", { select: false });
+  const nA = orgVm.sandbox.createNote(fldInbox.id, { title: "", content: "" });
+  const nAutoHeading = orgVm.sandbox.createNote(fldInbox.id, { title: "", content: "---\ntitle: Spec\n---\n\n<think>Thinking</think>\n\n# Derived Heading\n\nBody text", select: false });
+  const nAutoPlain = orgVm.sandbox.createNote(fldInbox.id, { title: "", content: "\n  Plain_First_Line_v2\nSecond line", select: false });
+
+  orgVm.sandbox.saveNoteContent(nA.id, "# Live First Line\n\nSome content");
+  const liveAfterFirstEdit = orgVm.sandbox.getWorkspaceState().notes.find(n => n.id === nA.id);
+  orgVm.sandbox.saveNoteContent(nA.id, "   \n  ");
+  const revertedToUntitled = orgVm.sandbox.getWorkspaceState().notes.find(n => n.id === nA.id);
+
+  orgVm.sandbox.deleteNote(nAutoHeading.id);
+  orgVm.sandbox.deleteNote(nAutoPlain.id);
+
+  const nB = orgVm.sandbox.createNote(fldInbox.id, { title: "Note B", content: "Body B" });
+  const nC = orgVm.sandbox.createNote(fldInbox.id, { title: "Note C", content: "Body C" });
+
+  const manualRenameOk = orgVm.sandbox.renameNote(nA.id, "Renamed Alpha");
+  orgVm.sandbox.saveNoteContent(nA.id, "# Different Line Should Not Overwrite");
+  const afterManualEdit = orgVm.sandbox.getWorkspaceState().notes.find(n => n.id === nA.id);
+
+  test("Blank note defaults to New Note, derives first-line title dynamically, and locks custom name after renameNote",
+    nA.title === "New Note" &&
+    nA.titleManual === false &&
+    nAutoHeading.title === "Derived Heading" &&
+    nAutoPlain.title === "Plain_First_Line_v2" &&
+    liveAfterFirstEdit.title === "Live First Line" &&
+    revertedToUntitled.title === "New Note" &&
+    manualRenameOk &&
+    afterManualEdit.title === "Renamed Alpha" &&
+    afterManualEdit.titleManual === true &&
+    orgVm.sandbox.renameNote(nA.id, "   ") === false &&
+    orgVm.sandbox.selectNote(nA.id) !== undefined &&
+    orgVm.elements.activeFilePill.textContent === "Renamed Alpha" &&
+    orgVm.sandbox.document.title.includes("Renamed Alpha") &&
+    orgVm.sandbox.getExportBaseName() === "Renamed Alpha"
+  );
+
+  // Also test clearNote() + handleUndo() preserving auto-derived title, persisted storage, and titleManual flag
+  const clearVm = bootWorkspaceSandbox({});
+  const fldClear = clearVm.sandbox.createFolder("ClearTest");
+  const nClear = clearVm.sandbox.createNote(fldClear.id, { content: "# Auto Clear Target\n\nBody" });
+  clearVm.elements.input.value = "# Auto Clear Target\n\nBody";
+  clearVm.sandbox.clearNote();
+  const afterClearState = clearVm.sandbox.getWorkspaceState().notes.find(n => n.id === nClear.id);
+  clearVm.sandbox.handleUndo();
+  const afterClearUndoState = clearVm.sandbox.getWorkspaceState().notes.find(n => n.id === nClear.id);
+  const reloadedAfterUndoVm = bootWorkspaceSandbox(clearVm.storageData);
+  const reloadedClearNote = reloadedAfterUndoVm.sandbox.getWorkspaceState().notes.find(n => n.id === nClear.id);
+  test("clearNote resets auto-titled note to New Note and Undo restores content, storage, and auto-title",
+    afterClearState.title === "New Note" &&
+    afterClearUndoState.title === "Auto Clear Target" &&
+    afterClearUndoState.titleManual === false &&
+    clearVm.elements.input.value === "# Auto Clear Target\n\nBody" &&
+    reloadedClearNote.title === "Auto Clear Target" &&
+    reloadedAfterUndoVm.elements.input.value === "# Auto Clear Target\n\nBody"
+  );
+
+  // Apple Notes two-column hierarchy helpers: snippet extraction, date grouping, direct compose, All Notes view
+  const appleVm = bootWorkspaceSandbox({});
+  const directFirstNote = appleVm.sandbox.createNewNoteDirectly();
+  const snippetSample = appleVm.sandbox.extractSnippetFromContent("# Heading Title\n\nBody summary line\nMore details", "Heading Title");
+  const yamlSnippet = appleVm.sandbox.extractSnippetFromContent("---\ntitle: Spec\n---\nActual Title\nSecond body line", "Actual Title");
+  const todayGroup = appleVm.sandbox.getDateGroupLabel(Date.now());
+  const olderGroup = appleVm.sandbox.getDateGroupLabel(Date.now() - 20 * 86400000);
+  appleVm.sandbox.selectAllNotesView();
+  const appleAfterAll = appleVm.sandbox.getWorkspaceState();
+  test("Apple Notes compose auto-creates Notes folder, switches to All Notes view, and extracts snippets/date groups",
+    Boolean(directFirstNote && directFirstNote.title === "New Note") &&
+    appleAfterAll.folders.length === 1 &&
+    appleAfterAll.folders[0].name === "Notes" &&
+    appleAfterAll.ui.sidebarView === "all" &&
+    snippetSample === "Body summary line More details" &&
+    yamlSnippet === "Second body line" &&
+    todayGroup === "Today" &&
+    olderGroup === "Older"
+  );
+
+  const clampedTop = orgVm.sandbox.reorderNoteInFolder(nA.id, -1, true) === false;
+  const movedDown = orgVm.sandbox.reorderNoteInFolder(nA.id, 1, true) === true;
+  const movedUp = orgVm.sandbox.reorderNoteInFolder(nC.id, -1, true) === true;
+  const inboxOrderAfterReorder = orgVm.sandbox.getWorkspaceState().notes
+    .filter(n => n.folderId === fldInbox.id)
+    .sort((a, b) => a.order - b.order)
+    .map(n => n.title);
+  test("reorderNoteInFolder clamps boundaries and maintains deterministic order",
+    clampedTop && movedDown && movedUp &&
+    JSON.stringify(inboxOrderAfterReorder) === JSON.stringify(["Note B", "Note C", "Renamed Alpha"])
+  );
+
+  const crossMoved = orgVm.sandbox.moveNoteToFolder(nB.id, fldArchive.id);
+  const postMoveState = orgVm.sandbox.getWorkspaceState();
+  const inboxOrders = postMoveState.notes.filter(n => n.folderId === fldInbox.id).sort((a, b) => a.order - b.order);
+  const archiveOrders = postMoveState.notes.filter(n => n.folderId === fldArchive.id).sort((a, b) => a.order - b.order);
+  test("moveNoteToFolder moves note across folders with contiguous 0..N-1 order in both folders",
+    crossMoved &&
+    inboxOrders.length === 2 && inboxOrders[0].order === 0 && inboxOrders[1].order === 1 &&
+    archiveOrders.length === 1 && archiveOrders[0].id === nB.id && archiveOrders[0].order === 0
+  );
+
+  // Flush pending editor change + collapse sidebar + enter reader mode, then reload in fresh VM
+  orgVm.sandbox.selectNote(nA.id);
+  orgVm.elements.input.value = "# Persisted Heading\n\n$$a^2 + b^2 = c^2$$";
+  orgVm.sandbox.flushActiveNoteSave();
+  orgVm.sandbox.toggleLibrarySidebar(false);
+  orgVm.sandbox.hideEditor();
+
+  const reloadedVm = bootWorkspaceSandbox(orgVm.storageData);
+  const reloadedState = reloadedVm.sandbox.getWorkspaceState();
+  test("Full workspace (folders, notes, titles, order, active IDs, sidebarOpen, readingOnly, content) persists across reload",
+    reloadedState.folders.length === 2 &&
+    reloadedState.activeFolderId === fldInbox.id &&
+    reloadedState.activeNoteId === nA.id &&
+    reloadedState.ui.sidebarOpen === false &&
+    reloadedState.ui.readingOnly === true &&
+    reloadedVm.elements.librarySidebar.hidden === true &&
+    reloadedVm.elements.wrap.classList.contains("reading-only") === true &&
+    reloadedVm.elements.input.value === "# Persisted Heading\n\n$$a^2 + b^2 = c^2$$"
+  );
+
+  // --- SUITE 25: Sidebar UI Contracts, Formatting Integration & Print Fixes (R2, R4) ---
+  console.log(`\n[Suite 25: Sidebar UI, Formatting Integration & Print Contracts]`);
+  test("Unified Apple Notes top chrome, sidebar, move popover, internal DnD MIME, shortcuts, and @media print rules are defined",
+    html.includes('id="librarySidebar"') &&
+    html.includes('id="libraryToggleBtn"') &&
+    html.includes('id="newFolderBtn"') &&
+    html.includes('id="folderList"') &&
+    html.includes('id="noteList"') &&
+    html.includes('id="headerAddContentBtn"') &&
+    html.includes('id="moveNotePopover"') &&
+    html.includes("application/x-claritypad-note") &&
+    html.includes('e.key === "F2"') &&
+    html.includes(".pane.input-pane") &&
+    html.includes("#librarySidebar, .library-sidebar")
+  );
+
+  const emptyStateTitleCssMatch = html.match(/\.empty-state-title\s*\{[^}]*\}/);
+  const folderEmptyStageCssMatch = html.match(/\.workspace-stage\s+\.folder-empty-state\s*\{[^}]*\}/);
+  const popoverFolderNameCssMatch = html.match(/\.popover-folder-btn\s+\[data-role="folder-name"\]\s*\{[^}]*\}/);
+  const noteFolderLabelCssMatch = html.match(/\.note-row-folder-label\s*\{[^}]*\}/);
+  const cmdShortcutCssMatch = html.match(/\.cmd-shortcut\s*\{[^}]*\}/);
+  const undoToastCssMatch = html.match(/\.undo-toast\s*\{[^}]*\}/);
+  test("Empty state titles wrap long unbreakable tokens and folder labels truncate without horizontal overflow",
+    Boolean(emptyStateTitleCssMatch && emptyStateTitleCssMatch[0].includes("overflow-wrap: anywhere") && emptyStateTitleCssMatch[0].includes("max-width: 100%")) &&
+    Boolean(folderEmptyStageCssMatch && folderEmptyStageCssMatch[0].includes("min-width: 0") && folderEmptyStageCssMatch[0].includes("max-width: 100%")) &&
+    Boolean(popoverFolderNameCssMatch && popoverFolderNameCssMatch[0].includes("text-overflow: ellipsis") && popoverFolderNameCssMatch[0].includes("overflow: hidden")) &&
+    Boolean(noteFolderLabelCssMatch && noteFolderLabelCssMatch[0].includes("text-overflow: ellipsis") && noteFolderLabelCssMatch[0].includes("overflow: hidden"))
+  );
+
+  test(".cmd-shortcut truncates long folder names and .undo-toast avoids vertical slide displacement",
+    Boolean(cmdShortcutCssMatch && cmdShortcutCssMatch[0].includes("max-width: 140px") && cmdShortcutCssMatch[0].includes("text-overflow: ellipsis") && cmdShortcutCssMatch[0].includes("overflow: hidden") && cmdShortcutCssMatch[0].includes("white-space: nowrap")) &&
+    Boolean(undoToastCssMatch && undoToastCssMatch[0].includes("translateY(0)")) &&
+    !html.includes("translateY(20px)")
+  );
+
+  const bareDoc = sandbox.prepareDocument("Price is $15.50 and tip is $3.00.\n\nCompute the value \\frac{a}{b} in prose.");
+  test("MathJax inlineMath excludes ['$','$'] while prepareDocument tokenizes bare LaTeX and preserves currency",
+    !html.includes("['$', '$']") &&
+    bareDoc.tokens.length === 1 &&
+    bareDoc.tokens[0].tex === "\\frac{a}{b}" &&
+    bareDoc.tokens[0].display === false &&
+    bareDoc.markdown.includes("$15.50") &&
+    bareDoc.markdown.includes("$3.00")
+  );
+
+  const storedRichMd = "---\ntitle: Spec\n---\n\n<think>Reasoning</think>\n\n# Overview\n\n| Col1 | Col2 |\n| --- | --- |\n| A | B |\n\n```mermaid\nflowchart LR\n  A --> B\n```";
+  const fmtVm = bootWorkspaceSandbox({});
+  const fmtFolder = fmtVm.sandbox.createFolder("Specs");
+  const fmtNote = fmtVm.sandbox.createNote(fmtFolder.id, { title: "spec.md", kind: "markdown-file", sourceFileName: "spec.md", content: storedRichMd });
+  fmtVm.sandbox.selectNote(fmtNote.id);
+  const preparedStored = fmtVm.sandbox.prepareDocument(fmtVm.elements.input.value);
+  const texStored = fmtVm.sandbox.convertMarkdownToTex(fmtVm.sandbox.preprocess(fmtVm.elements.input.value));
+  test("Stored .md note integrates cleanly with prepareDocument and convertMarkdownToTex",
+    preparedStored.markdown.includes('class="yaml-frontmatter"') &&
+    preparedStored.markdown.includes('class="think-card liquid-glass"') &&
+    preparedStored.markdown.includes("flowchart LR") &&
+    texStored.includes("\\section{Overview}") &&
+    texStored.includes("Mermaid diagram omitted")
+  );
+
+  // Mermaid post-render SVG container sanitization guards both preview and diagram modal
+  let strippedCount = 0;
+  let removedNodes = 0;
+  const mockForeignEl = {
+    tagName: "DIV",
+    id: "cmdBackdrop",
+    attributes: [{ name: "id" }, { name: "onclick" }],
+    removeAttribute: () => { strippedCount += 1; }
+  };
+  const mockFormEl = { remove: () => { removedNodes += 1; } };
+  const mockMarkerEl = {
+    tagName: "marker",
+    id: "preview",
+    attributes: [{ name: "id" }],
+    closest: () => true,
+    setAttribute: (k, v) => { mockMarkerEl[k] = v; },
+    removeAttribute: () => {}
+  };
+  const mockUseEl = {
+    getAttribute: (k) => (k === "marker-end" ? "url(#preview)" : null),
+    setAttribute: (k, v) => { mockUseEl[k] = v; }
+  };
+  sanitizeSvgVmTest();
+  function sanitizeSvgVmTest() {
+    const mockViewport = {
+      querySelectorAll: (sel) => {
+        if (sel.startsWith("script")) return [mockFormEl];
+        if (sel === "*") return [mockForeignEl, mockUseEl];
+        if (sel.startsWith("foreignObject")) return [mockForeignEl];
+        if (sel === "[name]") return [mockForeignEl];
+        if (sel === "[id]") return [mockMarkerEl];
+        return [];
+      }
+    };
+    fmtVm.sandbox.sanitizeRenderedSvgContainer(mockViewport);
+  }
+  test("sanitizeRenderedSvgContainer strips foreignObject ids/names/events and remaps colliding SVG defs cleanly",
+    html.includes("sanitizeRenderedSvgContainer(viewport)") &&
+    html.includes("sanitizeRenderedSvgContainer(contentEl)") &&
+    removedNodes === 1 &&
+    strippedCount >= 3 &&
+    typeof mockMarkerEl.id === "string" &&
+    mockMarkerEl.id.startsWith("cp-svg-safe-") &&
+    mockUseEl["marker-end"] === `url(#${mockMarkerEl.id})`
+  );
+
+  // QuotaExceededError resilience for importMarkdownFiles & handleUndo()
+  let quotaFailNotes = false;
+  const quotaImportVm = bootWorkspaceSandbox({}, {
+    onSetItem: (k, v) => {
+      if (quotaFailNotes && k.startsWith("clarityPadNote_") && v.length > 500) {
+        const err = new Error("QuotaExceededError");
+        err.name = "QuotaExceededError";
+        err.code = 22;
+        throw err;
+      }
+    }
+  });
+  let singleQuotaImportOk = false;
+  let partialQuotaImportOk = false;
+  const quotaImportPromise = (async () => {
+    quotaFailNotes = true;
+    const hugeBody = "# Huge Document\n\n" + "H".repeat(2500);
+    const hugeFile = { name: "huge-doc.md", type: "text/markdown", text: async () => hugeBody };
+    const singleRes = await quotaImportVm.sandbox.importMarkdownFiles([hugeFile], { newFolderName: "AutoTemp" });
+    const afterSingle = quotaImportVm.sandbox.getWorkspaceState();
+    const singleToast = quotaImportVm.elements.undoToastMessage.textContent;
+    const singleNoteKeys = Object.keys(quotaImportVm.storageData).filter(k => k.startsWith("clarityPadNote_"));
+    singleQuotaImportOk =
+      singleRes.length === 0 &&
+      afterSingle.folders.length === 0 &&
+      afterSingle.notes.length === 0 &&
+      singleNoteKeys.length === 0 &&
+      singleToast.toLowerCase().includes("quota") &&
+      singleToast.includes("huge-doc.md") &&
+      !singleToast.startsWith("✓ Imported");
+
+    const smallBody = "# Small Doc\n\nFits cleanly.";
+    const smallFile = { name: "small.md", type: "text/markdown", text: async () => smallBody };
+    const partialRes = await quotaImportVm.sandbox.importMarkdownFiles([smallFile, hugeFile], { newFolderName: "BatchFolder" });
+    const afterPartial = quotaImportVm.sandbox.getWorkspaceState();
+    const partialToast = quotaImportVm.elements.undoToastMessage.textContent;
+    const storedNotesInIndex = JSON.parse(quotaImportVm.storageData.clarityPadWorkspace || "{}").notes || [];
+    partialQuotaImportOk =
+      partialRes.length === 1 &&
+      partialRes[0].title === "small.md" &&
+      afterPartial.notes.length === 1 &&
+      storedNotesInIndex.length === 1 &&
+      quotaImportVm.elements.input.value === smallBody &&
+      quotaImportVm.sandbox.getNoteContent(partialRes[0].id) === smallBody &&
+      partialToast.includes("huge-doc.md") &&
+      partialToast.toLowerCase().includes("quota") &&
+      !partialToast.startsWith("✓ Imported");
+  })();
+
+  let undoQuotaBlocked = false;
+  const quotaUndoVm = bootWorkspaceSandbox({}, {
+    onSetItem: (k, v) => {
+      if (undoQuotaBlocked && k.startsWith("clarityPadNote_") && v.length > 500) {
+        const err = new Error("QuotaExceededError");
+        err.name = "QuotaExceededError";
+        err.code = 22;
+        throw err;
+      }
+    }
+  });
+  const bigBody = "# Restored Content\n\n" + "R".repeat(3000);
+  quotaUndoVm.sandbox.createFolder("Notes");
+  const qFld = quotaUndoVm.sandbox.createFolder("UndoFld");
+  const qNote = quotaUndoVm.sandbox.createNote(qFld.id, { title: "important.md", content: bigBody });
+  quotaUndoVm.sandbox.deleteFolder(qFld.id);
+  undoQuotaBlocked = true;
+  quotaUndoVm.sandbox.handleUndo();
+  const afterFldUndo = quotaUndoVm.sandbox.getWorkspaceState();
+  const fldUndoToast = quotaUndoVm.elements.undoToastMessage.textContent;
+  test("handleUndo() after deleteFolder under QuotaExceededError preserves full content and surfaces quota warning",
+    afterFldUndo.folders.length === 2 &&
+    afterFldUndo.notes.length === 1 &&
+    quotaUndoVm.elements.input.value === bigBody &&
+    quotaUndoVm.sandbox.getNoteContent(qNote.id) === bigBody &&
+    fldUndoToast.toLowerCase().includes("quota") &&
+    !fldUndoToast.includes("restored (Undo)")
+  );
+
+  undoQuotaBlocked = false;
+  quotaUndoVm.sandbox.saveNoteContent(qNote.id, bigBody);
+  quotaUndoVm.sandbox.deleteNote(qNote.id);
+  undoQuotaBlocked = true;
+  quotaUndoVm.sandbox.handleUndo();
+  const afterNoteUndo = quotaUndoVm.sandbox.getWorkspaceState();
+  const noteUndoToast = quotaUndoVm.elements.undoToastMessage.textContent;
+  test("handleUndo() after deleteNote under QuotaExceededError preserves full content and surfaces quota warning",
+    afterNoteUndo.notes.length === 1 &&
+    quotaUndoVm.elements.input.value === bigBody &&
+    quotaUndoVm.sandbox.getNoteContent(qNote.id) === bigBody &&
+    noteUndoToast.toLowerCase().includes("quota") &&
+    !noteUndoToast.includes("restored (Undo)")
+  );
+
+  // Settle async import assertions from Suite 23 & Suite 25 cleanly
+  return Promise.all([importCheckPromise, quotaImportPromise]).then(() => {
+    test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
+    test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
+    test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
+    test("importMarkdownFiles partial batch [small.md, huge.md] retains small.md, rolls back huge.md, and warns without masking", partialQuotaImportOk);
+
+    console.log(`\n======================================================`);
+    console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
+    console.log(`======================================================\n`);
+
+    return { passed, failed, total: passed + failed, failures };
+  });
 }
 
 // Default run on index.html
 const targetFile = process.argv[2] ? path.resolve(process.argv[2]) : path.join(__dirname, '..', 'index.html');
-const res = runAllTests(targetFile);
-process.exit(res.failed > 0 ? 1 : 0);
+Promise.resolve(runAllTests(targetFile)).then(res => {
+  process.exit(res.failed > 0 ? 1 : 0);
+});

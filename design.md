@@ -1,5 +1,5 @@
 # ClarityPad Design System Specification (design.md)
-*Version: 2026.1 — Universal UX, Liquid Glass UI & Anti-AI Slop Architectural Foundations for AI Outputs*
+*Version: 6.0 (2026.2) — Liquid Glass UI, Anti-AI Slop Foundations & Folder-Organized Notebook Architecture*
 
 ---
 
@@ -15,7 +15,7 @@ ClarityPad transforms these raw, disjointed technical outputs into a **publicati
 2. **Zero-Touch AI Preprocessing**:
    - The instant raw text is pasted—without requiring extra clicks, prompts, or configuration toggles—bare LaTeX commands (`\alpha`, `\frac`, `\sum`), norms (`||x||`), piecewise environments (`\begin{cases}`), and currency amounts (`$15.50`) are automatically parsed and repaired.
 3. **Consistency and Singular Behavior Rule**:
-   - Singular, unambiguous action nomenclature across the entire application: "Format", "Copy", "Download", "Reader Mode". Never alternate between disjointed synonyms for identical actions.
+   - Singular, unambiguous action nomenclature across the entire application: `"Format"`, `"Copy"`, `"Download"`, `"Reader Mode"`, and for workspace library operations: `"Add content"`, `"New Folder"`, `"New Note"`, `"Import .md"`, `"Rename"`, `"Move to folder…"`, and `"Delete"`. Never alternate between disjointed synonyms for identical actions.
 4. **The Double-Nesting Prohibition**:
    - Only 4 atomic building blocks: **Card**, **Text / Link**, **Visual / Media**, and **Input**.
    - A bordered card nested inside another bordered card ("padding on top of padding") is strictly forbidden. Visual grouping is achieved strictly through deliberate whitespace and subtle 1px specular dividers.
@@ -142,14 +142,14 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 
 | State | Design & Behavioral Rule | ClarityPad AI Notebook Implementation |
 | :--- | :--- | :--- |
-| **1. Empty** | Minimalist focused greeting and onboarding state. | Icon, `Open .md File` action, and shortcut hints (`Cmd+O`, `Cmd+K`, `Cmd+E`). |
+| **1. Empty** | Minimalist zero-sample-content greeting and immediate onboarding CTA. | Fresh state renders `#workspaceEmptyState` with zero pre-loaded sample content, `#emptyAddContentBtn` (`Add content`), and `.md` drop hint; empty folders show `#folderEmptyState` with `#folderAddContentBtn` (`Add content`). |
 | **2. Loading** | Real-time live compilation & save state. | Debounced amber status dot indicator (`saving` / `rendering`). |
 | **3. Success** | Emerald status badge and formula counter. | `● All Formulas Compiled Cleanly (14 Formulas)` |
 | **4. Error** | Actionable LaTeX syntax error badge and hints. | Pulsing error dot + clickable `#mathErrorBtn` pill (`2 syntax errors`) jumping straight to the broken formula. |
 | **5. No Results** | Search / filter empty state. | Live in-preview Find Bar (`Cmd+Shift+F`) showing *"No results"* badge when no match exists in document. |
 | **6. Disabled** | Micro-hint when editing is locked. | Read-only lock indicator when full-width Reader Mode is engaged. |
-| **7. Confirmation** | 5-second non-blocking Undo window for destructive actions. | **5-Second "Undo (5s)"** floating toast notification when note is cleared. |
-| **8. Recovery** | Resilient session recovery across disruptions. | Automatic instant restoration of last session from `localStorage`. |
+| **7. Confirmation** | 5-second non-blocking Undo window for destructive actions. | **5-Second "Undo (5s)"** floating toast (`#undoToast`) for `clearNote`, `deleteNote`, and `deleteFolder` (restoring deleted folder, notes, order, and raw contents). |
+| **8. Recovery** | Resilient session recovery across disruptions. | Automatic instant restoration of `clarityPadWorkspace` + `clarityPadNote_<id>` across reloads, plus one-time non-destructive migration from legacy `clarityPadText` when non-empty. |
 
 ---
 
@@ -189,5 +189,115 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
 ### 7.4 In-Palette Math Templates & Dynamic Outline
 - Quick mathematical snippets ($2\times2$ matrix, $3\times3$ matrix, piecewise cases, and aligned systems) are accessible via `Cmd + K`, keeping the main editing interface 100% clean.
 - The Command Palette dynamically indexes all `#`, `##`, `###` headings from the current document, enabling instant fuzzy search and zero-click section jumping.
+
+---
+
+## 8. ClarityPad v6.0 Folder-Organized Workspace & UX Architecture
+
+### 8.1 Product Architecture & Module Boundaries
+- **100% Client-Side, Serverless Single-File Static Site**: All HTML, Liquid Glass CSS, and runtime JavaScript reside inside `index.html` with zero backend, zero build pipeline, and full compatibility across both HTTP(S) hosting and direct `file://` browser launch.
+- **Zero OSS Code Copying**: All folder/note persistence, onboarding modals, inline rename, drag-and-drop ordering, and cross-folder organization interactions are authored cleanly from scratch.
+- **Six Decoupled Subsystems Inside `index.html`** (with all runtime JS hosted inside the final `<script>` tag for Node `vm` testability):
+  1. **Workspace Data & Persistence Engine**: Normalized `clarityPadWorkspace` v1 JSON index, per-note `clarityPadNote_<id>` raw UTF-8 storage, VM-safe ID generation (`generateId`), schema normalization/orphan repair, quota protection, legacy `clarityPadText` migration/sync, and 5-second Undo snapshots.
+  2. **Clean Empty-State & Direct Instant Onboarding**: Zero-sample-content `#workspaceEmptyState` and `#folderEmptyState` with zero-modal instant Compose (`createNewNoteDirectly`) and direct `.md`/`.txt` import (`triggerDirectFileImport`).
+  3. **Apple Notes-Inspired 2-Column Library Rail & Organization UI**: Collapsible `#librarySidebar` pairing a left Folders column (`All Notes` + user folders, counts, drag-drop targets, inline rename) with a right Notes column (header Compose & Import buttons, live search `#librarySearchInput`, date-grouped `All Notes` cards or ordered folder note cards showing live first-line title, timestamp, body snippet, and folder pill).
+  4. **Preprocessing & Formatting Pipeline**: `protectMathFragments` $\rightarrow$ `preprocessCore` $\rightarrow$ `prepareDocument` $\rightarrow$ `marked.parse` $\rightarrow$ `restoreMathHtml` $\rightarrow$ `DOMPurify.sanitize`.
+  5. **Preview Post-Processing & Note-Switch Lifecycle**: `enhancePreview`, `renderMermaidDiagrams`, `MathJax.typesetPromise` with `renderSequence` stale-render guard, `assignHeadingAnchorsAndOutline`, `runFindInPreview`, pre-switch debounce save flush, and scroll reset under `suppressScrollSync`.
+  6. **File Ingestion, Export & Command Palette Integration**: Multi-file `.md`/`.markdown`/`.mkd`/`.txt` import into folders, active note title synchronization (`#activeFilePill`, `document.title`, `getExportBaseName()`), and `Cmd+K` workspace commands.
+
+### 8.2 Data Model & `localStorage` Schema
+- **Hierarchy Model**: Single-level `folders[]` containing ordered `notes[]` (`folderId` foreign key and contiguous `0..N-1` `order`). Choosing a single-level folder hierarchy avoids nested-card clutter in compliance with **Law 4 (The Double-Nesting Prohibition)** while keeping `parentId: null` reserved on folder records for future extensibility.
+- **Index Key (`clarityPadWorkspace`, Version `1`)**:
+  ```json
+  {
+    "version": 1,
+    "activeFolderId": "fld_...",
+    "activeNoteId": "nte_...",
+    "ui": {
+      "sidebarOpen": true,
+      "mathAlignMode": "left",
+      "strictMarkdownMode": false
+    },
+    "folders": [
+      {
+        "id": "fld_...",
+        "name": "Notes",
+        "order": 0,
+        "parentId": null,
+        "createdAt": 1700000000000,
+        "updatedAt": 1700000000000
+      }
+    ],
+    "notes": [
+      {
+        "id": "nte_...",
+        "folderId": "fld_...",
+        "title": "lecture1.md",
+        "kind": "markdown-file",
+        "sourceFileName": "lecture1.md",
+        "order": 0,
+        "createdAt": 1700000000000,
+        "updatedAt": 1700000000000
+      }
+    ]
+  }
+  ```
+- **Raw Content Keys (`clarityPadNote_<id>`)**: Each note's Markdown/text payload is stored directly as a raw UTF-8 string under `clarityPadNote_<id>`, avoiding JSON double-escaping of LaTeX backslashes, minimizing serialization overhead on $O(1)$ autosave, and allowing selective cleanup on note/folder deletion.
+- **Legacy `clarityPadText` Migration & Zero-Sample Fresh Load**:
+  - On startup when `clarityPadWorkspace` is absent or unparseable, ClarityPad inspects `safeGetStorage("clarityPadText")`:
+    - If non-empty (`trim().length > 0`), it performs a one-time non-destructive migration into 1 folder (`"General"`) and 1 note (`kind: "text-note"`, title extracted from the first Markdown `# Heading` or `"Recovered Note"`).
+    - If null, empty, or whitespace-only, ClarityPad initializes `{ version: 1, activeFolderId: null, activeNoteId: null, ui: { sidebarOpen: true, mathAlignMode: "left", strictMarkdownMode: false }, folders: [], notes: [] }` with **zero pre-loaded sample content** and **zero default folders**.
+  - `clarityPadText` is mirrored best-effort with the active note's content on save, switch, and delete so legacy contracts remain satisfied without resurrecting deleted notes on subsequent reloads.
+- **Schema Normalization & Quota Safety**:
+  - `normalizeWorkspaceState` deduplicates IDs, enforces `parentId: null`, repairs orphaned notes (synthesizing `"General"` only when orphaned notes exist without folders), maintains contiguous `0..N-1` `order` per folder and across folders, and reconciles `activeFolderId`/`activeNoteId`.
+  - `QuotaExceededError` on primary `clarityPadWorkspace` or `clarityPadNote_<id>` writes triggers a single non-blocking quota warning toast (`notifyStorageQuotaOnce`), while secondary `clarityPadText` mirror quota errors fail gracefully by removing the mirror rather than failing primary note storage.
+
+### 8.3 Clean Empty-State & Content Onboarding Flow (R3)
+1. **Minimal Initial Entry (`folders.length === 0 && notes.length === 0`)**:
+   - `#librarySidebar`, `#wrap`, `#newFolderBtn`, `#libraryToggleBtn`, and `.chrome-notes-slot` remain hidden.
+   - `#workspaceEmptyState` presents an ultra-minimal icon + `"ClarityPad"` title + immediate primary $H/2$ capsule CTAs **`Add content`** (`#emptyAddContentBtn`) and **`Import .md`** (`#emptyImportBtn`) with **zero pre-loaded sample note** and zero subtitle/shortcut banner clutter.
+2. **Zero-Modal Compose & Direct `.md` Import (Apple Notes Pattern)**:
+   - Triggered directly by `#emptyAddContentBtn` or `#headerAddContentBtn` (plus `#emptyImportBtn`, `#headerImportBtn`). Built purely with Liquid Glass panels and $H/2$ capsule controls (**zero native `<select>` elements** and zero blocking modal dialogs).
+   - **Folder Target**: Targets the active folder (`Notes` created automatically on first note if no folder exists yet, or when currently viewing `All Notes`).
+   - **Path A — Direct New Text Note (`createNewNoteDirectly`)**: Clicking Compose/`Add content` immediately creates a blank note (`kind: "text-note"`, `titleManual: false`, fallback display `"New Note"`), opens the unified two-column workspace sidebar + editor/preview, and focuses `#input`. As the user types or pastes, `extractTitleFromFirstLine()` dynamically assigns the first non-empty line as the note's title in real time while `extractSnippetFromContent()` renders line 2+ in the sidebar note card.
+   - **Path B — Direct Import `.md` File(s) (`triggerDirectFileImport`)**: Import buttons, `Cmd+O`, and OS drag-and-drop (`#dropOverlay`) open/accept `.md,.markdown,.mkd,.txt` directly into the active/target folder (`kind: "markdown-file"`, `title: file.name`, `sourceFileName: file.name`, `titleManual: true`), selecting the last imported file and rendering it immediately.
+3. **Auto-Open Topmost Note & Empty Folder Recovery**:
+   - On launch (`loadWorkspace`), whenever stored notes exist (`notes.length > 0`), ClarityPad automatically opens directly into the active/topmost note (`activeNoteId` recovered cleanly even if the prior folder was empty).
+   - When explicitly selecting an empty folder during a session, `#folderEmptyState` displays only quiet centered empty-folder text (`"No notes yet"` / `"No notes in <Folder>"`) with zero redundant stage buttons since `#headerAddContentBtn` & `#headerImportBtn` target the active folder directly.
+4. **Protected Default Folder & Minimum-Folder Invariant**:
+   - Once inside the workspace (`folders.length >= 1`), the default `"Notes"` folder and any sole remaining folder (`folders.length <= 1`) are protected (`canDeleteFolder`) so the workspace never collapses back to zero folders (`deleteFolder` rejects and the Delete icon is hidden on protected rows). Custom folders delete cleanly with 5-second `#undoToast` recovery.
+
+### 8.4 Unified Apple Notes Chrome, Sidebar & Organization Interactions (R2)
+- **Unified Seamless Window Chrome (`#appHeader`)**:
+  - Top bar aligns column-for-column with `#librarySidebar` when open: **Folders slot** (`#newFolderBtn` folder-plus icon + `#libraryToggleBtn` sidebar toggle icon side-by-side right over `.sidebar-folders-pane`), **Notes slot** (`#sidebarNotesHeading` + `#noteCountLabel`, zero duplicate compose/import buttons), and **Workspace toolbar** (`#headerAddContentBtn`, `#headerImportBtn`, `#syncScroll`, `#moreButton`).
+  - Toggled via `#libraryToggleBtn` or `Cmd/Ctrl+\`, persisting `ui.sidebarOpen` and `ui.sidebarView` (`"all" | "folder"`) in `clarityPadWorkspace`.
+  - Viewports `<=820px` convert `#librarySidebar` into a frosted overlay drawer; `@media print` hides `#librarySidebar` and `#appHeader` completely.
+  - Editor & preview panes render cleanly with **zero bottom telemetry/stats footers**; preview header replaces verbose `"Find"` text with a compact circular magnifying glass icon (`#findToggleBtn`), and Reader Mode places `#showEditorButton` cleanly inline inside Preview's `.pane-title-left`.
+  - Compact `#moreMenu` groups `.md`/`.tex`/`.html`/`PDF` export pills, `Copy MD`/`Copy HTML`, `Reader Mode`, `Theme`, and `Clear Note` (without parser/alignment toggle clutter).
+- **Folder Operations**:
+  - `+ Folder` (`#newFolderBtn`) creates a folder (`createFolder`), `#folderList` displays folders with note counts, inline rename (`renameFolder`), and delete with 5s Undo (`deleteFolder`). Clicking a folder invokes `selectFolder(folderId)`.
+- **Inline Rename (`renameFolder`, `renameNote`)**:
+  - Activated via row action button, `F2`, or double-click on the folder/note label. Commits on `Enter` or `blur` (rejecting blank/whitespace names) and cancels on `Escape`. Renaming a note manually marks `titleManual: true` so subsequent content edits never overwrite the custom title, and immediately syncs `#activeFilePill`, `document.title`, and `getExportBaseName()`.
+- **Within-Folder Reordering (`reorderNoteInFolder`)**:
+  - Supports explicit Move Up / Move Down buttons (keyboard-accessible) and HTML5 drag-and-drop within `#noteList` using custom MIME type `"application/x-claritypad-note"` (never `"Files"`, ensuring internal drags never trigger the OS file `#dropOverlay`).
+- **Cross-Folder Organization (`moveNoteToFolder`)**:
+  - Supports `"Move to folder…"` via a Liquid Glass `#moveNotePopover` (zero `<select>`, listing destination folders and quick `"+ New folder & move"`) as well as dragging a note row onto any folder row in `#folderList`. Both source and destination folders normalize contiguous `0..N-1` `order`.
+
+### 8.5 Formatting Integration & Note-Switch Lifecycle (R4)
+Every folder/note switch (`selectNote`, `selectFolder`, `createNote` with `select: true`, `deleteNote`, `deleteFolder`) executes a deterministic pipeline to guarantee zero data loss and clean rendering:
+1. **`flushActiveNoteSave()`**: Cancels any pending `#input` debounce timer (`window.__inputTimer`), clears `#saveDot` `"saving"`, and persists `#input.value` immediately to the outgoing note's `clarityPadNote_<id>` key.
+2. **Search & Scroll Reset**: Clears active Find highlights (`clearFindMarks()`), resets `input.scrollTop`, `previewShell.scrollTop`, and `pendingRenderScrollTop` to `0` under `suppressScrollSync("both", 300)` so outgoing scroll offsets never bleed into the incoming note.
+3. **Content Load & Metadata Sync**: Loads `getNoteContent(noteId)` into `#input.value`, updates `#activeFilePill`, `document.title`, and `getExportBaseName()` via `setActiveFileName(note.title)`, mirrors `clarityPadText`, and updates `#librarySidebar` selection.
+4. **Full Formatting Render (`renderPreview()`)**: Executes `protectMathFragments` $\rightarrow$ `preprocessCore` $\rightarrow$ `prepareDocument` (including YAML frontmatter, `<think>` cards, callouts, and smart AI math repair unless `strictMarkdownMode` is active) $\rightarrow$ `marked.parse` (GFM) $\rightarrow$ `restoreMathHtml` $\rightarrow$ `DOMPurify.sanitize` $\rightarrow$ `enhancePreview` (highlight.js code cards, formula copy buttons, anchors) $\rightarrow$ `renderMermaidDiagrams` (with post-render `sanitizeRenderedSvgContainer` defense against SVG/`foreignObject` DOM clobbering) & `MathJax.typesetPromise` guarded by `renderSequence` to discard stale async renders $\rightarrow$ `assignHeadingAnchorsAndOutline` & `runFindInPreview`.
+5. **Command Palette (`Cmd+K`)**: Extends palette actions with library navigation and creation commands (`Quick New Note`, `New Folder`, `Add Content`, `Import .md`, `Toggle Library Sidebar`, and note switching) alongside existing math snippets, outline headings, and `.md`/`.tex`/HTML exports.
+
+### 8.6 Compatibility & DOM Contracts
+- **Preserved v5.5 Contracts**: All existing DOM IDs (`#wrap`, `#input`, `#preview`, `#previewShell`, `#syncScroll`, `#moreMenu`, `#moreButton`, `#outlineDrawer`, `#findBar`, `#cmdInput`, `#mathErrorBtn`, `#mathStatusDot`, `#dropOverlay`, `#undoToast`, `#activeFilePill`, `#mdModeBtn`, `#mathAlignBtn`), `.preview-shell` CSS properties (`overflow-anchor: none`, no `scroll-behavior: smooth`), Liquid Glass tokens, and `clarityPadText` compatibility are preserved intact.
+- **Stable v6.1 DOM IDs**:
+  - Empty states: `#workspaceEmptyState`, `#emptyAddContentBtn`, `#emptyImportBtn`, `#folderEmptyState`, `#folderEmptyStateTitle`
+  - Unified Apple Notes top chrome & sidebar: `#appHeader`, `#chromeFoldersSlot`, `#chromeNotesSlot`, `#librarySidebar`, `#libraryToggleBtn`, `#newFolderBtn`, `#allNotesBtn`, `#folderList`, `#librarySearchInput`, `#librarySearchClearBtn`, `#noteList`, `#sidebarNotesHeading`, `#noteCountLabel`
+  - Toolbar, preview & move UI: `#headerAddContentBtn`, `#headerImportBtn`, `#findToggleBtn`, `#showEditorButton`, `#moveNotePopover` (zero `#addContentModal`, zero `#sidebarAddContentBtn`/`#sidebarImportBtn` duplicates, zero pane `.hint` footers, zero `<select>`)
+- **Hard UI & Token Prohibitions**: Zero native `<select>` elements anywhere in `index.html`; zero AI-slop purple gradients (`#af52de`, `#9333ea`) or undersized `10.5px` text; all runtime JS kept inside the single final `<script>` block with full Node `vm` guard safety.
+
 
 

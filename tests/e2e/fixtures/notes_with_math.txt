@@ -1,0 +1,18 @@
+# Attention Mechanism Notes
+
+<think>
+To keep dot products bounded in variance, scale by the square root of the key dimension d_k before applying softmax.
+</think>
+
+The scaled dot-product attention is given by:
+
+\operatorname{Attention}(Q,K,V) = \operatorname{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
+
+Piecewise activation:
+
+\begin{cases}
+x & \text{if } x > 0 \\
+0 & \text{if } x \le 0
+\end{cases}
+
+Compute budget note: total inference cost was $12.50 for the baseline run and $3.00 for caching.
