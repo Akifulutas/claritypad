@@ -580,12 +580,14 @@ function runAllTests(htmlFilePath) {
     `Result: ${convertedRichTex}`
   );
 
-  test("Math Alignment select dropdown and verbose More Menu parser/align toggles are removed cleanly",
+  test("Math Alignment select dropdown and redundant More Menu toggles (AI Repair, Math Align, Reader Mode) are removed cleanly",
     !html.includes('id="mathAlign"') &&
     !html.includes("<select") &&
     !html.includes('id="mathAlignBtn"') &&
     !html.includes('id="mdModeBtn"') &&
-    typeof sandbox.cycleMathAlign === "function"
+    !html.includes('id="readerModeValue"') &&
+    typeof sandbox.cycleMathAlign === "function" &&
+    typeof sandbox.toggleReaderMode === "function"
   );
 
   let toggledCenterOk = false;
@@ -673,6 +675,7 @@ function runAllTests(htmlFilePath) {
   test("Sync Scroll control lives inside #moreMenu with status pill instead of a toolbar button or checkbox",
     !html.includes('<input id="syncScroll" type="checkbox"') &&
     Boolean(moreMenuBlock && moreMenuBlock[0].includes('<button id="syncScroll"') && moreMenuBlock[0].includes('id="syncScrollValue"')) &&
+    Boolean(moreMenuBlock && !moreMenuBlock[0].includes('toggleReaderMode')) &&
     html.includes(".menu button#syncScroll.active .menu-value")
   );
 

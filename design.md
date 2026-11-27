@@ -273,7 +273,7 @@ transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
   - Toggled via `#libraryToggleBtn` or `Cmd/Ctrl+\`, persisting `ui.sidebarOpen` and `ui.sidebarView` (`"all" | "folder"`) in `clarityPadWorkspace`.
   - Viewports `<=820px` convert `#librarySidebar` into a frosted overlay drawer; `@media print` hides `#librarySidebar` and `#appHeader` completely.
   - Editor & preview panes render cleanly with **zero bottom telemetry/stats footers**; preview header replaces verbose `"Find"` text with a compact circular magnifying glass icon (`#findToggleBtn`), and Reader Mode places `#showEditorButton` cleanly inline inside Preview's `.pane-title-left`.
-  - Compact `#moreMenu` groups `.md`/`.tex`/`.html`/`PDF` export pills, `Copy MD`/`Copy HTML`, `Reader Mode`, `Theme`, and `Clear Note` (without parser/alignment toggle clutter).
+  - Compact `#moreMenu` groups `.md`/`.tex`/`.html`/`PDF` export pills, `Copy MD`/`Copy HTML`, `Theme`, `Sync Scroll`, `Storage`, `Backup`, `Import Folder`, and `Clear Note` (without parser/alignment or duplicate Reader Mode toggle clutter).
 - **Folder Operations**:
   - `+ Folder` (`#newFolderBtn`) creates a folder (`createFolder`), `#folderList` displays folders with note counts, inline rename (`renameFolder`), and delete with 5s Undo (`deleteFolder`). Clicking a folder invokes `selectFolder(folderId)`.
 - **Inline Rename (`renameFolder`, `renameNote`)**:
