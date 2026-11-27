@@ -2675,6 +2675,10 @@
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3v18"/><polyline points="20 6 17 3 14 6"/><polyline points="14 18 17 21 20 18"/><path d="M7 21V3"/><polyline points="4 18 7 21 10 18"/><polyline points="10 6 7 3 4 6"/></svg><span>Sync Scroll</span></span>
                 <span class="menu-value" id="syncScrollValue">On</span>
               </button>
+              <button id="storageInfoBtn" type="button" onclick="refreshStorageEstimate(true)" title="Inspect local browser storage usage and persistence" aria-label="Storage status">
+                <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span>Storage</span></span>
+                <span class="menu-value" id="storageEstimateValue">Local</span>
+              </button>
               <div class="menu-separator"></div>
               <button type="button" class="menu-danger" onclick="clearNote()">
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg><span>Clear Note</span></span>
@@ -4589,6 +4593,450 @@
     }
 
     // =========================================================================
+    // INDEXEDDB STORAGE ENGINE & METADATA HELPERS (ClarityPad Faz 1)
+    // =========================================================================
+    const CLARITY_DB_NAME = "claritypad_db";
+    const CLARITY_DB_VERSION = 1;
+    const CLARITY_STORES = {
+      META: "meta",
+      NOTES: "notes",
+      CONTENTS: "contents",
+      HANDLES: "handles",
+      BACKUP_STATE: "backupState"
+    };
+
+    let storageBackend = "localStorage";
+    let storagePersisted = null;
+    let storageEstimateCache = { usage: 0, quota: 0, available: false };
+    const pendingIdbOps = new Set();
+    const noteContentCache = new Map();
+    let noteContentCacheBytes = 0;
+    const MAX_CONTENT_CACHE_ENTRIES = 24;
+    const MAX_CONTENT_CACHE_BYTES = 32 * 1024 * 1024;
+    const utf8Encoder = (typeof TextEncoder !== "undefined") ? new TextEncoder() : null;
+
+    function utf8ByteLength(str) {
+      const s = String(str == null ? "" : str);
+      if (!s) return 0;
+      if (utf8Encoder) return utf8Encoder.encode(s).byteLength;
+      let bytes = 0;
+      for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 0x80) bytes += 1;
+        else if (c < 0x800) bytes += 2;
+        else if (c >= 0xd800 && c <= 0xdbff) { bytes += 4; i++; }
+        else bytes += 3;
+      }
+      return bytes;
+    }
+
+    function computeFastHash(str) {
+      const s = String(str == null ? "" : str);
+      let h1 = 0x811c9dc5;
+      let h2 = 0x9e3779b1;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s.charCodeAt(i);
+        h1 ^= ch;
+        h1 = Math.imul(h1, 0x01000193);
+        h2 ^= (ch ^ (i & 0xff));
+        h2 = Math.imul(h2, 0x85ebca6b);
+      }
+      h1 ^= h1 >>> 16;
+      h2 ^= h2 >>> 13;
+      return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+    }
+
+    function extractSearchExcerpt(content, maxChars = 4000) {
+      const s = String(content == null ? "" : content);
+      if (!s) return "";
+      const slice = s.length > maxChars ? s.slice(0, maxChars) : s;
+      return slice.replace(/\s+/g, " ").trim();
+    }
+
+    function enrichNoteMeta(note, content) {
+      if (!note) return note;
+      const text = String(content == null ? "" : content);
+      note.size = utf8ByteLength(text);
+      note.hash = computeFastHash(text);
+      note.snippet = extractSnippetFromContent(text, note.title);
+      note.searchText = (String(note.title || "") + "\n" + extractSearchExcerpt(text, 4000)).toLowerCase();
+      return note;
+    }
+
+    function cacheNoteContent(noteId, text) {
+      if (!noteId) return;
+      const str = String(text == null ? "" : text);
+      const byteSize = str.length * 2;
+      if (noteContentCache.has(noteId)) {
+        const prev = noteContentCache.get(noteId);
+        noteContentCacheBytes = Math.max(0, noteContentCacheBytes - (prev ? prev.length * 2 : 0));
+        noteContentCache.delete(noteId);
+      }
+      noteContentCache.set(noteId, str);
+      noteContentCacheBytes += byteSize;
+
+      const activeId = workspaceState ? workspaceState.activeNoteId : null;
+      if (noteContentCache.size > MAX_CONTENT_CACHE_ENTRIES || noteContentCacheBytes > MAX_CONTENT_CACHE_BYTES) {
+        for (const [k, v] of Array.from(noteContentCache.entries())) {
+          if (noteContentCache.size <= MAX_CONTENT_CACHE_ENTRIES && noteContentCacheBytes <= MAX_CONTENT_CACHE_BYTES) break;
+          if (k === activeId || k === noteId) continue;
+          noteContentCache.delete(k);
+          noteContentCacheBytes = Math.max(0, noteContentCacheBytes - (v ? v.length * 2 : 0));
+        }
+      }
+    }
+
+    function evictNoteContent(noteId) {
+      if (!noteId || !noteContentCache.has(noteId)) return;
+      const prev = noteContentCache.get(noteId);
+      noteContentCache.delete(noteId);
+      noteContentCacheBytes = Math.max(0, noteContentCacheBytes - (prev ? prev.length * 2 : 0));
+    }
+
+    function clearNoteContentCache() {
+      noteContentCache.clear();
+      noteContentCacheBytes = 0;
+    }
+
+    function trackIdbOp(promise) {
+      if (!promise || typeof promise.then !== "function") return promise;
+      pendingIdbOps.add(promise);
+      const settled = promise.then(
+        val => { pendingIdbOps.delete(promise); return val; },
+        err => { pendingIdbOps.delete(promise); return null; }
+      );
+      return settled;
+    }
+
+    async function flushPendingIdbWrites() {
+      while (pendingIdbOps.size > 0) {
+        const snapshot = Array.from(pendingIdbOps);
+        await Promise.allSettled(snapshot);
+      }
+    }
+
+    function formatStorageBytes(bytes) {
+      const n = Number(bytes) || 0;
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+      return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+
+    function createClarityIndexedDb() {
+      let db = null;
+      let openPromise = null;
+
+      function reqToPromise(req) {
+        return new Promise((resolve, reject) => {
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error("IndexedDB request failed"));
+        });
+      }
+
+      function txToPromise(tx) {
+        return new Promise((resolve, reject) => {
+          tx.oncomplete = () => resolve(true);
+          tx.onabort = () => reject(tx.error || new DOMException("IndexedDB transaction aborted", "AbortError"));
+          tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+        });
+      }
+
+      function open() {
+        if (db) return Promise.resolve(db);
+        if (openPromise) return openPromise;
+        const idbFactory = (typeof indexedDB !== "undefined" && indexedDB)
+          ? indexedDB
+          : (typeof window !== "undefined" && window.indexedDB ? window.indexedDB : null);
+        if (!idbFactory || typeof idbFactory.open !== "function") {
+          return Promise.reject(new Error("IndexedDB is not available"));
+        }
+        openPromise = new Promise((resolve, reject) => {
+          let req;
+          try {
+            req = idbFactory.open(CLARITY_DB_NAME, CLARITY_DB_VERSION);
+          } catch (err) {
+            openPromise = null;
+            reject(err);
+            return;
+          }
+          req.onupgradeneeded = (ev) => {
+            const d = ev.target.result;
+            if (!d.objectStoreNames.contains(CLARITY_STORES.META)) {
+              d.createObjectStore(CLARITY_STORES.META, { keyPath: "key" });
+            }
+            if (!d.objectStoreNames.contains(CLARITY_STORES.NOTES)) {
+              const ns = d.createObjectStore(CLARITY_STORES.NOTES, { keyPath: "id" });
+              if (typeof ns.createIndex === "function") {
+                ns.createIndex("folderId", "folderId", { unique: false });
+                ns.createIndex("updatedAt", "updatedAt", { unique: false });
+              }
+            }
+            if (!d.objectStoreNames.contains(CLARITY_STORES.CONTENTS)) {
+              d.createObjectStore(CLARITY_STORES.CONTENTS, { keyPath: "id" });
+            }
+            if (!d.objectStoreNames.contains(CLARITY_STORES.HANDLES)) {
+              d.createObjectStore(CLARITY_STORES.HANDLES, { keyPath: "key" });
+            }
+            if (!d.objectStoreNames.contains(CLARITY_STORES.BACKUP_STATE)) {
+              d.createObjectStore(CLARITY_STORES.BACKUP_STATE, { keyPath: "key" });
+            }
+          };
+          req.onsuccess = () => {
+            db = req.result;
+            db.onversionchange = () => {
+              try { db.close(); } catch (e) {}
+              db = null;
+              openPromise = null;
+            };
+            resolve(db);
+          };
+          req.onerror = () => {
+            openPromise = null;
+            reject(req.error || new Error("Failed to open IndexedDB"));
+          };
+          req.onblocked = () => {
+            openPromise = null;
+            reject(new Error("IndexedDB open blocked by another tab"));
+          };
+        });
+        return openPromise;
+      }
+
+      async function getMeta(key) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.META], "readonly");
+        return reqToPromise(tx.objectStore(CLARITY_STORES.META).get(key));
+      }
+
+      async function putMeta(record) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.META], "readwrite");
+        tx.objectStore(CLARITY_STORES.META).put(record);
+        return txToPromise(tx);
+      }
+
+      async function getAllNotesMeta() {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.NOTES], "readonly");
+        const res = await reqToPromise(tx.objectStore(CLARITY_STORES.NOTES).getAll());
+        return Array.isArray(res) ? res : [];
+      }
+
+      async function putNotesMetaBatch(notesList) {
+        if (!Array.isArray(notesList) || notesList.length === 0) return true;
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.NOTES], "readwrite");
+        const store = tx.objectStore(CLARITY_STORES.NOTES);
+        for (const n of notesList) {
+          if (n && n.id) store.put({ ...n });
+        }
+        return txToPromise(tx);
+      }
+
+      async function getContent(id) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.CONTENTS], "readonly");
+        const rec = await reqToPromise(tx.objectStore(CLARITY_STORES.CONTENTS).get(id));
+        return rec && typeof rec.content === "string" ? rec.content : null;
+      }
+
+      async function getContentsBatch(ids) {
+        const out = {};
+        if (!Array.isArray(ids) || ids.length === 0) return out;
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.CONTENTS], "readonly");
+        const store = tx.objectStore(CLARITY_STORES.CONTENTS);
+        await Promise.all(ids.map(id => reqToPromise(store.get(id)).then(rec => {
+          out[id] = rec && typeof rec.content === "string" ? rec.content : "";
+        })));
+        return out;
+      }
+
+      async function putNoteAndContent(note, content, workspaceMetaRecord = null) {
+        const d = await open();
+        const stores = workspaceMetaRecord
+          ? [CLARITY_STORES.META, CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS]
+          : [CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS];
+        const tx = d.transaction(stores, "readwrite");
+        if (workspaceMetaRecord) tx.objectStore(CLARITY_STORES.META).put(workspaceMetaRecord);
+        if (note && note.id) tx.objectStore(CLARITY_STORES.NOTES).put({ ...note });
+        tx.objectStore(CLARITY_STORES.CONTENTS).put({ id: note.id, content: String(content == null ? "" : content) });
+        return txToPromise(tx);
+      }
+
+      async function putNotesAndContentsBatch(entries, workspaceMetaRecord = null) {
+        const d = await open();
+        const stores = workspaceMetaRecord
+          ? [CLARITY_STORES.META, CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS]
+          : [CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS];
+        const tx = d.transaction(stores, "readwrite");
+        if (workspaceMetaRecord) tx.objectStore(CLARITY_STORES.META).put(workspaceMetaRecord);
+        const notesStore = tx.objectStore(CLARITY_STORES.NOTES);
+        const contentsStore = tx.objectStore(CLARITY_STORES.CONTENTS);
+        for (const entry of entries) {
+          if (!entry || !entry.note || !entry.note.id) continue;
+          notesStore.put({ ...entry.note });
+          contentsStore.put({ id: entry.note.id, content: String(entry.content == null ? "" : entry.content) });
+        }
+        return txToPromise(tx);
+      }
+
+      async function deleteNotesAndContentsBatch(ids, workspaceMetaRecord = null, updatedNotes = []) {
+        const d = await open();
+        const stores = workspaceMetaRecord
+          ? [CLARITY_STORES.META, CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS]
+          : [CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS];
+        const tx = d.transaction(stores, "readwrite");
+        if (workspaceMetaRecord) tx.objectStore(CLARITY_STORES.META).put(workspaceMetaRecord);
+        const notesStore = tx.objectStore(CLARITY_STORES.NOTES);
+        const contentsStore = tx.objectStore(CLARITY_STORES.CONTENTS);
+        for (const id of ids) {
+          notesStore.delete(id);
+          contentsStore.delete(id);
+        }
+        for (const n of updatedNotes) {
+          if (n && n.id) notesStore.put({ ...n });
+        }
+        return txToPromise(tx);
+      }
+
+      async function getHandle(key) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.HANDLES], "readonly");
+        return reqToPromise(tx.objectStore(CLARITY_STORES.HANDLES).get(key));
+      }
+
+      async function putHandle(key, handle, label = "") {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.HANDLES], "readwrite");
+        tx.objectStore(CLARITY_STORES.HANDLES).put({ key, handle, label, updatedAt: Date.now() });
+        return txToPromise(tx);
+      }
+
+      async function deleteHandle(key) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.HANDLES], "readwrite");
+        tx.objectStore(CLARITY_STORES.HANDLES).delete(key);
+        return txToPromise(tx);
+      }
+
+      async function getBackupState(key) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.BACKUP_STATE], "readonly");
+        const rec = await reqToPromise(tx.objectStore(CLARITY_STORES.BACKUP_STATE).get(key));
+        return rec ? rec.value : null;
+      }
+
+      async function putBackupState(key, value) {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.BACKUP_STATE], "readwrite");
+        tx.objectStore(CLARITY_STORES.BACKUP_STATE).put({ key, value, updatedAt: Date.now() });
+        return txToPromise(tx);
+      }
+
+      async function clearWorkspaceStores() {
+        const d = await open();
+        const tx = d.transaction([CLARITY_STORES.META, CLARITY_STORES.NOTES, CLARITY_STORES.CONTENTS], "readwrite");
+        tx.objectStore(CLARITY_STORES.NOTES).clear();
+        tx.objectStore(CLARITY_STORES.CONTENTS).clear();
+        return txToPromise(tx);
+      }
+
+      return {
+        open,
+        isOpen: () => Boolean(db),
+        close: () => { if (db) { try { db.close(); } catch (e) {} db = null; openPromise = null; } },
+        getMeta,
+        putMeta,
+        getAllNotesMeta,
+        putNotesMetaBatch,
+        getContent,
+        getContentsBatch,
+        putNoteAndContent,
+        putNotesAndContentsBatch,
+        deleteNotesAndContentsBatch,
+        getHandle,
+        putHandle,
+        deleteHandle,
+        getBackupState,
+        putBackupState,
+        clearWorkspaceStores
+      };
+    }
+
+    const clarityDb = createClarityIndexedDb();
+
+    function isIdbActive() {
+      return storageBackend === "indexeddb" && clarityDb.isOpen();
+    }
+
+    function buildWorkspaceMetaRecord() {
+      return {
+        key: "workspace",
+        version: 2,
+        activeFolderId: workspaceState.activeFolderId,
+        activeNoteId: workspaceState.activeNoteId,
+        ui: workspaceState.ui ? { ...workspaceState.ui } : { sidebarOpen: true, sidebarView: "folder", mathAlignMode: "left", strictMarkdownMode: false, readingOnly: false },
+        folders: Array.isArray(workspaceState.folders) ? workspaceState.folders.map(f => ({ ...f })) : [],
+        updatedAt: Date.now()
+      };
+    }
+
+    async function refreshStorageEstimate(showSummaryToast = false) {
+      const valueEl = document.getElementById("storageEstimateValue");
+      const btnEl = document.getElementById("storageInfoBtn");
+      if (!isIdbActive()) {
+        if (valueEl) valueEl.textContent = "localStorage";
+        if (btnEl) btnEl.title = "localStorage fallback mode (~5–10 MB browser limit)";
+        if (showSummaryToast) {
+          showToast("Storage: localStorage fallback (~5–10 MB limit).", 3200);
+          closeMoreMenu();
+        }
+        return { backend: "localStorage", usage: 0, quota: 0, persisted: false };
+      }
+      let usage = 0;
+      let quota = 0;
+      let hasEstimate = false;
+      try {
+        if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.estimate === "function") {
+          const est = await navigator.storage.estimate();
+          usage = Number(est && est.usage) || 0;
+          quota = Number(est && est.quota) || 0;
+          hasEstimate = true;
+          storageEstimateCache = { usage, quota, available: true };
+        }
+      } catch (e) {}
+      const remaining = Math.max(0, quota - usage);
+      const persistLabel = storagePersisted === true ? "Persistent" : (storagePersisted === false ? "Best-effort" : "IndexedDB");
+      if (valueEl) {
+        valueEl.textContent = hasEstimate && quota > 0
+          ? `${formatStorageBytes(usage)} / ${formatStorageBytes(quota)}`
+          : "IndexedDB";
+      }
+      if (btnEl) {
+        btnEl.title = hasEstimate && quota > 0
+          ? `IndexedDB (${persistLabel}) · Used ${formatStorageBytes(usage)} · Free ${formatStorageBytes(remaining)}`
+          : `IndexedDB (${persistLabel})`;
+      }
+      if (showSummaryToast) {
+        const msg = hasEstimate && quota > 0
+          ? `Storage (${persistLabel}): ${formatStorageBytes(usage)} used, ${formatStorageBytes(remaining)} available.`
+          : `Storage: IndexedDB (${persistLabel}).`;
+        showToast(msg, 3600);
+        closeMoreMenu();
+      }
+      return { backend: "indexeddb", usage, quota, remaining, persisted: storagePersisted };
+    }
+
+    if (typeof window !== "undefined") {
+      window.__clarityStorageBackend = storageBackend;
+      window.__clarityPadReady = false;
+      window.__waitStorageIdle = flushPendingIdbWrites;
+      window.__clarityDb = clarityDb;
+    }
+
+    // =========================================================================
     // WORKSPACE STORAGE & STATE ENGINE (ClarityPad v6.0 — F2 & F3)
     // =========================================================================
     const WORKSPACE_STORAGE_KEY = "clarityPadWorkspace";
@@ -4827,17 +5275,28 @@
 
     function getNoteSummaryInfo(note, contentOverride) {
       if (!note) return { snippet: "No additional text", searchText: "" };
+      if (contentOverride === undefined && typeof note.snippet === "string" && typeof note.searchText === "string") {
+        return {
+          updatedAt: note.updatedAt,
+          title: note.title,
+          snippet: note.snippet || "No additional text",
+          searchText: note.searchText
+        };
+      }
       const cached = noteSummaryCache.get(note.id);
       if (contentOverride === undefined && cached && cached.updatedAt === note.updatedAt && cached.title === note.title) {
         return cached;
       }
       const content = contentOverride !== undefined ? String(contentOverride) : getNoteContent(note.id);
       const snippet = extractSnippetFromContent(content, note.title);
+      const searchText = (note.title + "\n" + extractSearchExcerpt(content, 4000)).toLowerCase();
+      note.snippet = snippet;
+      note.searchText = searchText;
       const entry = {
         updatedAt: note.updatedAt,
         title: note.title,
         snippet,
-        searchText: (note.title + "\n" + content.slice(0, 600)).toLowerCase()
+        searchText
       };
       noteSummaryCache.set(note.id, entry);
       return entry;
@@ -4891,7 +5350,7 @@
       }
       updateNoteRowTitleInDom(note.id, note.title, content);
       if (persistIndex) {
-        saveWorkspaceIndex();
+        saveWorkspaceIndex([note]);
       }
       return true;
     }
@@ -4905,6 +5364,7 @@
     }
 
     function mirrorLegacyText(content) {
+      if (isIdbActive()) return;
       const text = String(content == null ? "" : content);
       if (text.length > 32768 && workspaceState && workspaceState.activeNoteId && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
         safeRemoveStorage(LEGACY_TEXT_KEY);
@@ -5016,6 +5476,10 @@
             order: Number.isFinite(n.order) ? n.order : idx,
             createdAt,
             updatedAt,
+            size: Number.isFinite(n.size) ? n.size : undefined,
+            hash: typeof n.hash === "string" ? n.hash : undefined,
+            snippet: typeof n.snippet === "string" ? n.snippet : undefined,
+            searchText: typeof n.searchText === "string" ? n.searchText : undefined,
             _idx: idx
           };
         });
@@ -5026,7 +5490,7 @@
           .filter(n => n.folderId === folder.id)
           .sort((a, b) => (a.order - b.order) || (a._idx - b._idx));
         group.forEach((n, orderIdx) => {
-          notes.push({
+          const rec = {
             id: n.id,
             folderId: n.folderId,
             title: n.title,
@@ -5036,7 +5500,12 @@
             order: orderIdx,
             createdAt: n.createdAt,
             updatedAt: n.updatedAt
-          });
+          };
+          if (n.size !== undefined) rec.size = n.size;
+          if (n.hash !== undefined) rec.hash = n.hash;
+          if (n.snippet !== undefined) rec.snippet = n.snippet;
+          if (n.searchText !== undefined) rec.searchText = n.searchText;
+          notes.push(rec);
         });
       });
 
@@ -5071,7 +5540,25 @@
       syncModeButtons();
     }
 
-    function saveWorkspaceIndex() {
+    function saveWorkspaceIndex(changedNotes = null) {
+      if (isIdbActive()) {
+        const metaRec = buildWorkspaceMetaRecord();
+        const op = (async () => {
+          try {
+            await clarityDb.putMeta(metaRec);
+            if (Array.isArray(changedNotes) && changedNotes.length > 0) {
+              await clarityDb.putNotesMetaBatch(changedNotes);
+            }
+            return true;
+          } catch (err) {
+            lastStorageError = err;
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+            return false;
+          }
+        })();
+        trackIdbOp(op);
+        return true;
+      }
       const ok = safeSetStorage(WORKSPACE_STORAGE_KEY, JSON.stringify(workspaceState));
       if (!ok) {
         if (isQuotaExceededError(lastStorageError)) notifyStorageQuotaOnce();
@@ -5084,6 +5571,38 @@
       if (!noteId || typeof noteId !== "string") return "";
       if (volatileNoteContents.has(noteId)) {
         return volatileNoteContents.get(noteId);
+      }
+      if (noteContentCache.has(noteId)) {
+        return noteContentCache.get(noteId);
+      }
+      if (isIdbActive()) {
+        return "";
+      }
+      const raw = safeGetStorage(NOTE_CONTENT_PREFIX + noteId);
+      return raw === null ? "" : raw;
+    }
+
+    async function getNoteContentAsync(noteId) {
+      if (!noteId || typeof noteId !== "string") return "";
+      if (volatileNoteContents.has(noteId)) {
+        return volatileNoteContents.get(noteId);
+      }
+      if (noteContentCache.has(noteId)) {
+        const hit = noteContentCache.get(noteId);
+        cacheNoteContent(noteId, hit);
+        return hit;
+      }
+      if (isIdbActive()) {
+        try {
+          const fromDb = await clarityDb.getContent(noteId);
+          if (typeof fromDb === "string") {
+            cacheNoteContent(noteId, fromDb);
+            return fromDb;
+          }
+        } catch (err) {
+          lastStorageError = err;
+        }
+        return "";
       }
       const raw = safeGetStorage(NOTE_CONTENT_PREFIX + noteId);
       return raw === null ? "" : raw;
@@ -5107,6 +5626,48 @@
         }
       }
       const titleChanged = syncNoteTitleFromContent(noteId, text, false);
+      const note = workspaceState.notes.find(n => n.id === noteId) || null;
+      const prevHash = note ? note.hash : undefined;
+      const prevSize = note ? note.size : undefined;
+      const nextSize = utf8ByteLength(text);
+      const nextHash = computeFastHash(text);
+
+      if (note) {
+        note.size = nextSize;
+        note.hash = nextHash;
+        note.snippet = extractSnippetFromContent(text, note.title);
+        note.searchText = (String(note.title || "") + "\n" + extractSearchExcerpt(text, 4000)).toLowerCase();
+      }
+      cacheNoteContent(noteId, text);
+
+      if (isIdbActive()) {
+        const unchanged = prevHash !== undefined && prevHash === nextHash && prevSize === nextSize && !volatileNoteContents.has(noteId);
+        if (unchanged && !titleChanged) {
+          if (volatileNoteContents.size === 0) storageWarned = false;
+          return true;
+        }
+        if (note) {
+          note.updatedAt = Date.now();
+        }
+        const metaSnapshot = titleChanged ? buildWorkspaceMetaRecord() : null;
+        const noteSnapshot = note ? { ...note } : { id: noteId };
+        const op = (async () => {
+          try {
+            await clarityDb.putNoteAndContent(noteSnapshot, text, metaSnapshot);
+            volatileNoteContents.delete(noteId);
+            if (volatileNoteContents.size === 0) storageWarned = false;
+            return true;
+          } catch (err) {
+            lastStorageError = err;
+            volatileNoteContents.set(noteId, text);
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+            return false;
+          }
+        })();
+        trackIdbOp(op);
+        return true;
+      }
+
       const prevStored = !volatileNoteContents.has(noteId) ? safeGetStorage(NOTE_CONTENT_PREFIX + noteId) : null;
       if (prevStored !== null && prevStored === text && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
         let indexOk = true;
@@ -5127,7 +5688,6 @@
       }
       volatileNoteContents.delete(noteId);
       let indexOk = true;
-      const note = workspaceState.notes.find(n => n.id === noteId);
       if (note) {
         note.updatedAt = Date.now();
         indexOk = saveWorkspaceIndex();
@@ -5147,6 +5707,7 @@
       activeSelectionSequence++;
       hasPendingInputSave = false;
       volatileNoteContents.clear();
+      clearNoteContentCache();
       noteSummaryCache.clear();
       librarySearchQuery = "";
       if (typeof document !== "undefined" && typeof document.getElementById === "function") {
@@ -5255,6 +5816,324 @@
         setActiveFileName("");
       }
       return getWorkspaceState();
+    }
+
+    function collectLegacyLocalStorageKeys() {
+      const noteKeys = [];
+      try {
+        if (typeof localStorage !== "undefined" && typeof localStorage.length === "number") {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (typeof k === "string" && k.startsWith(NOTE_CONTENT_PREFIX)) {
+              noteKeys.push(k);
+            }
+          }
+        }
+      } catch (e) {}
+      const rawWs = safeGetStorage(WORKSPACE_STORAGE_KEY);
+      const rawLegacy = safeGetStorage(LEGACY_TEXT_KEY);
+      return {
+        rawWs,
+        rawLegacy,
+        noteKeys,
+        hasAny: Boolean(
+          (typeof rawWs === "string" && rawWs.trim().length > 0) ||
+          noteKeys.length > 0 ||
+          (typeof rawLegacy === "string" && rawLegacy.trim().length > 0)
+        )
+      };
+    }
+
+    async function migrateLocalStorageToIdbIfNeeded() {
+      if (!isIdbActive()) return { migrated: false, count: 0 };
+      const legacy = collectLegacyLocalStorageKeys();
+      if (!legacy.hasAny) return { migrated: false, count: 0 };
+
+      const existingMeta = await clarityDb.getMeta("workspace").catch(() => null);
+      const existingMigration = await clarityDb.getMeta("migration").catch(() => null);
+      const existingNotes = await clarityDb.getAllNotesMeta().catch(() => []);
+
+      // Do not overwrite an already-populated IDB workspace unless a prior migration was interrupted
+      if (existingNotes.length > 0 && (!existingMigration || existingMigration.status === "done")) {
+        return { migrated: false, count: 0, skippedExistingIdb: true };
+      }
+      if (existingMeta && Array.isArray(existingMeta.folders) && existingMeta.folders.length > 0 && existingMigration && existingMigration.status === "done") {
+        return { migrated: false, count: 0, skippedExistingIdb: true };
+      }
+
+      await clarityDb.putMeta({
+        key: "migration",
+        status: "in_progress",
+        startedAt: Date.now()
+      });
+
+      let parsedWs = null;
+      if (typeof legacy.rawWs === "string" && legacy.rawWs.trim()) {
+        try {
+          const cand = JSON.parse(legacy.rawWs);
+          if (cand && typeof cand === "object" && !Array.isArray(cand) && (Array.isArray(cand.folders) || Array.isArray(cand.notes))) {
+            parsedWs = cand;
+          }
+        } catch (e) {
+          parsedWs = null;
+        }
+      }
+
+      const contentById = new Map();
+      let normalized;
+      if (parsedWs) {
+        normalized = normalizeWorkspaceState(parsedWs);
+        for (const n of normalized.notes) {
+          const raw = safeGetStorage(NOTE_CONTENT_PREFIX + n.id);
+          contentById.set(n.id, raw === null ? "" : raw);
+        }
+        // Adopt any orphaned clarityPadNote_<id> keys present in localStorage
+        const knownIds = new Set(normalized.notes.map(n => n.id));
+        for (const k of legacy.noteKeys) {
+          const nid = k.slice(NOTE_CONTENT_PREFIX.length);
+          if (!nid || knownIds.has(nid)) continue;
+          const raw = safeGetStorage(k);
+          if (typeof raw !== "string") continue;
+          const now = Date.now();
+          if (normalized.folders.length === 0) {
+            const fldId = generateId("fld");
+            normalized.folders.push({ id: fldId, name: "General", order: 0, parentId: null, createdAt: now, updatedAt: now });
+          }
+          const targetFldId = normalized.folders[0].id;
+          const orphanNote = {
+            id: nid,
+            folderId: targetFldId,
+            title: extractTitleFromFirstLine(raw) || "Recovered Note",
+            titleManual: false,
+            kind: "text-note",
+            sourceFileName: "",
+            order: normalized.notes.filter(x => x.folderId === targetFldId).length,
+            createdAt: now,
+            updatedAt: now
+          };
+          normalized.notes.push(orphanNote);
+          contentById.set(nid, raw);
+        }
+      } else if (typeof legacy.rawLegacy === "string" && legacy.rawLegacy.trim().length > 0) {
+        const now = Date.now();
+        const folderId = generateId("fld");
+        const noteId = generateId("nte");
+        normalized = {
+          version: 1,
+          activeFolderId: folderId,
+          activeNoteId: noteId,
+          ui: { sidebarOpen: true, sidebarView: "folder", mathAlignMode: "left", strictMarkdownMode: false, readingOnly: false },
+          folders: [{ id: folderId, name: "General", order: 0, parentId: null, createdAt: now, updatedAt: now }],
+          notes: [{
+            id: noteId,
+            folderId,
+            title: extractTitleFromFirstLine(legacy.rawLegacy) || "Recovered Note",
+            titleManual: false,
+            kind: "text-note",
+            sourceFileName: "",
+            order: 0,
+            createdAt: now,
+            updatedAt: now
+          }]
+        };
+        contentById.set(noteId, legacy.rawLegacy);
+      } else {
+        normalized = {
+          version: 1,
+          activeFolderId: null,
+          activeNoteId: null,
+          ui: { sidebarOpen: true, sidebarView: "folder", mathAlignMode: "left", strictMarkdownMode: false, readingOnly: false },
+          folders: [],
+          notes: []
+        };
+      }
+
+      const entries = normalized.notes.map(n => {
+        const text = contentById.has(n.id) ? contentById.get(n.id) : "";
+        enrichNoteMeta(n, text);
+        return { note: { ...n }, content: text };
+      });
+
+      const metaRecord = {
+        key: "workspace",
+        version: 2,
+        activeFolderId: normalized.activeFolderId,
+        activeNoteId: normalized.activeNoteId,
+        ui: { ...normalized.ui },
+        folders: normalized.folders.map(f => ({ ...f })),
+        updatedAt: Date.now()
+      };
+
+      const BATCH_SIZE = 50;
+      for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+        await clarityDb.putNotesAndContentsBatch(entries.slice(i, i + BATCH_SIZE));
+      }
+      await clarityDb.putMeta(metaRecord);
+
+      // Verification gate BEFORE removing any data from localStorage
+      const verifiedMeta = await clarityDb.getMeta("workspace");
+      const verifiedNotes = await clarityDb.getAllNotesMeta();
+      if (!verifiedMeta || !Array.isArray(verifiedMeta.folders) || verifiedMeta.folders.length !== normalized.folders.length) {
+        throw new Error("IndexedDB migration verification failed: workspace meta mismatch");
+      }
+      const verifiedIds = new Set(verifiedNotes.map(n => n.id));
+      for (const entry of entries) {
+        if (!verifiedIds.has(entry.note.id)) {
+          throw new Error(`IndexedDB migration verification failed: missing note ${entry.note.id}`);
+        }
+        const storedText = await clarityDb.getContent(entry.note.id);
+        if (typeof storedText !== "string" || storedText.length !== entry.content.length || computeFastHash(storedText) !== entry.note.hash) {
+          throw new Error(`IndexedDB migration verification failed: content mismatch for ${entry.note.id}`);
+        }
+      }
+
+      await clarityDb.putMeta({
+        key: "migration",
+        status: "done",
+        completedAt: Date.now(),
+        migratedCount: entries.length
+      });
+
+      // Safe cleanup AFTER full verification succeeded
+      safeRemoveStorage(WORKSPACE_STORAGE_KEY);
+      safeRemoveStorage(LEGACY_TEXT_KEY);
+      for (const k of legacy.noteKeys) {
+        safeRemoveStorage(k);
+      }
+      for (const entry of entries) {
+        safeRemoveStorage(NOTE_CONTENT_PREFIX + entry.note.id);
+      }
+      return { migrated: true, count: entries.length };
+    }
+
+    async function loadWorkspaceFromIdb() {
+      activeSelectionSequence++;
+      hasPendingInputSave = false;
+      volatileNoteContents.clear();
+      clearNoteContentCache();
+      noteSummaryCache.clear();
+      librarySearchQuery = "";
+      if (typeof document !== "undefined" && typeof document.getElementById === "function") {
+        const searchEl = document.getElementById("librarySearchInput");
+        if (searchEl && "value" in searchEl) searchEl.value = "";
+      }
+      if (typeof mobileSidebarOpen !== "undefined") mobileSidebarOpen = false;
+      if (typeof window !== "undefined") {
+        if (window.__inputTimer) { clearTimeout(window.__inputTimer); window.__inputTimer = null; }
+        if (window.__titleSyncTimer) { clearTimeout(window.__titleSyncTimer); window.__titleSyncTimer = null; }
+      }
+      if (saveDot && saveDot.classList) saveDot.classList.remove("saving");
+      lastWorkspaceUndo = null;
+      lastClearedContent = "";
+      lastClearedNoteId = null;
+      lastClearedFileName = "";
+      lastClearedNoteTitle = "";
+      lastClearedNoteTitleManual = false;
+
+      const [metaRec, notesMeta] = await Promise.all([
+        clarityDb.getMeta("workspace").catch(() => null),
+        clarityDb.getAllNotesMeta().catch(() => [])
+      ]);
+
+      if (metaRec && typeof metaRec === "object") {
+        workspaceState = normalizeWorkspaceState({
+          version: metaRec.version || 2,
+          activeFolderId: metaRec.activeFolderId,
+          activeNoteId: metaRec.activeNoteId,
+          ui: metaRec.ui,
+          folders: metaRec.folders || [],
+          notes: notesMeta || []
+        });
+        if (workspaceState.notes.length > 0 && !workspaceState.activeNoteId) {
+          const isAllView = Boolean(workspaceState.ui && workspaceState.ui.sidebarView === "all");
+          const topNote = isAllView
+            ? workspaceState.notes.slice().sort((a, b) => (b.updatedAt - a.updatedAt) || (a.order - b.order))[0]
+            : (workspaceState.notes.find(n => n.folderId === workspaceState.activeFolderId) ||
+               workspaceState.notes.slice().sort((a, b) => (b.updatedAt - a.updatedAt) || (a.order - b.order))[0]);
+          if (topNote) {
+            workspaceState.activeFolderId = topNote.folderId;
+            workspaceState.activeNoteId = topNote.id;
+            saveWorkspaceIndex();
+          }
+        }
+      } else {
+        workspaceState = {
+          version: 2,
+          activeFolderId: null,
+          activeNoteId: null,
+          ui: { sidebarOpen: true, sidebarView: "folder", mathAlignMode: "left", strictMarkdownMode: false, readingOnly: false },
+          folders: [],
+          notes: []
+        };
+        await clarityDb.putMeta(buildWorkspaceMetaRecord()).catch(() => {});
+      }
+
+      applyWorkspaceUiState();
+      if (workspaceState.activeNoteId) {
+        const activeNote = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null;
+        const activeContent = await getNoteContentAsync(workspaceState.activeNoteId);
+        if (activeNote && (activeNote.snippet === undefined || activeNote.hash === undefined)) {
+          enrichNoteMeta(activeNote, activeContent);
+        }
+        if (input) input.value = activeContent;
+        setActiveFileName(activeNote ? activeNote.title : "");
+      } else {
+        if (input) input.value = "";
+        setActiveFileName("");
+      }
+      return getWorkspaceState();
+    }
+
+    async function initStorageAndWorkspace() {
+      if (typeof window !== "undefined") window.__clarityPadReady = false;
+      let idbOpened = false;
+      try {
+        await clarityDb.open();
+        idbOpened = true;
+      } catch (err) {
+        idbOpened = false;
+      }
+
+      if (!idbOpened) {
+        storageBackend = "localStorage";
+        if (typeof window !== "undefined") window.__clarityStorageBackend = "localStorage";
+        loadWorkspace();
+        syncWorkspaceView();
+        renderPreview();
+        refreshStorageEstimate(false);
+        if (typeof window !== "undefined") window.__clarityPadReady = true;
+        if (typeof location !== "undefined" && location && location.protocol) {
+          showToast("⚠️ IndexedDB unavailable — using localStorage fallback (~5–10 MB limit).", 5000);
+        }
+        return { backend: "localStorage" };
+      }
+
+      storageBackend = "indexeddb";
+      if (typeof window !== "undefined") window.__clarityStorageBackend = "indexeddb";
+
+      try {
+        await migrateLocalStorageToIdbIfNeeded();
+      } catch (err) {
+        console.error("localStorage to IndexedDB migration error:", err);
+        showToast("⚠️ Migration interrupted — your original localStorage notes remain safe and will retry next reload.", 5000);
+      }
+
+      await loadWorkspaceFromIdb();
+      syncWorkspaceView();
+      renderPreview();
+      if (typeof window !== "undefined") window.__clarityPadReady = true;
+
+      // Request persistent storage & update storage estimate without blocking startup
+      (async () => {
+        try {
+          if (typeof navigator !== "undefined" && navigator.storage && typeof navigator.storage.persist === "function") {
+            storagePersisted = await navigator.storage.persist();
+          }
+        } catch (e) {}
+        await refreshStorageEstimate(false);
+      })();
+
+      return { backend: "indexeddb" };
     }
 
     function flushActiveNoteSave(onlyIfDirty = false) {
@@ -5553,8 +6432,13 @@
       flushActiveNoteSave();
       const deletedNotes = workspaceState.notes.filter(n => n.folderId === folderId);
       const deletedNoteContents = {};
+      const missingContentIds = [];
       deletedNotes.forEach(n => {
-        deletedNoteContents[n.id] = getNoteContent(n.id);
+        if (volatileNoteContents.has(n.id) || noteContentCache.has(n.id) || !isIdbActive()) {
+          deletedNoteContents[n.id] = getNoteContent(n.id);
+        } else {
+          missingContentIds.push(n.id);
+        }
       });
 
       lastClearedContent = "";
@@ -5562,24 +6446,29 @@
       lastClearedFileName = "";
       lastClearedNoteTitle = "";
       lastClearedNoteTitleManual = false;
-      lastWorkspaceUndo = {
+      const undoRecord = {
         type: "folder",
         label: folder.name,
         workspaceSnapshot: cloneWorkspaceData(workspaceState),
         deletedNoteContents
       };
+      lastWorkspaceUndo = undoRecord;
 
+      const deletedIds = deletedNotes.map(n => n.id);
       deletedNotes.forEach(n => {
         volatileNoteContents.delete(n.id);
-        safeRemoveStorage(NOTE_CONTENT_PREFIX + n.id);
+        evictNoteContent(n.id);
+        if (!isIdbActive()) safeRemoveStorage(NOTE_CONTENT_PREFIX + n.id);
       });
       workspaceState.notes = workspaceState.notes.filter(n => n.folderId !== folderId);
       workspaceState.folders.splice(folderIdx, 1);
       reindexFolders();
 
       const activeChanged = workspaceState.activeFolderId === folderId;
+      let nextNoteToHydrate = null;
+      let selectionSeqForHydrate = activeSelectionSequence;
       if (activeChanged) {
-        activeSelectionSequence++;
+        selectionSeqForHydrate = ++activeSelectionSequence;
         const nextFolder = workspaceState.folders.length > 0
           ? workspaceState.folders[Math.min(folderIdx, workspaceState.folders.length - 1)]
           : null;
@@ -5588,7 +6477,9 @@
           ? (workspaceState.notes.filter(n => n.folderId === nextFolder.id).sort((a, b) => a.order - b.order)[0] || null)
           : null;
         workspaceState.activeNoteId = nextNote ? nextNote.id : null;
-        const nextContent = nextNote ? getNoteContent(nextNote.id) : "";
+        const hasCachedNext = !nextNote || !isIdbActive() || volatileNoteContents.has(nextNote.id) || noteContentCache.has(nextNote.id);
+        const nextContent = (nextNote && hasCachedNext) ? getNoteContent(nextNote.id) : "";
+        if (nextNote && !hasCachedNext) nextNoteToHydrate = nextNote;
         clearFindMarks();
         suppressScrollSync("both", 300);
         if (input) {
@@ -5601,10 +6492,36 @@
         mirrorLegacyText(nextContent);
       }
 
-      saveWorkspaceIndex();
+      if (isIdbActive()) {
+        const metaRec = buildWorkspaceMetaRecord();
+        const deleteOp = (async () => {
+          try {
+            if (missingContentIds.length > 0) {
+              const fetched = await clarityDb.getContentsBatch(missingContentIds);
+              Object.assign(undoRecord.deletedNoteContents, fetched);
+            }
+            await clarityDb.deleteNotesAndContentsBatch(deletedIds, metaRec);
+          } catch (err) {
+            lastStorageError = err;
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+          }
+        })();
+        undoRecord.__snapshotReady = deleteOp;
+        trackIdbOp(deleteOp);
+      } else {
+        saveWorkspaceIndex();
+      }
       syncWorkspaceView();
       if (activeChanged) {
-        renderPreview();
+        if (nextNoteToHydrate) {
+          getNoteContentAsync(nextNoteToHydrate.id).then(loadedText => {
+            if (selectionSeqForHydrate !== activeSelectionSequence || workspaceState.activeNoteId !== nextNoteToHydrate.id) return;
+            if (input) input.value = loadedText;
+            renderPreview();
+          });
+        } else {
+          renderPreview();
+        }
       }
       showToast(`Folder "${folder.name}" deleted.`, 5000, true);
       return true;
@@ -5665,8 +6582,11 @@
         createdAt: now,
         updatedAt: now
       };
+      enrichNoteMeta(note, content);
+      cacheNoteContent(note.id, content);
 
-      const contentSaved = safeSetStorage(NOTE_CONTENT_PREFIX + note.id, content);
+      const useIdb = isIdbActive();
+      const contentSaved = useIdb ? true : safeSetStorage(NOTE_CONTENT_PREFIX + note.id, content);
       if (!contentSaved) {
         if (isQuotaExceededError(lastStorageError)) {
           notifyStorageQuotaOnce();
@@ -5674,6 +6594,7 @@
         if (rollbackOnFailure) {
           safeRemoveStorage(NOTE_CONTENT_PREFIX + note.id);
           volatileNoteContents.delete(note.id);
+          evictNoteContent(note.id);
           if (autoCreatedGeneral) {
             workspaceState.folders = workspaceState.folders.filter(f => f.id !== targetFolderId);
           }
@@ -5700,12 +6621,35 @@
         }
         workspaceState.activeFolderId = targetFolderId;
         workspaceState.activeNoteId = note.id;
-        const indexSaved = saveWorkspaceIndex();
+        let indexSaved = true;
+        if (useIdb) {
+          if (!(opts && opts.deferPersist)) {
+            const metaRec = buildWorkspaceMetaRecord();
+            const noteCopy = { ...note };
+            const op = clarityDb.putNoteAndContent(noteCopy, content, metaRec).then(
+              () => {
+                volatileNoteContents.delete(noteCopy.id);
+                if (volatileNoteContents.size === 0) storageWarned = false;
+                return true;
+              },
+              err => {
+                lastStorageError = err;
+                volatileNoteContents.set(noteCopy.id, content);
+                if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+                return false;
+              }
+            );
+            trackIdbOp(op);
+          }
+        } else {
+          indexSaved = saveWorkspaceIndex();
+        }
         if (rollbackOnFailure && !indexSaved) {
           workspaceState.notes = workspaceState.notes.filter(n => n.id !== note.id);
           reindexFolderNotes(targetFolderId);
           safeRemoveStorage(NOTE_CONTENT_PREFIX + note.id);
           volatileNoteContents.delete(note.id);
+          evictNoteContent(note.id);
           if (autoCreatedGeneral) {
             workspaceState.folders = workspaceState.folders.filter(f => f.id !== targetFolderId);
           }
@@ -5734,12 +6678,35 @@
         if (workspaceState.activeFolderId === null) {
           workspaceState.activeFolderId = targetFolderId;
         }
-        const indexSaved = saveWorkspaceIndex();
+        let indexSaved = true;
+        if (useIdb) {
+          if (!(opts && opts.deferPersist)) {
+            const metaRec = buildWorkspaceMetaRecord();
+            const noteCopy = { ...note };
+            const op = clarityDb.putNoteAndContent(noteCopy, content, metaRec).then(
+              () => {
+                volatileNoteContents.delete(noteCopy.id);
+                if (volatileNoteContents.size === 0) storageWarned = false;
+                return true;
+              },
+              err => {
+                lastStorageError = err;
+                volatileNoteContents.set(noteCopy.id, content);
+                if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+                return false;
+              }
+            );
+            trackIdbOp(op);
+          }
+        } else {
+          indexSaved = saveWorkspaceIndex();
+        }
         if (rollbackOnFailure && !indexSaved) {
           workspaceState.notes = workspaceState.notes.filter(n => n.id !== note.id);
           reindexFolderNotes(targetFolderId);
           safeRemoveStorage(NOTE_CONTENT_PREFIX + note.id);
           volatileNoteContents.delete(note.id);
+          evictNoteContent(note.id);
           if (autoCreatedGeneral) {
             workspaceState.folders = workspaceState.folders.filter(f => f.id !== targetFolderId);
           }
@@ -5751,7 +6718,9 @@
         if (contentSaved && indexSaved && volatileNoteContents.size === 0) {
           storageWarned = false;
         }
-        syncWorkspaceView();
+        if (!(opts && opts.deferPersist)) {
+          syncWorkspaceView();
+        }
       }
 
       return { ...note };
@@ -5764,10 +6733,15 @@
       note.title = newTitle.trim();
       note.titleManual = true;
       note.updatedAt = Date.now();
+      if (typeof note.searchText === "string") {
+        const bodyPart = note.searchText.indexOf("\n") !== -1 ? note.searchText.slice(note.searchText.indexOf("\n") + 1) : "";
+        note.searchText = (note.title + "\n" + bodyPart).toLowerCase();
+      }
+      noteSummaryCache.delete(noteId);
       if (note.id === workspaceState.activeNoteId) {
         setActiveFileName(note.title);
       }
-      saveWorkspaceIndex();
+      saveWorkspaceIndex([note]);
       syncWorkspaceView();
       return true;
     }
@@ -5797,7 +6771,8 @@
       if (previewShell) previewShell.scrollTop = 0;
       pendingRenderScrollTop = 0;
 
-      const content = getNoteContent(note.id);
+      const content = isIdbActive() ? await getNoteContentAsync(note.id) : getNoteContent(note.id);
+      if (selectionSeq !== activeSelectionSequence || workspaceState.activeNoteId !== note.id) return;
       if (input) input.value = content;
       setActiveFileName(note.title);
       mirrorLegacyText(content);
@@ -5830,7 +6805,7 @@
         item.order = idx;
       });
       note.updatedAt = Date.now();
-      saveWorkspaceIndex();
+      saveWorkspaceIndex(group);
       syncWorkspaceView();
       return true;
     }
@@ -5868,7 +6843,8 @@
         workspaceState.activeFolderId = targetFolderId;
       }
 
-      saveWorkspaceIndex();
+      const sourceRemaining = workspaceState.notes.filter(n => n.folderId === sourceFolderId);
+      saveWorkspaceIndex(sourceRemaining.concat(targetGroup));
       syncWorkspaceView();
       return true;
     }
@@ -5878,18 +6854,20 @@
       if (!note) return false;
       flushActiveNoteSave();
 
-      const deletedContent = getNoteContent(note.id);
+      const hasCached = !isIdbActive() || volatileNoteContents.has(note.id) || noteContentCache.has(note.id);
+      const deletedContent = hasCached ? getNoteContent(note.id) : "";
       lastClearedContent = "";
       lastClearedNoteId = null;
       lastClearedFileName = "";
       lastClearedNoteTitle = "";
       lastClearedNoteTitleManual = false;
-      lastWorkspaceUndo = {
+      const undoRecord = {
         type: "note",
         label: note.title,
         workspaceSnapshot: cloneWorkspaceData(workspaceState),
-        deletedNoteContents: { [note.id]: deletedContent }
+        deletedNoteContents: hasCached ? { [note.id]: deletedContent } : {}
       };
+      lastWorkspaceUndo = undoRecord;
 
       const sourceFolderId = note.folderId;
       const deletedOrder = note.order;
@@ -5897,11 +6875,14 @@
 
       workspaceState.notes = workspaceState.notes.filter(n => n.id !== note.id);
       volatileNoteContents.delete(note.id);
-      safeRemoveStorage(NOTE_CONTENT_PREFIX + note.id);
+      evictNoteContent(note.id);
+      if (!isIdbActive()) safeRemoveStorage(NOTE_CONTENT_PREFIX + note.id);
       reindexFolderNotes(sourceFolderId);
 
+      let nextNoteToHydrate = null;
+      let selectionSeqForHydrate = activeSelectionSequence;
       if (wasActive) {
-        activeSelectionSequence++;
+        selectionSeqForHydrate = ++activeSelectionSequence;
         const remaining = workspaceState.notes
           .filter(n => n.folderId === sourceFolderId)
           .sort((a, b) => a.order - b.order);
@@ -5909,7 +6890,9 @@
           ? remaining[Math.min(deletedOrder, remaining.length - 1)]
           : null;
         workspaceState.activeNoteId = nextNote ? nextNote.id : null;
-        const nextContent = nextNote ? getNoteContent(nextNote.id) : "";
+        const hasCachedNext = !nextNote || !isIdbActive() || volatileNoteContents.has(nextNote.id) || noteContentCache.has(nextNote.id);
+        const nextContent = (nextNote && hasCachedNext) ? getNoteContent(nextNote.id) : "";
+        if (nextNote && !hasCachedNext) nextNoteToHydrate = nextNote;
         clearFindMarks();
         suppressScrollSync("both", 300);
         if (input) {
@@ -5922,10 +6905,37 @@
         mirrorLegacyText(nextContent);
       }
 
-      saveWorkspaceIndex();
+      if (isIdbActive()) {
+        const metaRec = buildWorkspaceMetaRecord();
+        const siblings = workspaceState.notes.filter(n => n.folderId === sourceFolderId).map(n => ({ ...n }));
+        const deleteOp = (async () => {
+          try {
+            if (!hasCached) {
+              const fetched = await clarityDb.getContent(note.id);
+              undoRecord.deletedNoteContents[note.id] = typeof fetched === "string" ? fetched : "";
+            }
+            await clarityDb.deleteNotesAndContentsBatch([note.id], metaRec, siblings);
+          } catch (err) {
+            lastStorageError = err;
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+          }
+        })();
+        undoRecord.__snapshotReady = deleteOp;
+        trackIdbOp(deleteOp);
+      } else {
+        saveWorkspaceIndex();
+      }
       syncWorkspaceView();
       if (wasActive) {
-        renderPreview();
+        if (nextNoteToHydrate) {
+          getNoteContentAsync(nextNoteToHydrate.id).then(loadedText => {
+            if (selectionSeqForHydrate !== activeSelectionSequence || workspaceState.activeNoteId !== nextNoteToHydrate.id) return;
+            if (input) input.value = loadedText;
+            renderPreview();
+          });
+        } else {
+          renderPreview();
+        }
       }
       showToast(`Note "${note.title}" deleted.`, 5000, true);
       return true;
@@ -7155,6 +8165,9 @@
       const open = !menu.classList.contains("open");
       menu.classList.toggle("open", open);
       btn.setAttribute("aria-expanded", String(open));
+      if (open && typeof refreshStorageEstimate === "function") {
+        refreshStorageEstimate(false);
+      }
     }
 
     document.addEventListener("click", closeMoreMenu);
@@ -7581,6 +8594,87 @@ ${bodyTex}
         lastWorkspaceUndo = null;
         flushActiveNoteSave();
         activeSelectionSequence++;
+        if (isIdbActive()) {
+          const restoreSeq = activeSelectionSequence;
+          const undoOp = (async () => {
+            if (undoPayload.__snapshotReady) {
+              try { await undoPayload.__snapshotReady; } catch (e) {}
+            }
+            workspaceState = normalizeWorkspaceState(undoPayload.workspaceSnapshot);
+            noteSummaryCache.clear();
+            const contents = undoPayload.deletedNoteContents || {};
+            const restoredEntries = [];
+            Object.keys(contents).forEach(nId => {
+              const noteText = String(contents[nId] == null ? "" : contents[nId]);
+              const nRec = workspaceState.notes.find(n => n.id === nId);
+              if (nRec) {
+                enrichNoteMeta(nRec, noteText);
+                restoredEntries.push({ note: { ...nRec }, content: noteText });
+              }
+              cacheNoteContent(nId, noteText);
+            });
+            let persistedOk = true;
+            let quotaFailureSeen = false;
+            try {
+              const metaRec = buildWorkspaceMetaRecord();
+              const BATCH = 50;
+              if (restoredEntries.length === 0) {
+                await clarityDb.putMeta(metaRec);
+              } else {
+                for (let i = 0; i < restoredEntries.length; i += BATCH) {
+                  await clarityDb.putNotesAndContentsBatch(
+                    restoredEntries.slice(i, i + BATCH),
+                    i === 0 ? metaRec : null
+                  );
+                }
+              }
+              Object.keys(contents).forEach(nId => volatileNoteContents.delete(nId));
+            } catch (err) {
+              persistedOk = false;
+              lastStorageError = err;
+              if (isQuotaExceededError(err)) quotaFailureSeen = true;
+              Object.keys(contents).forEach(nId => {
+                volatileNoteContents.set(nId, String(contents[nId] == null ? "" : contents[nId]));
+              });
+            }
+            if (restoreSeq !== activeSelectionSequence) return;
+            applyWorkspaceUiState();
+            const activeNote = workspaceState.activeNoteId
+              ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
+              : null;
+            const activeContent = activeNote
+              ? (Object.prototype.hasOwnProperty.call(contents, activeNote.id)
+                  ? String(contents[activeNote.id] == null ? "" : contents[activeNote.id])
+                  : await getNoteContentAsync(activeNote.id))
+              : "";
+            if (restoreSeq !== activeSelectionSequence) return;
+            clearFindMarks();
+            suppressScrollSync("both", 300);
+            if (input) {
+              input.value = activeContent;
+              input.scrollTop = 0;
+            }
+            if (previewShell) previewShell.scrollTop = 0;
+            pendingRenderScrollTop = 0;
+            setActiveFileName(activeNote ? activeNote.title : "");
+            syncWorkspaceView();
+            renderPreview();
+            const activeStillVolatile = Boolean(activeNote && volatileNoteContents.has(activeNote.id));
+            if (!persistedOk || quotaFailureSeen || activeStillVolatile) {
+              storageWarned = true;
+              showToast("⚠️ Restored in memory only — browser storage quota exceeded; export notes before closing.", 5000);
+            } else {
+              if (volatileNoteContents.size === 0) storageWarned = false;
+              showToast(
+                undoPayload.type === "folder"
+                  ? `✓ Folder "${undoPayload.label}" restored (Undo).`
+                  : `✓ Note "${undoPayload.label}" restored (Undo).`
+              );
+            }
+          })();
+          trackIdbOp(undoOp);
+          return;
+        }
         workspaceState = normalizeWorkspaceState(undoPayload.workspaceSnapshot);
         noteSummaryCache.clear();
         const contents = undoPayload.deletedNoteContents || {};
@@ -7676,22 +8770,43 @@ ${bodyTex}
         if (targetNote) {
           workspaceState.activeFolderId = targetNote.folderId;
           workspaceState.activeNoteId = targetNote.id;
-          const contentOk = safeSetStorage(NOTE_CONTENT_PREFIX + targetNote.id, restored);
-          if (!contentOk) {
-            volatileNoteContents.set(targetNote.id, restored);
-            if (isQuotaExceededError(lastStorageError)) {
-              notifyStorageQuotaOnce();
-            }
-          } else {
-            volatileNoteContents.delete(targetNote.id);
-          }
           if (restoredTitle) {
             targetNote.title = restoredTitle;
             targetNote.titleManual = restoredTitleManual;
           }
           targetNote.updatedAt = Date.now();
+          enrichNoteMeta(targetNote, restored);
+          cacheNoteContent(targetNote.id, restored);
           noteSummaryCache.clear();
-          indexPersisted = saveWorkspaceIndex();
+          if (isIdbActive()) {
+            const metaRec = buildWorkspaceMetaRecord();
+            const noteCopy = { ...targetNote };
+            const op = clarityDb.putNoteAndContent(noteCopy, restored, metaRec).then(
+              () => {
+                volatileNoteContents.delete(noteCopy.id);
+                if (volatileNoteContents.size === 0) storageWarned = false;
+                return true;
+              },
+              err => {
+                lastStorageError = err;
+                volatileNoteContents.set(noteCopy.id, restored);
+                if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+                return false;
+              }
+            );
+            trackIdbOp(op);
+          } else {
+            const contentOk = safeSetStorage(NOTE_CONTENT_PREFIX + targetNote.id, restored);
+            if (!contentOk) {
+              volatileNoteContents.set(targetNote.id, restored);
+              if (isQuotaExceededError(lastStorageError)) {
+                notifyStorageQuotaOnce();
+              }
+            } else {
+              volatileNoteContents.delete(targetNote.id);
+            }
+            indexPersisted = saveWorkspaceIndex();
+          }
           mirrorLegacyText(restored);
           setActiveFileName(targetNote.title);
         } else if (restoredFileName) {
@@ -7893,19 +9008,82 @@ ${bodyTex}
 
       const created = [];
       const failedQuotaFiles = [];
-      for (const item of validItems) {
-        const note = createNote(folderId, {
-          title: item.name,
-          content: item.text,
-          kind: "markdown-file",
-          sourceFileName: item.name,
-          select: false,
-          rollbackOnStorageFailure: true
-        });
-        if (note) {
-          created.push(note);
-        } else {
-          failedQuotaFiles.push(item.name);
+      if (isIdbActive()) {
+        const BATCH_SIZE = 50;
+        let baseOrder = workspaceState.notes.filter(n => n.folderId === folderId).length;
+        for (let i = 0; i < validItems.length; i += BATCH_SIZE) {
+          const slice = validItems.slice(i, i + BATCH_SIZE);
+          const nowBatch = Date.now();
+          const batchEntries = [];
+          for (const item of slice) {
+            const note = {
+              id: generateId("nte"),
+              folderId,
+              title: item.name,
+              titleManual: true,
+              kind: "markdown-file",
+              sourceFileName: item.name,
+              order: baseOrder++,
+              createdAt: nowBatch,
+              updatedAt: nowBatch
+            };
+            enrichNoteMeta(note, item.text);
+            batchEntries.push({ note, content: item.text });
+          }
+          try {
+            await clarityDb.putNotesAndContentsBatch(batchEntries);
+            for (const entry of batchEntries) {
+              workspaceState.notes.push(entry.note);
+              created.push({ ...entry.note });
+            }
+          } catch (err) {
+            lastStorageError = err;
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+            // Retry individually on batch failure so partial batch succeeds cleanly
+            for (const entry of batchEntries) {
+              try {
+                await clarityDb.putNoteAndContent(entry.note, entry.content);
+                workspaceState.notes.push(entry.note);
+                created.push({ ...entry.note });
+              } catch (itemErr) {
+                lastStorageError = itemErr;
+                if (isQuotaExceededError(itemErr)) notifyStorageQuotaOnce();
+                failedQuotaFiles.push(entry.note.title);
+              }
+            }
+          }
+        }
+        if (created.length > 0) {
+          reindexFolderNotes(folderId);
+          if (workspaceState.activeFolderId === null) {
+            workspaceState.activeFolderId = folderId;
+          }
+          await clarityDb.putMeta(buildWorkspaceMetaRecord()).catch(err => {
+            lastStorageError = err;
+            if (isQuotaExceededError(err)) notifyStorageQuotaOnce();
+          });
+          // Cache last created note so immediate selectNote() doesn't re-read from IDB
+          const lastItem = validItems[validItems.length - 1];
+          const lastNote = created[created.length - 1];
+          if (lastItem && lastNote && lastNote.title === lastItem.name) {
+            cacheNoteContent(lastNote.id, lastItem.text);
+          }
+        }
+      } else {
+        for (const item of validItems) {
+          const note = createNote(folderId, {
+            title: item.name,
+            content: item.text,
+            kind: "markdown-file",
+            sourceFileName: item.name,
+            select: false,
+            rollbackOnStorageFailure: true
+          });
+          if (note) {
+            created.push(note);
+          } else {
+            failedQuotaFiles.push(item.name);
+          }
         }
       }
 
@@ -9136,18 +10314,30 @@ ${bodyTex}
       window.addEventListener("pagehide", () => flushActiveNoteSave(true));
     }
 
-    // Initial load
-    loadWorkspace();
-    if (workspaceState.activeNoteId) {
-      const initialNote = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null;
-      input.value = getNoteContent(workspaceState.activeNoteId);
-      setActiveFileName(initialNote ? initialNote.title : "");
+    // Initial load (IndexedDB primary in browser; synchronous localStorage fallback if IDB unavailable)
+    const hasIdbFactory = Boolean(
+      (typeof indexedDB !== "undefined" && indexedDB && typeof indexedDB.open === "function") ||
+      (typeof window !== "undefined" && window.indexedDB && typeof window.indexedDB.open === "function")
+    );
+    if (hasIdbFactory) {
+      initStorageAndWorkspace();
     } else {
-      input.value = "";
-      setActiveFileName("");
+      storageBackend = "localStorage";
+      if (typeof window !== "undefined") window.__clarityStorageBackend = "localStorage";
+      loadWorkspace();
+      if (workspaceState.activeNoteId) {
+        const initialNote = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null;
+        input.value = getNoteContent(workspaceState.activeNoteId);
+        setActiveFileName(initialNote ? initialNote.title : "");
+      } else {
+        input.value = "";
+        setActiveFileName("");
+      }
+      syncWorkspaceView();
+      renderPreview();
+      refreshStorageEstimate(false);
+      if (typeof window !== "undefined") window.__clarityPadReady = true;
     }
-    syncWorkspaceView();
-    renderPreview();
   </script>
 </body>
 </html>

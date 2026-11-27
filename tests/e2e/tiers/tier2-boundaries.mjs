@@ -637,8 +637,7 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.waitForSaveIdle();
 
         // Backdate UI-created notes' updatedAt timestamps relative to todayStart (since VIRTUAL_CLOCK only advances forward while getDateGroupLabel compares against new Date())
-        await app.page.evaluate(() => {
-          const raw = JSON.parse(localStorage.getItem('clarityPadWorkspace') || '{}');
+        await app.page.evaluate(async () => {
           const d = new Date();
           const todayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
           const stamps = {
@@ -647,12 +646,19 @@ export function buildTier2Tests({ fixturesDir }) {
             'Week Note': todayStart - 3 * 86400 * 1000,
             'Older Note': todayStart - 14 * 86400 * 1000,
           };
-          (raw.notes || []).forEach(n => {
-            if (stamps[n.title] !== undefined) {
-              n.updatedAt = stamps[n.title];
-            }
-          });
-          localStorage.setItem('clarityPadWorkspace', JSON.stringify(raw));
+          if (window.__clarityStorageBackend === 'indexeddb' && window.__clarityDb) {
+            const notes = await window.__clarityDb.getAllNotesMeta();
+            notes.forEach(n => {
+              if (stamps[n.title] !== undefined) n.updatedAt = stamps[n.title];
+            });
+            await window.__clarityDb.putNotesMetaBatch(notes);
+          } else {
+            const raw = JSON.parse(localStorage.getItem('clarityPadWorkspace') || '{}');
+            (raw.notes || []).forEach(n => {
+              if (stamps[n.title] !== undefined) n.updatedAt = stamps[n.title];
+            });
+            localStorage.setItem('clarityPadWorkspace', JSON.stringify(raw));
+          }
         });
 
         await app.reload();
@@ -1172,6 +1178,97 @@ export function buildTier2Tests({ fixturesDir }) {
           app.assertZeroPageErrors();
         } finally {
           await close();
+        }
+      },
+    },
+    {
+      id: 'T2-F6-06',
+      tier: 2,
+      feature: 'F6',
+      title: 'IndexedDB migrates localStorage notes, exposes storage estimate UI, and falls back gracefully when IDB fails',
+      async run({ createPage, baseUrl }) {
+        // Part 1: Verified localStorage -> IndexedDB migration + cleanup + estimate display
+        const seedWs = {
+          version: 1,
+          activeFolderId: 'fld_mig',
+          activeNoteId: 'nte_mig1',
+          folders: [{ id: 'fld_mig', name: 'Migrated', order: 0, createdAt: 1000, updatedAt: 1000 }],
+          notes: [
+            { id: 'nte_mig1', folderId: 'fld_mig', title: 'Alpha.md', kind: 'markdown-file', sourceFileName: 'Alpha.md', titleManual: true, order: 0, createdAt: 1000, updatedAt: 2000 },
+            { id: 'nte_mig2', folderId: 'fld_mig', title: 'Beta Note', kind: 'text-note', titleManual: true, order: 1, createdAt: 1000, updatedAt: 2100 },
+          ],
+        };
+        const p1 = await createPage({
+          initScripts: [
+            `if (!sessionStorage.getItem('__e2e_seed_f606')) {
+              sessionStorage.setItem('__e2e_seed_f606', '1');
+              localStorage.setItem('clarityPadWorkspace', ${JSON.stringify(JSON.stringify(seedWs))});
+              localStorage.setItem('clarityPadNote_nte_mig1', '# Alpha\\n\\nFirst migrated file $$x^2$$');
+              localStorage.setItem('clarityPadNote_nte_mig2', '# Beta Note\\n\\nSecond note snippet');
+            }`,
+          ],
+        });
+        try {
+          await p1.app.open(baseUrl);
+          const migState = await p1.app.page.evaluate(() => ({
+            backend: window.__clarityStorageBackend,
+            lsWs: localStorage.getItem('clarityPadWorkspace'),
+            lsN1: localStorage.getItem('clarityPadNote_nte_mig1'),
+            lsN2: localStorage.getItem('clarityPadNote_nte_mig2'),
+            editor: document.getElementById('input')?.value || '',
+          }));
+          assert.equal(migState.backend, 'indexeddb');
+          assert.equal(migState.lsWs, null, 'clarityPadWorkspace should be cleaned after verified migration');
+          assert.equal(migState.lsN1, null, 'clarityPadNote_nte_mig1 should be cleaned after verified migration');
+          assert.equal(migState.lsN2, null, 'clarityPadNote_nte_mig2 should be cleaned after verified migration');
+          assert.ok(migState.editor.includes('First migrated file'));
+
+          await p1.app.openMoreMenu();
+          const estText = await p1.app.page.evaluate(() => document.getElementById('storageEstimateValue')?.textContent?.trim() || '');
+          assert.ok(estText.length > 0 && estText !== 'Local', `Expected live storage estimate label, got "${estText}"`);
+          await p1.app.pressShortcut('Escape');
+
+          await p1.app.reload();
+          assert.ok((await p1.app.getEditorValue()).includes('First migrated file'));
+          await p1.app.selectNote('Beta Note');
+          assert.ok((await p1.app.getEditorValue()).includes('Second note snippet'));
+          p1.app.assertZeroPageErrors();
+        } finally {
+          await p1.close();
+        }
+
+        // Part 2: IndexedDB unavailable -> explicit warning toast & localStorage fallback
+        const p2 = await createPage({
+          initScripts: [
+            `Object.defineProperty(window, 'indexedDB', {
+              configurable: true,
+              get() {
+                return {
+                  open() { throw new DOMException('IndexedDB blocked', 'SecurityError'); }
+                };
+              }
+            });`,
+            `if (!sessionStorage.getItem('__e2e_seed_f606_fb')) {
+              sessionStorage.setItem('__e2e_seed_f606_fb', '1');
+              localStorage.setItem('clarityPadText', '# Fallback Works\\n\\nSafe under localStorage');
+            }`,
+          ],
+        });
+        try {
+          await p2.app.open(baseUrl);
+          const fbState = await p2.app.page.evaluate(() => ({
+            backend: window.__clarityStorageBackend,
+            editor: document.getElementById('input')?.value || '',
+            toastVisible: document.getElementById('undoToast')?.classList.contains('show') || false,
+            toastMsg: document.getElementById('undoToastMessage')?.textContent || '',
+          }));
+          assert.equal(fbState.backend, 'localStorage');
+          assert.ok(fbState.editor.includes('Safe under localStorage'));
+          assert.equal(fbState.toastVisible, true, 'Fallback warning toast should be shown when IDB fails');
+          assert.ok(fbState.toastMsg.toLowerCase().includes('indexeddb'));
+          p2.app.assertZeroPageErrors();
+        } finally {
+          await p2.close();
         }
       },
     },

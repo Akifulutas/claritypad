@@ -43,6 +43,11 @@ export class ClarityPadPage {
   }
 
   async reload() {
+    await this.page.evaluate(async () => {
+      if (typeof window.__waitStorageIdle === 'function') {
+        await window.__waitStorageIdle();
+      }
+    }).catch(() => {});
     await this.page.reload();
     await this.waitForAppBoot();
   }
@@ -51,9 +56,10 @@ export class ClarityPadPage {
     await this.page.waitFor(() => {
       return (
         document.readyState === 'complete' &&
+        window.__clarityPadReady !== false &&
         (typeof window.marked === 'function' || typeof window.marked?.parse === 'function')
       );
-    }, { timeoutMs, label: 'app boot & marked ready' });
+    }, { timeoutMs, label: 'app boot & storage hydration ready' });
   }
 
   async waitForLibraries(timeoutMs = 15000) {
@@ -1150,6 +1156,11 @@ export class ClarityPadPage {
       const importing = document.body && document.body.hasAttribute('data-importing');
       return !importing && (!dot || !dot.classList.contains('saving'));
     }, { timeoutMs, label: '#saveDot idle (not .saving / importing)' });
+    await this.page.evaluate(async () => {
+      if (typeof window.__waitStorageIdle === 'function') {
+        await window.__waitStorageIdle();
+      }
+    }).catch(() => {});
   }
 
   async waitForPreviewReady({

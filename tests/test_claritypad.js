@@ -2017,8 +2017,246 @@ function runAllTests(htmlFilePath) {
       /crossorigin="anonymous"/.test(tag)
     );
 
+  // 7. Faz 1 IndexedDB storage layer: 5 stores, verified localStorage->IDB migration, metadata-only boot, crash resume, fallback
+  let idbMigrationAndStartupOk = false;
+  let idbMigrationCrashSafetyOk = false;
+  let idbUnavailableFallbackOk = false;
+
+  function createMockIndexedDb(backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false }) {
+    const schedule = fn => setTimeout(fn, 0);
+    const makeStoreWrapper = (storeName, tx) => ({
+      createIndex: () => {},
+      get: (key) => {
+        const req = {};
+        if (storeName === "contents") backing.contentGets.push(key);
+        schedule(() => {
+          const map = backing.stores.get(storeName) || new Map();
+          req.result = map.has(key) ? JSON.parse(JSON.stringify(map.get(key))) : undefined;
+          if (req.onsuccess) req.onsuccess({ target: req });
+        });
+        return req;
+      },
+      getAll: () => {
+        const req = {};
+        schedule(() => {
+          const map = backing.stores.get(storeName) || new Map();
+          req.result = Array.from(map.values()).map(v => JSON.parse(JSON.stringify(v)));
+          if (req.onsuccess) req.onsuccess({ target: req });
+        });
+        return req;
+      },
+      put: (val) => {
+        if (backing.failPutOnce && storeName === "contents") {
+          backing.failPutOnce = false;
+          const err = new Error("Simulated write interruption");
+          tx.error = err;
+          schedule(() => {
+            if (tx.onerror) tx.onerror({ target: tx });
+            if (tx.onabort) tx.onabort({ target: tx });
+          });
+          return {};
+        }
+        const kp = backing.keyPaths.get(storeName) || "id";
+        const map = backing.stores.get(storeName) || new Map();
+        backing.stores.set(storeName, map);
+        map.set(val[kp], JSON.parse(JSON.stringify(val)));
+        return {};
+      },
+      delete: (key) => {
+        const map = backing.stores.get(storeName);
+        if (map) map.delete(key);
+        return {};
+      },
+      clear: () => {
+        const map = backing.stores.get(storeName);
+        if (map) map.clear();
+        return {};
+      }
+    });
+
+    const dbObj = {
+      objectStoreNames: {
+        contains: (name) => backing.stores.has(name)
+      },
+      createObjectStore: (name, opts = {}) => {
+        if (!backing.stores.has(name)) backing.stores.set(name, new Map());
+        backing.keyPaths.set(name, opts.keyPath || "id");
+        return makeStoreWrapper(name, {});
+      },
+      transaction: (names) => {
+        const tx = { error: null };
+        tx.objectStore = (name) => makeStoreWrapper(name, tx);
+        schedule(() => {
+          if (!tx.error && tx.oncomplete) tx.oncomplete({ target: tx });
+        });
+        return tx;
+      },
+      close: () => {}
+    };
+
+    return {
+      backing,
+      open: () => {
+        const req = {};
+        schedule(() => {
+          if (backing.failOpen) {
+            req.error = new Error("IndexedDB disabled in file:// context");
+            if (req.onerror) req.onerror({ target: req });
+            return;
+          }
+          req.result = dbObj;
+          if (backing.stores.size === 0 && req.onupgradeneeded) {
+            req.onupgradeneeded({ target: req });
+          }
+          if (req.onsuccess) req.onsuccess({ target: req });
+        });
+        return req;
+      }
+    };
+  }
+
+  function bootIdbSandbox(seedLocalStorage, mockIdb) {
+    const lsData = seedLocalStorage;
+    const lsApi = {
+      get length() { return Object.keys(lsData).length; },
+      key: (i) => Object.keys(lsData)[i] ?? null,
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(lsData, k) ? lsData[k] : null),
+      setItem: (k, v) => { lsData[k] = String(v); },
+      removeItem: (k) => { delete lsData[k]; }
+    };
+    const elements = {
+      input: { value: '', scrollTop: 0, scrollHeight: 1000, clientHeight: 400, addEventListener: () => {}, focus: () => {}, selectionStart: 0, selectionEnd: 0 },
+      preview: { innerHTML: '', querySelectorAll: () => [], dataset: {}, addEventListener: () => {} },
+      previewShell: { scrollTop: 0, scrollHeight: 2200, clientHeight: 400, addEventListener: () => {} },
+      saveDot: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } },
+      mathStatusDot: { classList: { add: () => {}, remove: () => {} }, title: '' },
+      storageEstimateValue: { textContent: '' },
+      storageInfoBtn: { title: '' },
+      undoToast: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } },
+      undoToastMessage: { textContent: '' },
+      undoBtnAction: { hidden: true, style: {} }
+    };
+    const doc = {
+      title: '',
+      getElementById: (id) => elements[id] || { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {}, setAttribute: () => {}, style: {}, hidden: false },
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), classList: { add: () => {}, remove: () => {}, toggle: () => {} }, appendChild: () => {}, setAttribute: () => {}, getAttribute: () => '', style: {} }),
+      body: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, setAttribute: () => {}, removeAttribute: () => {}, dataset: {} }
+    };
+    const win = {
+      indexedDB: mockIdb,
+      MathJax: { typesetClear: () => {}, typesetPromise: async () => {} },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      requestAnimationFrame: (fn) => setTimeout(fn, 0),
+      addEventListener: () => {}
+    };
+    const sb = {
+      window: win,
+      document: doc,
+      localStorage: lsApi,
+      indexedDB: mockIdb,
+      location: { protocol: 'http:' },
+      marked: { setOptions: () => {}, parse: s => `<p>${s}</p>` },
+      DOMPurify: { sanitize: s => s },
+      navigator: {
+        clipboard: { writeText: async () => {} },
+        storage: {
+          persist: async () => true,
+          estimate: async () => ({ usage: 4 * 1024 * 1024, quota: 1024 * 1024 * 1024 })
+        }
+      },
+      setTimeout,
+      clearTimeout,
+      console,
+      TextEncoder,
+      MathJax: win.MathJax
+    };
+    vm.createContext(sb);
+    vm.runInContext(scriptContent, sb);
+    return { sb, elements, lsData };
+  }
+
+  const faz1IdbPromise = (async () => {
+    // 7A. Verified migration + metadata-only startup + 5 stores
+    const backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const mockIdb = createMockIndexedDb(backing);
+    const seedLs = {
+      clarityPadWorkspace: JSON.stringify({
+        version: 1,
+        activeFolderId: "fld_a",
+        activeNoteId: "nte_1",
+        ui: { sidebarOpen: true, sidebarView: "folder", mathAlignMode: "left", strictMarkdownMode: false, readingOnly: false },
+        folders: [
+          { id: "fld_a", name: "Math", order: 0, createdAt: 1000, updatedAt: 1000 },
+          { id: "fld_b", name: "Systems", order: 1, createdAt: 1000, updatedAt: 1000 }
+        ],
+        notes: [
+          { id: "nte_1", folderId: "fld_a", title: "Note One", kind: "text-note", titleManual: true, order: 0, createdAt: 1000, updatedAt: 2000 },
+          { id: "nte_2", folderId: "fld_a", title: "Note Two", kind: "text-note", titleManual: true, order: 1, createdAt: 1000, updatedAt: 2100 },
+          { id: "nte_3", folderId: "fld_b", title: "Note Three", kind: "markdown-file", sourceFileName: "three.md", titleManual: true, order: 0, createdAt: 1000, updatedAt: 2200 }
+        ]
+      }),
+      clarityPadNote_nte_1: "# Note One\nActive content here",
+      clarityPadNote_nte_2: "# Note Two\nSecond body text for snippet",
+      clarityPadNote_nte_3: "# Note Three\nThird system architecture spec",
+      clarityPadText: "# Note One\nActive content here"
+    };
+
+    const vm1 = bootIdbSandbox(seedLs, mockIdb);
+    for (let i = 0; i < 60 && !vm1.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await vm1.sb.window.__waitStorageIdle();
+
+    const fiveStoresOk = ["meta", "notes", "contents", "handles", "backupState"].every(s => backing.stores.has(s));
+    const lsCleanedAfterVerifyOk = !seedLs.clarityPadWorkspace && !seedLs.clarityPadNote_nte_1 && !seedLs.clarityPadNote_nte_2 && !seedLs.clarityPadNote_nte_3 && !seedLs.clarityPadText;
+    const notesMigratedOk = backing.stores.get("notes").size === 3 && backing.stores.get("contents").size === 3;
+    const metaEnrichedOk = Boolean(backing.stores.get("notes").get("nte_2").snippet && backing.stores.get("notes").get("nte_2").hash && backing.stores.get("notes").get("nte_2").size > 0);
+
+    // Reload in a fresh VM sharing the same IDB backing -> must ONLY fetch active note content (nte_1), never nte_2 or nte_3!
+    backing.contentGets.length = 0;
+    const vm2 = bootIdbSandbox({}, createMockIndexedDb(backing));
+    for (let i = 0; i < 60 && !vm2.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const wsAfterReload = vm2.sb.getWorkspaceState();
+    const onlyActiveReadOk = backing.contentGets.length === 1 && backing.contentGets[0] === "nte_1" && vm2.elements.input.value.includes("Active content here");
+    const summaryFromMetaOnlyOk = vm2.sb.getNoteSummaryInfo(wsAfterReload.notes.find(n => n.id === "nte_2")).snippet.includes("Second body text") && backing.contentGets.length === 1;
+    idbMigrationAndStartupOk = fiveStoresOk && lsCleanedAfterVerifyOk && notesMigratedOk && metaEnrichedOk && onlyActiveReadOk && summaryFromMetaOnlyOk;
+
+    // 7B. Crash-safe migration: write failure leaves localStorage untouched, retry resumes and completes cleanly
+    const crashBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: true };
+    const crashLs = {
+      clarityPadWorkspace: JSON.stringify({
+        version: 1,
+        activeFolderId: "fld_c",
+        activeNoteId: "nte_c1",
+        ui: { sidebarOpen: true },
+        folders: [{ id: "fld_c", name: "Safe", order: 0 }],
+        notes: [{ id: "nte_c1", folderId: "fld_c", title: "CrashProof", kind: "text-note", titleManual: true, order: 0 }]
+      }),
+      clarityPadNote_nte_c1: "# CrashProof\nMust survive interrupted migration"
+    };
+    const vmCrash1 = bootIdbSandbox(crashLs, createMockIndexedDb(crashBacking));
+    for (let i = 0; i < 60 && !vmCrash1.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const lsStillIntactAfterCrash = Boolean(crashLs.clarityPadWorkspace && crashLs.clarityPadNote_nte_c1);
+
+    const vmCrash2 = bootIdbSandbox(crashLs, createMockIndexedDb(crashBacking));
+    for (let i = 0; i < 60 && !vmCrash2.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const recoveredAfterRetry = !crashLs.clarityPadWorkspace && vmCrash2.elements.input.value.includes("Must survive interrupted migration") && crashBacking.stores.get("meta").get("migration").status === "done";
+    idbMigrationCrashSafetyOk = lsStillIntactAfterCrash && recoveredAfterRetry;
+
+    // 7C. IndexedDB unavailable -> explicit warning toast & graceful localStorage fallback
+    const failBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: true, failPutOnce: false };
+    const fbLs = { clarityPadText: "# Fallback Note\nLocalStorage still works" };
+    const vmFb = bootIdbSandbox(fbLs, createMockIndexedDb(failBacking));
+    for (let i = 0; i < 60 && !vmFb.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    idbUnavailableFallbackOk =
+      vmFb.sb.window.__clarityStorageBackend === "localStorage" &&
+      vmFb.elements.input.value.includes("LocalStorage still works") &&
+      vmFb.elements.undoToastMessage.textContent.toLowerCase().includes("indexeddb");
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -2035,6 +2273,9 @@ function runAllTests(htmlFilePath) {
     test("Deferred rAF hljs highlights all 30 blocks in getCleanExportHtml() before rAF drains, refreshes Find on completion, and cancels stale sequences", deferredHljsExportAndCancelOk);
     test("preprocess() preserves literal $$ / $& / $1 sequences inside YAML frontmatter", yamlDollarPreservedOk);
     test("All external CDN script tags in <head> pin exact semver versions with SHA-384 SRI integrity and crossorigin", allCdnPinnedSriOk);
+    test("IndexedDB creates 5 stores, migrates & verifies localStorage before cleanup, and loads only active content on startup", idbMigrationAndStartupOk);
+    test("Interrupted IndexedDB migration preserves localStorage and resumes cleanly on next load", idbMigrationCrashSafetyOk);
+    test("Unavailable IndexedDB displays warning toast and falls back seamlessly to localStorage", idbUnavailableFallbackOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

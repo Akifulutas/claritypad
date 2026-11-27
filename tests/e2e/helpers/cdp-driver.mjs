@@ -344,6 +344,22 @@ export const STORAGE_QUOTA_INIT_SCRIPT = `(() => {
     }
     return origSetItem.call(this, key, value);
   };
+  if (typeof IDBObjectStore !== 'undefined' && IDBObjectStore.prototype) {
+    const origPut = IDBObjectStore.prototype.put;
+    const origAdd = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (window.__e2eFailStorageQuota) {
+        throw new DOMException('QuotaExceededError: simulated storage limit reached', 'QuotaExceededError');
+      }
+      return origPut.apply(this, args);
+    };
+    IDBObjectStore.prototype.add = function(...args) {
+      if (window.__e2eFailStorageQuota) {
+        throw new DOMException('QuotaExceededError: simulated storage limit reached', 'QuotaExceededError');
+      }
+      return origAdd.apply(this, args);
+    };
+  }
 })();`;
 
 const KEY_DEFS = {
