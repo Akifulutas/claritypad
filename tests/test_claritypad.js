@@ -2006,6 +2006,17 @@ function runAllTests(htmlFilePath) {
   const yamlDollarPreprocessed = fmtVm.sandbox.preprocess(yamlDollarInput);
   const yamlDollarPreservedOk = yamlDollarPreprocessed.includes("title: Price $$100 and $& $1");
 
+  // 6. All external CDN scripts in <head> are pinned to exact semver with SHA-384 SRI & crossorigin="anonymous"
+  const headHtml = (html.match(/<head>[\s\S]*?<\/head>/i) || [""])[0];
+  const externalScripts = headHtml.match(/<script\b[^>]*src="https:\/\/[^"]+"[^>]*>/gi) || [];
+  const allCdnPinnedSriOk =
+    externalScripts.length >= 5 &&
+    externalScripts.every(tag =>
+      /@\d+\.\d+\.\d+\//.test(tag) &&
+      /integrity="sha384-[A-Za-z0-9+/=]+"/.test(tag) &&
+      /crossorigin="anonymous"/.test(tag)
+    );
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
   return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
@@ -2023,6 +2034,7 @@ function runAllTests(htmlFilePath) {
     test("_extractVisibleNoteLines() handles >16KB straddling headings, split <think> tags, and >17KB blank gaps without false fallbacks", extractBoundariesOk);
     test("Deferred rAF hljs highlights all 30 blocks in getCleanExportHtml() before rAF drains, refreshes Find on completion, and cancels stale sequences", deferredHljsExportAndCancelOk);
     test("preprocess() preserves literal $$ / $& / $1 sequences inside YAML frontmatter", yamlDollarPreservedOk);
+    test("All external CDN script tags in <head> pin exact semver versions with SHA-384 SRI integrity and crossorigin", allCdnPinnedSriOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

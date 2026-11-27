@@ -4,7 +4,8 @@
   "description": "The Apple-grade Math & Markdown Notebook & .md Reader for AI outputs (ChatGPT, Claude, Gemini, DeepSeek)",
   "main": "index.html",
   "scripts": {
-    "test": "node tests/test_claritypad.js"
+    "test": "node tests/test_claritypad.js",
+    "perf": "node tests/perf/run.mjs"
   },
   "repository": {
     "type": "git",
