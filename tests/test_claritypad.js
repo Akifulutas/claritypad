@@ -1616,6 +1616,396 @@ function runAllTests(htmlFilePath) {
   let chunkBatchingOk = false;
   let chunkCancelOk = false;
 
+  // --- Step b Remediation Verification (Suite 25 Append-Only) ---
+  // 1. flushActiveNoteSave(), loadWorkspace(), and saveNoteContent() on >20KB notes & window.__titleSyncTimer
+  let titleTimerFlushOk = false;
+  let titleTimerLoadClearOk = false;
+  let saveDedupAndQuotaOk = false;
+  (() => {
+    const storageMap = {};
+    const setCalls = [];
+    let failWorkspaceWrite = false;
+    const fakeTimers = new Map();
+    let nextTimerId = 100;
+    const inputHandlers = {};
+    const makeNode = (id, extra = {}) => {
+      const classes = new Set(extra.initialClasses || []);
+      return Object.assign({
+        id,
+        value: "",
+        innerHTML: "",
+        textContent: "",
+        hidden: Boolean(extra.hidden),
+        style: {},
+        scrollTop: 0,
+        scrollHeight: 1000,
+        clientHeight: 400,
+        dataset: {},
+        classList: {
+          add: c => classes.add(c),
+          remove: c => classes.delete(c),
+          toggle: (c, f) => {
+            if (f === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); }
+            else if (f) classes.add(c);
+            else classes.delete(c);
+          },
+          contains: c => classes.has(c)
+        },
+        setAttribute: () => {},
+        getAttribute: () => null,
+        addEventListener: (ev, fn) => {
+          if (id === "input") {
+            if (!inputHandlers[ev]) inputHandlers[ev] = [];
+            inputHandlers[ev].push(fn);
+          }
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        focus: () => {}
+      }, extra);
+    };
+    const tEls = {
+      input: makeNode("input", { selectionStart: 0, selectionEnd: 0 }),
+      preview: makeNode("preview"),
+      previewShell: makeNode("previewShell", { scrollHeight: 2200 }),
+      syncScroll: makeNode("syncScroll", { initialClasses: ["toggle-btn", "desktop-only", "active"] }),
+      moreMenu: makeNode("moreMenu"),
+      moreButton: makeNode("moreButton"),
+      wrap: makeNode("wrap"),
+      appShell: makeNode("appShell"),
+      librarySidebar: makeNode("librarySidebar"),
+      sidebarBackdrop: makeNode("sidebarBackdrop", { hidden: true }),
+      libraryToggleBtn: makeNode("libraryToggleBtn"),
+      workspaceEmptyState: makeNode("workspaceEmptyState", { hidden: true }),
+      folderEmptyState: makeNode("folderEmptyState", { hidden: true }),
+      folderEmptyStateTitle: makeNode("folderEmptyStateTitle"),
+      saveDot: makeNode("saveDot"),
+      mathStatusDot: makeNode("mathStatusDot"),
+      mathErrorBtn: makeNode("mathErrorBtn", { hidden: true }),
+      copied: makeNode("copied"),
+      "mathjax-script": makeNode("mathjax-script"),
+      cmdInput: makeNode("cmdInput"),
+      undoToast: makeNode("undoToast"),
+      undoToastMessage: makeNode("undoToastMessage"),
+      undoBtnAction: makeNode("undoBtnAction")
+    };
+    const tWin = {
+      innerWidth: 1440,
+      innerHeight: 900,
+      MathJax: { typesetClear: () => {}, typesetPromise: async () => {} },
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      requestAnimationFrame: fn => fn(),
+      addEventListener: () => {}
+    };
+    const tSb = {
+      window: tWin,
+      document: {
+        title: "ClarityPad",
+        getElementById: id => tEls[id] || makeNode(id),
+        addEventListener: () => {},
+        querySelector: () => ({ innerHTML: "" }),
+        querySelectorAll: () => [],
+        createElement: tag => makeNode(tag),
+        body: makeNode("body")
+      },
+      localStorage: {
+        getItem: k => (Object.prototype.hasOwnProperty.call(storageMap, k) ? storageMap[k] : null),
+        setItem: (k, v) => {
+          setCalls.push(k);
+          if (failWorkspaceWrite && k === "clarityPadWorkspace") {
+            const err = new Error("QuotaExceededError");
+            err.name = "QuotaExceededError";
+            err.code = 22;
+            throw err;
+          }
+          storageMap[k] = String(v);
+        },
+        removeItem: k => { delete storageMap[k]; }
+      },
+      marked: { setOptions: () => {}, parse: md => `<p>${md}</p>` },
+      DOMPurify: { sanitize: h => h },
+      navigator: { clipboard: { writeText: async () => {} } },
+      setTimeout: (fn, ms) => {
+        const id = nextTimerId++;
+        fakeTimers.set(id, { fn, ms });
+        return id;
+      },
+      clearTimeout: id => { fakeTimers.delete(id); },
+      console,
+      MathJax: tWin.MathJax
+    };
+    vm.createContext(tSb);
+    vm.runInContext(scriptContent, tSb);
+
+    const fld = tSb.createFolder("Notes");
+    const bigPad = "\n" + "Paragraph padding text.\n".repeat(900); // > 21KB
+    const note = tSb.createNote(fld.id, { titleManual: false, content: "# Initial Title" + bigPad });
+    tEls.input.value = "# Flushed Big Title" + bigPad;
+    const onInput = (inputHandlers.input || [])[0];
+    if (typeof onInput === "function") onInput();
+    const armedBeforeFlush = Boolean(tWin.__titleSyncTimer && tWin.__inputTimer && fakeTimers.size >= 2);
+    tSb.flushActiveNoteSave(true);
+    const afterFlushNote = tSb.getWorkspaceState().notes.find(n => n.id === note.id);
+    titleTimerFlushOk =
+      armedBeforeFlush &&
+      tWin.__titleSyncTimer === null &&
+      tWin.__inputTimer === null &&
+      fakeTimers.size === 0 &&
+      Boolean(afterFlushNote && afterFlushNote.title === "Flushed Big Title") &&
+      JSON.parse(storageMap.clarityPadWorkspace).notes.find(n => n.id === note.id).title === "Flushed Big Title";
+
+    // Re-arm >20KB title timer, then call loadWorkspace() and ensure both timers are cleared cleanly
+    tEls.input.value = "# Stale Before Reload" + bigPad;
+    if (typeof onInput === "function") onInput();
+    const armedBeforeLoad = Boolean(tWin.__titleSyncTimer && tWin.__inputTimer);
+    tSb.loadWorkspace();
+    titleTimerLoadClearOk =
+      armedBeforeLoad &&
+      tWin.__titleSyncTimer === null &&
+      tWin.__inputTimer === null &&
+      fakeTimers.size === 0;
+
+    // saveNoteContent() when prevStored === text && titleChanged === true skips redundant note key write, and returns false on index quota error
+    const sameContent = "# Synced Only Title\nBody";
+    tSb.saveNoteContent(note.id, sameContent);
+    const wsObj = JSON.parse(storageMap.clarityPadWorkspace);
+    wsObj.notes.find(n => n.id === note.id).title = "OutOfSyncTitle";
+    storageMap.clarityPadWorkspace = JSON.stringify(wsObj);
+    tSb.loadWorkspace();
+    setCalls.length = 0;
+    const okTitleOnly = tSb.saveNoteContent(note.id, sameContent);
+    const skippedNoteRewrite = !setCalls.includes("clarityPadNote_" + note.id) && setCalls.includes("clarityPadWorkspace");
+    const syncedTitleNow = tSb.getWorkspaceState().notes.find(n => n.id === note.id).title === "Synced Only Title";
+    failWorkspaceWrite = true;
+    const quotaFailRet = tSb.saveNoteContent(note.id, "# Updated Content\nBody");
+    saveDedupAndQuotaOk = okTitleOnly === true && skippedNoteRewrite && syncedTitleNow && quotaFailRet === false;
+  })();
+
+  // 2. Visibility-aware outline scroll-spy binary search vs closed <details> / display:none
+  let detailsScrollSpyOk = false;
+  (() => {
+    const spyVm = bootWorkspaceSandbox({});
+    const spyElCache = new Map();
+    const origSpyGetEl = spyVm.sandbox.document.getElementById;
+    spyVm.sandbox.document.getElementById = id => {
+      if (!spyElCache.has(id)) spyElCache.set(id, origSpyGetEl(id));
+      return spyElCache.get(id);
+    };
+    spyVm.sandbox.window.requestAnimationFrame = fn => fn();
+    const previewEl = spyVm.elements.preview;
+    const mkLink = () => {
+      const cls = new Set();
+      return {
+        className: "",
+        href: "",
+        textContent: "",
+        title: "",
+        setAttribute: () => {},
+        classList: {
+          add: c => cls.add(c),
+          remove: c => cls.delete(c),
+          contains: c => cls.has(c)
+        }
+      };
+    };
+    const outlineLinks = [];
+    const outlineListEl = spyVm.sandbox.document.getElementById("outlineList");
+    outlineListEl.appendChild = (node) => {
+      if (node && Array.isArray(node.children)) node.children.forEach(c => outlineLinks.push(c));
+      else outlineLinks.push(node);
+    };
+    spyVm.sandbox.document.createDocumentFragment = () => ({
+      children: [],
+      appendChild(c) { this.children.push(c); }
+    });
+    spyVm.sandbox.document.createElement = (tag) => {
+      if (tag === "a") return mkLink();
+      return {
+        tagName: tag.toUpperCase(),
+        className: "",
+        textContent: "",
+        href: "",
+        setAttribute: () => {},
+        appendChild: () => {},
+        classList: { add: () => {}, remove: () => {}, contains: () => false }
+      };
+    };
+    const mkHeading = (tag, text, top, rectCount, parentNode) => ({
+      tagName: tag,
+      textContent: text,
+      parentNode,
+      getBoundingClientRect: () => ({ top }),
+      getClientRects: () => Array.from({ length: rectCount }, () => ({})),
+      querySelector: () => null,
+      appendChild: () => {}
+    });
+
+    const closedDetails = { tagName: "DETAILS", open: false, hasAttribute: () => false, parentNode: previewEl };
+    const summaryDirect = { tagName: "SUMMARY", parentNode: closedDetails };
+    const outerClosed = { tagName: "DETAILS", open: false, hasAttribute: () => false, parentNode: previewEl };
+    const innerClosed = { tagName: "DETAILS", open: false, hasAttribute: () => false, parentNode: outerClosed };
+    const innerSummary = { tagName: "SUMMARY", parentNode: innerClosed };
+
+    const hIntro = mkHeading("H1", "Intro", 60, 1, previewEl);
+    const hSecA = mkHeading("H2", "Sec A", 300, 1, previewEl);
+    const hHiddenInDetails = mkHeading("H2", "Hidden In Details", 0, 0, closedDetails);
+    const hInSummary = mkHeading("H2", "Summary Visible", 80, 1, summaryDirect);
+    const hNestedHiddenSummary = mkHeading("H2", "Nested Hidden", 0, 1, innerSummary);
+    const hSecB = mkHeading("H2", "Sec B", 600, 1, previewEl);
+
+    const visHelperOk =
+      spyVm.sandbox.isOutlineHeadingVisible(hIntro) === true &&
+      spyVm.sandbox.isOutlineHeadingVisible(hHiddenInDetails) === false &&
+      spyVm.sandbox.isOutlineHeadingVisible(hInSummary) === true &&
+      spyVm.sandbox.isOutlineHeadingVisible(hNestedHiddenSummary) === false;
+
+    previewEl.querySelectorAll = sel => {
+      if (sel.includes("h1")) return [hIntro, hSecA, hHiddenInDetails, hSecB];
+      return [];
+    };
+    spyVm.sandbox.assignHeadingAnchorsAndOutline();
+    spyVm.elements.previewShell.getBoundingClientRect = () => ({ top: 50 });
+    spyVm.elements.previewShell.scrollTop = 100;
+    spyVm.sandbox.updatePreviewScrollUi();
+    const introActive = outlineLinks[0].classList.contains("active");
+    const hiddenInactive = !outlineLinks[2].classList.contains("active");
+
+    // All headings hidden -> no active link, no error
+    outlineLinks.length = 0;
+    previewEl.querySelectorAll = sel => (sel.includes("h1") ? [hHiddenInDetails, hNestedHiddenSummary] : []);
+    spyVm.sandbox.assignHeadingAnchorsAndOutline();
+    spyVm.sandbox.updatePreviewScrollUi();
+    const allHiddenClean = outlineLinks.every(l => !l.classList.contains("active"));
+
+    detailsScrollSpyOk = visHelperOk && introActive && hiddenInactive && allHiddenClean;
+  })();
+
+  // 3. _extractVisibleNoteLines() 16384-char prefix cap boundary cases
+  const extractStraddle = "\n".repeat(16360) + "# My Very Long Heading That Should Not Be Cut In Half\nSecond line.";
+  const extractSplitThink = "\n".repeat(16381) + "<think>\nInternal thoughts\n</think>\n# After Split Think";
+  const extractThinkBlank = "---\ntitle: YamlFallback\n---\n\n<think>Hidden chain of thought</think>\n" + "\n".repeat(17000) + "# Real Heading Past Blank Gap\nVisible body.";
+  const extractBoundariesOk =
+    fmtVm.sandbox.extractTitleFromFirstLine(extractStraddle) === "My Very Long Heading That Should Not Be Cut In Half" &&
+    fmtVm.sandbox.extractTitleFromFirstLine(extractSplitThink) === "After Split Think" &&
+    fmtVm.sandbox.extractTitleFromFirstLine(extractThinkBlank) === "Real Heading Past Blank Gap" &&
+    fmtVm.sandbox.extractSnippetFromContent(extractThinkBlank, "Real Heading Past Blank Gap").includes("Visible body.");
+
+  // 4. Deferred rAF hljs + getCleanExportHtml() before rAF drains + Find refresh + sequence cancellation
+  let deferredHljsExportAndCancelOk = false;
+  (() => {
+    const rafQueue = [];
+    const hljsVm = bootWorkspaceSandbox({});
+    const hljsElCache = new Map();
+    const origHljsGetEl = hljsVm.sandbox.document.getElementById;
+    hljsVm.sandbox.document.getElementById = id => {
+      if (!hljsElCache.has(id)) hljsElCache.set(id, origHljsGetEl(id));
+      return hljsElCache.get(id);
+    };
+    hljsVm.sandbox.window.requestAnimationFrame = fn => { rafQueue.push(fn); return rafQueue.length; };
+    hljsVm.sandbox.window.hljs = {
+      highlightElement: el => {
+        el.classList.add("hljs");
+        el.className = (el.className ? el.className + " " : "") + "hljs";
+        el.highlightedCount = (el.highlightedCount || 0) + 1;
+      }
+    };
+
+    const mkCodeBlock = () => {
+      const classes = new Set(["language-js"]);
+      const codeEl = {
+        tagName: "CODE",
+        className: "language-js",
+        isConnected: true,
+        highlightedCount: 0,
+        attributes: [],
+        classList: {
+          add: c => classes.add(c),
+          contains: c => classes.has(c)
+        },
+        getAttribute: () => null,
+        removeAttribute: () => {},
+        cloneNode() {
+          const cloneClasses = new Set(classes);
+          return {
+            tagName: "CODE",
+            className: this.className,
+            attributes: [],
+            classList: { add: c => cloneClasses.add(c), contains: c => cloneClasses.has(c) },
+            getAttribute: () => null,
+            removeAttribute: () => {}
+          };
+        }
+      };
+      const preEl = {
+        tagName: "PRE",
+        parentElement: hljsVm.elements.preview,
+        parentNode: { insertBefore: () => {} },
+        querySelector: sel => (sel === "code" ? codeEl : null)
+      };
+      return { preEl, codeEl };
+    };
+
+    const blocks = Array.from({ length: 30 }, mkCodeBlock);
+    hljsVm.elements.preview.querySelectorAll = sel => {
+      if (sel === "pre") return blocks.map(b => b.preEl);
+      return [];
+    };
+    hljsVm.elements.preview.cloneNode = () => {
+      const clonedCodes = blocks.map(b => b.codeEl.cloneNode());
+      return {
+        get innerHTML() {
+          return clonedCodes.map(c => `<code class="${c.className}"></code>`).join("");
+        },
+        querySelectorAll: sel => {
+          if (sel === "pre:not(.mermaid-source) code:not(.hljs)") {
+            return clonedCodes.filter(c => !c.classList.contains("hljs"));
+          }
+          return [];
+        }
+      };
+    };
+
+    const seq1 = vm.runInContext("renderSequence", hljsVm.sandbox);
+    hljsVm.sandbox.enhancePreview(seq1);
+    const immediate12 = blocks.filter(b => b.codeEl.classList.contains("hljs")).length === 12;
+    const deferredPending = blocks.slice(12).every(b => !b.codeEl.classList.contains("hljs")) && rafQueue.length === 1;
+
+    // Export BEFORE rAF drains must highlight all 30 blocks in the exported HTML
+    const exportedHtml = hljsVm.sandbox.getCleanExportHtml();
+    const exportMatches = exportedHtml.match(/class="[^"]*\bhljs\b[^"]*"/g) || [];
+    const exportAll30Ok = exportMatches.length === 30 && blocks.slice(12).every(b => !b.codeEl.classList.contains("hljs"));
+
+    // Open #findBar and drain rAF batches -> all 30 blocks highlighted & find refreshed without stealing focus
+    const findBarEl = hljsVm.sandbox.document.getElementById("findBar");
+    const findInputEl = hljsVm.sandbox.document.getElementById("findInput");
+    findBarEl.classList.add("open");
+    findInputEl.value = "const";
+    let findRefreshCount = 0;
+    const origRunFind = hljsVm.sandbox.runFindInPreview;
+    hljsVm.sandbox.runFindInPreview = (q, scroll) => {
+      if (q === "const" && scroll === false) findRefreshCount++;
+      return origRunFind(q, scroll);
+    };
+    while (rafQueue.length > 0) rafQueue.shift()();
+    const all30AfterRafOk = blocks.every(b => b.codeEl.classList.contains("hljs")) && findRefreshCount === 1;
+
+    // Stale renderSequence++ cancels queued rAF highlight batch
+    const blocks2 = Array.from({ length: 20 }, mkCodeBlock);
+    hljsVm.elements.preview.querySelectorAll = sel => (sel === "pre" ? blocks2.map(b => b.preEl) : []);
+    const seq2 = vm.runInContext("renderSequence", hljsVm.sandbox);
+    hljsVm.sandbox.enhancePreview(seq2);
+    vm.runInContext("renderSequence++", hljsVm.sandbox);
+    while (rafQueue.length > 0) rafQueue.shift()();
+    const staleCancelledOk = blocks2.filter(b => b.codeEl.classList.contains("hljs")).length === 12;
+
+    deferredHljsExportAndCancelOk = immediate12 && deferredPending && exportAll30Ok && all30AfterRafOk && staleCancelledOk;
+  })();
+
+  // 5. preprocess() preserves literal $$ / $& / $1 inside YAML frontmatter
+  const yamlDollarInput = "---\ntitle: Price $$100 and $& $1\nauthor: Clarity\n---\n\n# Body\nHello";
+  const yamlDollarPreprocessed = fmtVm.sandbox.preprocess(yamlDollarInput);
+  const yamlDollarPreservedOk = yamlDollarPreprocessed.includes("title: Price $$100 and $& $1");
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
   return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
@@ -1628,6 +2018,11 @@ function runAllTests(htmlFilePath) {
     test("Bounded _extractVisibleNoteLines extracts titles/snippets accurately on 200KB YAML/think/blank/single-paragraph notes", boundedSummaryOk);
     test("Existing localStorage notes survive load untouched while large (>32KB) active notes skip duplicate clarityPadText mirroring", existingLoadedOk && unchangedTimestampOk && largeMirrorSkippedOk && smallMirrorRestoredOk);
     test("Chunked MathJax typesetting (>300 hosts), mid-flight sequence cancellation, and reservedAppIdsOverride behave deterministically", chunkBatchingOk && chunkCancelOk && reservedOverrideOk);
+    test("flushActiveNoteSave(), loadWorkspace(), and saveNoteContent() clear __titleSyncTimer on >20KB notes, avoid redundant writes, and propagate index quota failure", titleTimerFlushOk && titleTimerLoadClearOk && saveDedupAndQuotaOk, `flush=${titleTimerFlushOk}, load=${titleTimerLoadClearOk}, dedupQuota=${saveDedupAndQuotaOk}`);
+    test("updatePreviewScrollUi() skips headings inside collapsed <details> / display:none containers and handles all-hidden outlines safely", detailsScrollSpyOk);
+    test("_extractVisibleNoteLines() handles >16KB straddling headings, split <think> tags, and >17KB blank gaps without false fallbacks", extractBoundariesOk);
+    test("Deferred rAF hljs highlights all 30 blocks in getCleanExportHtml() before rAF drains, refreshes Find on completion, and cancels stale sequences", deferredHljsExportAndCancelOk);
+    test("preprocess() preserves literal $$ / $& / $1 sequences inside YAML frontmatter", yamlDollarPreservedOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

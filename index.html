@@ -3748,7 +3748,7 @@
       const doc = prepareDocument(text);
       let md = doc.markdown;
       if (doc.frontmatter) {
-        md = md.replace(/<details class="yaml-frontmatter">[\s\S]*?<\/details>\s*/g, `---\n${doc.frontmatter}\n---\n\n`);
+        md = md.replace(/<details class="yaml-frontmatter">[\s\S]*?<\/details>\s*/g, () => `---\n${doc.frontmatter}\n---\n\n`);
       }
       return restoreMathMarkdown(md, doc.tokens);
     }
@@ -4509,16 +4509,26 @@
           ? fn => window.requestAnimationFrame(fn)
           : fn => setTimeout(fn, 0);
         let hljsCursor = 0;
+        let highlightedAnyDeferred = false;
         const processHighlightBatch = () => {
           if (expectedSequence !== renderSequence) return;
           const limit = Math.min(hljsCursor + HLJS_BATCH_SIZE, deferredCodeBlocks.length);
           for (; hljsCursor < limit; hljsCursor++) {
             const el = deferredCodeBlocks[hljsCursor];
             if (!el || el.isConnected === false) continue;
-            try { window.hljs.highlightElement(el); } catch (e) {}
+            try {
+              window.hljs.highlightElement(el);
+              highlightedAnyDeferred = true;
+            } catch (e) {}
           }
           if (hljsCursor < deferredCodeBlocks.length && expectedSequence === renderSequence) {
             scheduleSlice(processHighlightBatch);
+          } else if (expectedSequence === renderSequence && highlightedAnyDeferred) {
+            const findBarEl = document.getElementById("findBar");
+            const findInputEl = document.getElementById("findInput");
+            if (findBarEl && findBarEl.classList && findBarEl.classList.contains("open") && findInputEl && (findInputEl.value || "").trim()) {
+              runFindInPreview(findInputEl.value, false);
+            }
           }
         };
         scheduleSlice(processHighlightBatch);
@@ -4631,7 +4641,7 @@
         .trim();
     }
 
-    function _collectContentSummaryLines(raw, maxLines = 4) {
+    function _collectContentSummaryLines(raw, maxLines = 4, allowFallback = true) {
       const lines = String(raw || "").split("\n");
       const result = [];
       let firstFallback = "";
@@ -4665,14 +4675,15 @@
           if (result.length >= maxLines) break;
         }
       }
-      if (result.length === 0 && firstFallback) {
+      if (allowFallback && result.length === 0 && firstFallback) {
         const cleanFb = stripInlineMarkdownForTitle(firstFallback).replace(/\s+/g, " ").trim();
         if (cleanFb) result.push(cleanFb);
       }
       return result;
     }
 
-    function _extractVisibleNoteLinesCore(rawText, maxLines) {
+    function _extractVisibleNoteLinesCore(rawText, maxLines, options = {}) {
+      const allowFallback = !options || options.allowFallback !== false;
       let raw = String(rawText || "").replace(/\r\n?/g, "\n");
       if (!raw.trim()) return [];
 
@@ -4692,11 +4703,13 @@
         return "\n";
       });
 
-      const primary = _collectContentSummaryLines(withoutThink, maxLines);
+      const primary = _collectContentSummaryLines(withoutThink, maxLines, allowFallback);
       if (primary.length > 0) return primary;
 
+      if (!allowFallback) return [];
+
       for (const block of thinkBlocks) {
-        const fromThink = _collectContentSummaryLines(block, maxLines);
+        const fromThink = _collectContentSummaryLines(block, maxLines, true);
         if (fromThink.length > 0) return fromThink;
       }
 
@@ -4712,8 +4725,25 @@
       if (!str) return [];
       const PREFIX_CAP = 16384;
       if (str.length <= PREFIX_CAP) {
-        return _extractVisibleNoteLinesCore(str, maxLines);
+        return _extractVisibleNoteLinesCore(str, maxLines, { allowFallback: true });
       }
+
+      const snapToLineAndTagBoundary = (pos) => {
+        if (pos >= str.length) return str.length;
+        let next = pos;
+        const tailStart = Math.max(0, next - 8);
+        const windowStr = str.slice(tailStart, Math.min(str.length, next + 8)).toLowerCase();
+        const tagRel = windowStr.search(/<\/?think>/);
+        if (tagRel !== -1) {
+          const tagEnd = tailStart + tagRel + (windowStr[tagRel + 1] === "/" ? 8 : 7);
+          if (tagEnd > next) next = tagEnd;
+        }
+        if (next < str.length && next > 0 && str[next - 1] !== "\n") {
+          const nl = str.indexOf("\n", next);
+          next = nl !== -1 ? nl + 1 : str.length;
+        }
+        return next;
+      };
 
       let sliceEnd = PREFIX_CAP;
       if (str.startsWith("---\n") || str.startsWith("---\r\n")) {
@@ -4722,25 +4752,32 @@
           sliceEnd = Math.min(str.length, fmEnd + 4 + PREFIX_CAP);
         }
       }
-      const sliceLower = str.slice(0, sliceEnd).toLowerCase();
-      const lastOpen = sliceLower.lastIndexOf("<think>");
-      const lastClose = sliceLower.lastIndexOf("</think>");
-      if (lastOpen !== -1 && lastOpen > lastClose) {
-        const closeRel = str.slice(lastOpen + 7).search(/<\/think>/i);
-        if (closeRel !== -1) {
-          sliceEnd = Math.min(str.length, lastOpen + 7 + closeRel + 8 + PREFIX_CAP);
-        } else {
+      while (sliceEnd < str.length) {
+        sliceEnd = snapToLineAndTagBoundary(sliceEnd);
+        if (sliceEnd >= str.length) break;
+        const sliceLower = str.slice(0, sliceEnd).toLowerCase();
+        const lastOpen = sliceLower.lastIndexOf("<think>");
+        const lastClose = sliceLower.lastIndexOf("</think>");
+        if (lastOpen !== -1 && lastOpen > lastClose) {
+          const closeRel = str.slice(lastOpen + 7).search(/<\/think>/i);
+          if (closeRel !== -1) {
+            const expanded = Math.min(str.length, lastOpen + 7 + closeRel + 8 + PREFIX_CAP);
+            if (expanded <= sliceEnd) break;
+            sliceEnd = expanded;
+            continue;
+          }
           sliceEnd = str.length;
         }
+        break;
       }
 
       if (sliceEnd < str.length) {
-        const partial = _extractVisibleNoteLinesCore(str.slice(0, sliceEnd), maxLines);
+        const partial = _extractVisibleNoteLinesCore(str.slice(0, sliceEnd), maxLines, { allowFallback: false });
         if (partial.length >= maxLines || partial.join("").length >= 240) {
           return partial;
         }
       }
-      return _extractVisibleNoteLinesCore(str, maxLines);
+      return _extractVisibleNoteLinesCore(str, maxLines, { allowFallback: true });
     }
 
     function extractTitleFromFirstLine(text) {
@@ -5056,14 +5093,31 @@
       if (!noteId || typeof noteId !== "string") return false;
       hasPendingInputSave = false;
       const text = String(content == null ? "" : content);
+      if (typeof window !== "undefined" && workspaceState && noteId === workspaceState.activeNoteId) {
+        if (window.__titleSyncTimer) {
+          clearTimeout(window.__titleSyncTimer);
+          window.__titleSyncTimer = null;
+        }
+        if (window.__inputTimer && (!input || text === input.value)) {
+          clearTimeout(window.__inputTimer);
+          window.__inputTimer = null;
+          if (saveDot && saveDot.classList) {
+            saveDot.classList.remove("saving");
+          }
+        }
+      }
       const titleChanged = syncNoteTitleFromContent(noteId, text, false);
       const prevStored = !volatileNoteContents.has(noteId) ? safeGetStorage(NOTE_CONTENT_PREFIX + noteId) : null;
-      if (prevStored !== null && prevStored === text && !titleChanged && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
-        if (volatileNoteContents.size === 0) storageWarned = false;
+      if (prevStored !== null && prevStored === text && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
+        let indexOk = true;
+        if (titleChanged) {
+          indexOk = saveWorkspaceIndex();
+        }
+        if (indexOk && volatileNoteContents.size === 0) storageWarned = false;
         if (noteId === workspaceState.activeNoteId) {
           mirrorLegacyText(text);
         }
-        return true;
+        return indexOk;
       }
       const ok = safeSetStorage(NOTE_CONTENT_PREFIX + noteId, text);
       if (!ok) {
@@ -5084,7 +5138,7 @@
       if (noteId === workspaceState.activeNoteId) {
         mirrorLegacyText(text);
       }
-      return true;
+      return indexOk;
     }
 
     let hasPendingInputSave = false;
@@ -5100,9 +5154,15 @@
         if (searchEl && "value" in searchEl) searchEl.value = "";
       }
       if (typeof mobileSidebarOpen !== "undefined") mobileSidebarOpen = false;
-      if (typeof window !== "undefined" && window.__inputTimer) {
-        clearTimeout(window.__inputTimer);
-        window.__inputTimer = null;
+      if (typeof window !== "undefined") {
+        if (window.__inputTimer) {
+          clearTimeout(window.__inputTimer);
+          window.__inputTimer = null;
+        }
+        if (window.__titleSyncTimer) {
+          clearTimeout(window.__titleSyncTimer);
+          window.__titleSyncTimer = null;
+        }
       }
       if (saveDot && saveDot.classList) {
         saveDot.classList.remove("saving");
@@ -5198,13 +5258,19 @@
     }
 
     function flushActiveNoteSave(onlyIfDirty = false) {
-      if (onlyIfDirty && !hasPendingInputSave) {
+      if (onlyIfDirty && !hasPendingInputSave && !(typeof window !== "undefined" && (window.__inputTimer || window.__titleSyncTimer))) {
         return;
       }
       hasPendingInputSave = false;
-      if (typeof window !== "undefined" && window.__inputTimer) {
-        clearTimeout(window.__inputTimer);
-        window.__inputTimer = null;
+      if (typeof window !== "undefined") {
+        if (window.__inputTimer) {
+          clearTimeout(window.__inputTimer);
+          window.__inputTimer = null;
+        }
+        if (window.__titleSyncTimer) {
+          clearTimeout(window.__titleSyncTimer);
+          window.__titleSyncTimer = null;
+        }
       }
       if (saveDot && saveDot.classList) {
         saveDot.classList.remove("saving");
@@ -7120,6 +7186,12 @@
         }
       });
       if (typeof clone.querySelectorAll === "function") {
+        if (typeof window !== "undefined" && window.hljs && typeof window.hljs.highlightElement === "function") {
+          clone.querySelectorAll("pre:not(.mermaid-source) code:not(.hljs)").forEach(function(codeEl) {
+            if (!codeEl || /\blanguage-mermaid\b/i.test(codeEl.className || "")) return;
+            try { window.hljs.highlightElement(codeEl); } catch (e) {}
+          });
+        }
         const exportReservedAppIds = collectReservedAppIds();
         clone.querySelectorAll(".mermaid-viewport, mjx-container").forEach(function(container) {
           sanitizeRenderedSvgContainer(container, exportReservedAppIds);
@@ -8151,6 +8223,30 @@ ${bodyTex}
     let scrollUiQueued = false;
     let lastScrollProgressText = "";
     let lastTopBtnVisible = null;
+    function isOutlineHeadingVisible(el) {
+      if (!el || el.isConnected === false || typeof el.getBoundingClientRect !== "function") {
+        return false;
+      }
+      if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) {
+        return false;
+      }
+      let prev = el;
+      let cur = el.parentNode;
+      while (cur && cur !== preview && cur !== document && cur.nodeType !== 9) {
+        const tag = (cur.tagName || "").toUpperCase();
+        if (tag === "DETAILS") {
+          const isOpen = Boolean(cur.open) || (typeof cur.hasAttribute === "function" && cur.hasAttribute("open"));
+          const viaSummary = Boolean(prev && (prev.tagName || "").toUpperCase() === "SUMMARY" && prev.parentNode === cur);
+          if (!isOpen && !viaSummary) {
+            return false;
+          }
+        }
+        prev = cur;
+        cur = cur.parentNode;
+      }
+      return true;
+    }
+
     function updatePreviewScrollUi() {
       if (scrollUiQueued || !previewShell || typeof previewShell.scrollHeight !== "number") return;
       scrollUiQueued = true;
@@ -8168,22 +8264,43 @@ ${bodyTex}
           const thresholdTop = shellTop + 48;
           let lo = 0;
           let hi = cachedOutlineEntries.length - 1;
-          let bestIdx = 0;
+          let bestIdx = -1;
           while (lo <= hi) {
             const mid = (lo + hi) >> 1;
-            const headingEl = cachedOutlineEntries[mid].headingEl;
-            if (!headingEl || typeof headingEl.getBoundingClientRect !== "function") {
-              lo = mid + 1;
-              continue;
+            let p = mid;
+            while (p >= lo && !isOutlineHeadingVisible(cachedOutlineEntries[p].headingEl)) {
+              p--;
             }
-            if (headingEl.getBoundingClientRect().top <= thresholdTop) {
-              bestIdx = mid;
-              lo = mid + 1;
+            if (p >= lo) {
+              if (cachedOutlineEntries[p].headingEl.getBoundingClientRect().top <= thresholdTop) {
+                bestIdx = p;
+                lo = mid + 1;
+              } else {
+                hi = p - 1;
+              }
             } else {
-              hi = mid - 1;
+              p = mid + 1;
+              while (p <= hi && !isOutlineHeadingVisible(cachedOutlineEntries[p].headingEl)) {
+                p++;
+              }
+              if (p > hi) break;
+              if (cachedOutlineEntries[p].headingEl.getBoundingClientRect().top <= thresholdTop) {
+                bestIdx = p;
+                lo = p + 1;
+              } else {
+                break;
+              }
             }
           }
-          nextActiveEntry = cachedOutlineEntries[bestIdx] || null;
+          if (bestIdx === -1) {
+            for (let i = 0; i < cachedOutlineEntries.length; i++) {
+              if (isOutlineHeadingVisible(cachedOutlineEntries[i].headingEl)) {
+                bestIdx = i;
+                break;
+              }
+            }
+          }
+          nextActiveEntry = bestIdx !== -1 ? (cachedOutlineEntries[bestIdx] || null) : null;
         }
 
         if (progressWidth !== lastScrollProgressText) {
@@ -8939,13 +9056,17 @@ ${bodyTex}
 
     input.addEventListener("input", () => {
       const len = input.value.length;
-      clearTimeout(window.__titleSyncTimer);
+      if (window.__titleSyncTimer) {
+        clearTimeout(window.__titleSyncTimer);
+        window.__titleSyncTimer = null;
+      }
       if (workspaceState && workspaceState.activeNoteId) {
         if (len <= 20000) {
           syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
         } else {
           const targetId = workspaceState.activeNoteId;
           window.__titleSyncTimer = setTimeout(() => {
+            window.__titleSyncTimer = null;
             if (workspaceState && workspaceState.activeNoteId === targetId) {
               syncNoteTitleFromContent(targetId, input.value, true);
             }
@@ -8954,10 +9075,17 @@ ${bodyTex}
       }
       hasPendingInputSave = true;
       saveDot.classList.add("saving");
-      clearTimeout(window.__inputTimer);
+      if (window.__inputTimer) {
+        clearTimeout(window.__inputTimer);
+        window.__inputTimer = null;
+      }
       const delay = len > 350000 ? 850 : (len > 100000 ? 600 : (len > 20000 ? 380 : 220));
       window.__inputTimer = setTimeout(async () => {
-        clearTimeout(window.__titleSyncTimer);
+        window.__inputTimer = null;
+        if (window.__titleSyncTimer) {
+          clearTimeout(window.__titleSyncTimer);
+          window.__titleSyncTimer = null;
+        }
         if (workspaceState && workspaceState.activeNoteId && len > 20000) {
           syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
         }
