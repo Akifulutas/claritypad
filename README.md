@@ -72,8 +72,14 @@ When working with technical notes, `.md` textbooks, or mathematical derivations 
   - **Command Palette (`Cmd / Ctrl + K`)**: Switch folders and notes even when the sidebar is collapsed, create a new folder, jump to document headings (`H1`–`H4`), insert math snippets, and trigger exports.
 - 📤 **One-Click Exports**:
   - **Copy Cleaned Markdown**, **Download Markdown (`.md`)**, **Download LaTeX (`.tex`)**, **Copy Preview HTML**, **Download Standalone HTML**, and **Print / PDF** (hiding sidebar, header, and editor input cleanly).
-- 🔒 **100% Private & Local**:
-  - Zero server calls, zero telemetry. All folders, notes, and UI preferences stay locally in browser `localStorage` (`clarityPadWorkspace` + `clarityPadNote_<id>`).
+- 💾 **IndexedDB Storage for 1,000+ Large `.md` Files & Worker Bulk Import (`v6.2`)**:
+  - **High-Capacity IndexedDB Storage**: Stores thousands of large (100 KB–5 MB) notes across 5 stores (`meta`, `notes`, `contents`, `handles`, `backupState`) with metadata-only startup (`~140 ms` with 1,000 notes), bounded LRU content cache, `navigator.storage.persist()` + live `navigator.storage.estimate()` display, verified crash-safe migration from `localStorage`, and graceful `localStorage` fallback.
+  - **Non-Blocking Bulk & Folder Import**: Concurrency-limited file reader + inline Blob Web Worker metadata/hash computation, 50-note batched IndexedDB writes, floating Liquid Glass progress bar with **Cancel**, virtualized sidebar list for 1,000+ notes, and subfolder hierarchy preservation via **Import Folder** (`webkitdirectory`) or OS folder drag-and-drop.
+  - **Incremental Block Renderer**: Top-level atomic block splitter + inline Web Worker (`marked@15.0.12` + AI math pipeline) + main-thread `DOMPurify` on dirty blocks only + `data-block-key` DOM reconciliation + `content-visibility: auto` + `IntersectionObserver` lazy MathJax/Mermaid/highlight.js with ordered `\newcommand` macro support and complete export/print materialization.
+- 🛡️ **Local, iCloud Drive, ZIP & Opt-In Google Drive Backup (`v6.2`)**:
+  - **Incremental Human-Readable Backups**: Writes `manifest.json`, point-in-time `snapshots/<timestamp>.json`, and readable `notes/<Folder>/<Title>.md` files (skipping unchanged SHA-256 notes), with configurable snapshot retention (default 10 recent + 7 daily + 4 weekly), periodic/tab-hide auto-backup, diff preview (**Merge** or **Replace**), mandatory automatic pre-restore safety backup, and optional **WebCrypto AES-256-GCM + PBKDF2** passphrase encryption (passphrase is never stored).
+  - **Local Folder / iCloud Drive / ZIP**: Uses File System Access API (`showDirectoryPicker`) in Chrome/Edge/Arc with persisted folder handles, and pinned `fflate@0.8.2` ZIP archive export/restore in Safari, Firefox, and `file://`.
+  - **100% Local by Default — Opt-In Cloud Backup**: Zero server calls and zero telemetry by default. Google Drive backup (Google Identity Services + Drive REST v3, `drive.file` scope only) stays **completely off** and loads zero Google scripts unless you explicitly configure a Client ID and sign in.
 
 ---
 
@@ -93,32 +99,61 @@ No build tools, bundlers, or servers required!
 
 ---
 
+## 🔒 Privacy & Local-First Guarantee {#privacy}
+
+ClarityPad is **100% local by default** — zero telemetry, zero analytics, and zero backend server calls. All folders, notes, and backups stay on your machine inside browser IndexedDB (or your chosen local folder / ZIP archive). Cloud backup via Google Drive is **strictly opt-in**: Google Identity Services is never loaded and no requests are sent to Google unless you configure `GOOGLE_DRIVE_CLIENT_ID` and explicitly click **Sign in with Google**.
+
+---
+
+## 🛡️ Yedekleme Nasıl Kurulur (Backup & Restore Setup)
+
+Open **More (`…`) → Backup** (or `Cmd / Ctrl + K` → **Backup & Restore**):
+
+1. **Local Folder (Chrome / Edge / Arc)**:
+   - Select **Local Folder → Choose Folder** and pick a backup directory.
+   - Click **Backup Now** (or enable **Auto-backup** every 5/15/30 min). On the next browser session, click **Grant Permission** once to resume.
+   - Your files are stored directly as readable `notes/<Folder>/<Title>.md` plus `manifest.json` and `snapshots/`.
+2. **iCloud Drive (macOS)**:
+   - **Chrome / Edge / Arc**: Select **iCloud Drive → Choose Folder** and pick (or create) a **subfolder** inside iCloud Drive (e.g., `iCloud Drive/ClarityPad Backups`). *Note: Chromium intentionally blocks selecting the root `iCloud Drive` directory directly (`kDontBlockChildren`), while subfolders inside it are allowed and synced automatically by macOS.*
+   - **Safari / Firefox**: Select **ZIP Archive → Download ZIP**, save the `.zip` into `iCloud Drive/ClarityPad Backups`, and restore anytime via **Restore from ZIP**.
+3. **Optional AES-GCM Encryption**:
+   - Toggle **Encryption: AES-GCM On** and enter a passphrase before backing up. Notes are encrypted with **WebCrypto AES-256-GCM + PBKDF2-SHA256 (210,000 iterations)**. The passphrase is never saved anywhere.
+4. **Opt-In Google Drive Setup (for GitHub Pages / HTTPS self-hosting)**:
+   - By default `GOOGLE_DRIVE_CLIENT_ID` in `index.html` is empty and Google Drive is disabled.
+   - To enable it for your deployment (e.g., `https://akifulutas.github.io`):
+     1. Open [Google Cloud Console](https://console.cloud.google.com/) and create/select a project.
+     2. Enable **Google Drive API** (*APIs & Services → Library → Google Drive API*).
+     3. Configure **OAuth consent screen** (*External* or *Internal*) and add the non-sensitive scope: `https://www.googleapis.com/auth/drive.file`.
+     4. Create credentials: **OAuth client ID → Web application**.
+     5. Under **Authorized JavaScript origins**, add `https://akifulutas.github.io` (and `http://localhost` / `http://127.0.0.1` if testing locally).
+     6. Copy the generated Client ID into `const GOOGLE_DRIVE_CLIENT_ID = "...";` in `index.html`.
+   - Once configured, sign in from **Backup → Google Drive** to back up incrementally into a dedicated `ClarityPad Backups` folder (ClarityPad can only access files it creates itself). *Note: Google OAuth does not support `file://` URLs.*
+
+---
+
 ## 🧪 Automated Test Suites
 
-ClarityPad includes two complementary zero-dependency test suites:
+ClarityPad includes three zero-dependency automated suites:
 
-1. **Unit & Node `vm` Integration Suite (`tests/test_claritypad.js` — 25 Suites, 120 Assertions)**:
+1. **Unit & Node `vm` Integration Suite (`tests/test_claritypad.js` — 25+ Suites, 142 Assertions)**:
    ```bash
-   # Using npm
    npm test
-
-   # Or directly with Node.js
-   node tests/test_claritypad.js
    ```
-   - **Suites 1–20 (91 assertions)**: Currency vs math, norm delimiters, code fences, multi-column tables, heading heuristics, LaTeX vocabulary, piecewise cases, comparison operators, unicode math, DOMPurify security, Liquid Glass tokens, `<think>` cards, SyncTeX, LaTeX export, GitHub Unicode slugs, Mermaid, Outline, Find, and scroll-sync stability.
-   - **Suites 21–25 (29 assertions)**: Clean empty state & corrupt JSON recovery, folder CRUD & 5s Undo, `.md`/`.txt` multi-file import & binary rejection, legacy `clarityPadText` migration, Apple Notes unified chrome/direct compose/`All Notes` view/snippets/date grouping/topmost note boot recovery, inline rename & within/cross-folder organization, multi-VM `localStorage` reload persistence, sidebar/print CSS contracts, and formatting pipeline integration.
+   Covers AI math repair, currency protection, SVG/XSS sanitization, CDN SRI pinning, IndexedDB 5-store schema & crash-safe migration, decoupled save & folder hierarchy import, atomic block splitting, incremental backup/retention/restore fidelity, and mocked Google Drive multipart/resumable/429/401 protocol flows.
 
-2. **Headless Chromium E2E Suite (`tests/e2e/run.mjs` — 101 Tests across Tiers 1–4)**:
+2. **Headless Chromium E2E Suite (`tests/e2e/run.mjs` — 111 Tests across Tiers 1–4)**:
    ```bash
-   # Run all 101 E2E tests (requires local Chrome/Chromium or Playwright cache)
    node tests/e2e/run.mjs --tier=all
-
-   # Or run individual tiers
-   node tests/e2e/run.mjs --tier=1   # 42 isolated feature tests (F1–F8 + Apple Notes All Notes/Search)
-   node tests/e2e/run.mjs --tier=2   # 41 boundary, security & error tests
-   node tests/e2e/run.mjs --tier=3   # 12 cross-feature integration tests
-   node tests/e2e/run.mjs --tier=4   # 6 end-to-end daily workflow scenarios
    ```
+   Exercises all features, boundary/security/XSS invariants, IndexedDB migration & fallback, virtualized sidebar, incremental block DOM reconciliation & `\newcommand` macro ordering, encrypted ZIP backup/restore round-trip, and opt-in Google Drive zero-call verification.
+
+3. **1,000-File Performance Benchmark (`tests/perf/run.mjs`)**:
+   ```bash
+   npm run perf
+   # Compare MathJax SVG vs CHTML output:
+   node tests/perf/run.mjs --math-output=chtml
+   ```
+   Generates a deterministic seeded corpus of 1,000 `.md` files (`~193 MB`, including canonical 1 MB / 3 MB / 5 MB notes) and measures bulk import, reload startup, 1 MB & 3 MB open/render latency, typing frame latency, long tasks, heap usage, and DOM node count.
 
 ---
 
@@ -127,12 +162,15 @@ ClarityPad includes two complementary zero-dependency test suites:
 ```
 claritypad/
 ├── tests/
-│   ├── e2e/                      # 101-test zero-dependency CDP Chromium E2E suite
+│   ├── e2e/                      # 111-test zero-dependency CDP Chromium E2E suite
 │   │   ├── fixtures/             # Sample .md, .txt & invalid binary fixtures
 │   │   ├── helpers/              # CDP driver & ClarityPadPage object
 │   │   ├── tiers/                # Tier 1–4 E2E test definitions
 │   │   └── run.mjs               # E2E CLI test runner
-│   └── test_claritypad.js        # Automated Node vm test suite (Suites 1–25)
+│   ├── perf/                     # 1,000-file seeded CDP performance benchmark
+│   │   ├── corpus.mjs            # Deterministic 1000-file (~193 MB) generator
+│   │   └── run.mjs               # Import/startup/render/typing perf runner
+│   └── test_claritypad.js        # Automated Node vm test suite (142 assertions)
 ├── .gitignore                    # Git ignore configuration
 ├── design.md                     # Design system & v6.0 workspace specification
 ├── favicon.svg                   # Apple-grade vector SVG fallback icon

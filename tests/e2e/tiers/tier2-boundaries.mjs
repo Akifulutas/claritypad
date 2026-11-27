@@ -1579,5 +1579,147 @@ export function buildTier2Tests({ fixturesDir }) {
         }
       },
     },
+    {
+      id: 'T2-F9-02',
+      tier: 2,
+      feature: 'F9',
+      title: 'Google Drive backup is strictly opt-in (zero Google network calls by default), shows disabled reason when unconfigured, and works end-to-end when opted in',
+      async run({ createPage, baseUrl }) {
+        const { app, close } = await createPage();
+        try {
+          const googleUrlsRequested = [];
+          const unsubNet = app.page.client.onSession(app.page.sessionId, 'Network.requestWillBeSent', (params) => {
+            const url = params?.request?.url || '';
+            if (url.includes('accounts.google.com') || url.includes('googleapis.com')) {
+              googleUrlsRequested.push(url);
+            }
+          });
+          app.page.unsubs.push(unsubNet);
+
+          await app.open(baseUrl);
+          await app.createTextNote({ title: 'Local First Note', newFolderName: 'Private', from: 'empty' });
+          await app.typeInEditor('# Local First Note\n\nStrictly local until opted in.');
+          await app.waitForSaveIdle();
+
+          // 1. Open Backup panel -> Google Drive tab must be disabled by default with ZERO Google network calls
+          await app.clickMoreMenuItem('Backup');
+          await app.page.waitFor(() => document.getElementById('backupBackdrop')?.classList.contains('open'), {
+            timeoutMs: 3000,
+            label: '#backupBackdrop open',
+          });
+          await app.click('#backupProviderTabs [data-provider="google-drive"]', 'Google Drive tab');
+
+          const disabledState = await app.page.evaluate(() => ({
+            connectDisabled: document.getElementById('backupConnectBtn')?.disabled,
+            backupDisabled: document.getElementById('backupNowBtn')?.disabled,
+            hint: document.getElementById('backupTargetHint')?.textContent || '',
+          }));
+          assert.equal(googleUrlsRequested.length, 0, `Expected 0 Google network requests by default, got: ${JSON.stringify(googleUrlsRequested)}`);
+          assert.equal(disabledState.connectDisabled, true, 'Google Drive connect button must be disabled when GOOGLE_DRIVE_CLIENT_ID is empty');
+          assert.equal(disabledState.backupDisabled, true, 'Backup Now must be disabled when Google Drive is not connected');
+          assert.ok(/GOOGLE_DRIVE_CLIENT_ID|not configured/i.test(disabledState.hint), `Expected disabled explanation, got: ${disabledState.hint}`);
+
+          // 2. Opt-in flow with mocked GIS + Drive REST v3 fetch inside real browser
+          const driveRoundTrip = await app.page.evaluate(async () => {
+            const B = window.__clarityBackup;
+            const driveFiles = new Map();
+            let seq = 1;
+            window.google = {
+              accounts: {
+                oauth2: {
+                  initTokenClient: ({ callback }) => ({
+                    requestAccessToken: () => callback({ access_token: 'e2e_tok', expires_in: 3600 }),
+                  }),
+                },
+              },
+            };
+            const mkR = (status, body) => ({
+              ok: status >= 200 && status < 300,
+              status,
+              headers: { get: () => null },
+              json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
+              text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+            });
+            const mockFetch = async (url, init = {}) => {
+              const method = (init.method || 'GET').toUpperCase();
+              if (url.includes('/upload/drive/v3/files')) {
+                const raw = String(init.body || '');
+                const bMatch = (init.headers['Content-Type'] || '').match(/boundary=([^\s;]+)/);
+                const parts = raw.split('--' + bMatch[1]).filter(p => p.includes('\r\n\r\n'));
+                const meta = JSON.parse(parts[0].split('\r\n\r\n')[1].replace(/\r\n$/, ''));
+                const content = parts[1].split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, '');
+                const patchMatch = url.match(/\/files\/([^/?]+)/);
+                const id = patchMatch ? decodeURIComponent(patchMatch[1]) : ('gd_' + (seq++));
+                const prev = driveFiles.get(id);
+                driveFiles.set(id, {
+                  id,
+                  name: meta.name || (prev && prev.name),
+                  parentId: (meta.parents && meta.parents[0]) || (prev && prev.parentId) || 'root',
+                  mimeType: 'text/plain',
+                  content,
+                });
+                return mkR(200, { id });
+              }
+              if (method === 'GET' && url.includes('alt=media')) {
+                const id = decodeURIComponent(url.split('/drive/v3/files/')[1].split('?')[0]);
+                const rec = driveFiles.get(id);
+                return rec ? mkR(200, rec.content) : mkR(404, {});
+              }
+              if (method === 'POST' && url.includes('/drive/v3/files')) {
+                const meta = JSON.parse(init.body);
+                const id = 'gd_' + (seq++);
+                driveFiles.set(id, { id, name: meta.name, parentId: (meta.parents && meta.parents[0]) || 'root', mimeType: meta.mimeType, content: '' });
+                return mkR(200, { id, name: meta.name });
+              }
+              if (method === 'GET' && url.includes('/drive/v3/files')) {
+                const q = new URL(url).searchParams.get('q') || '';
+                const pM = q.match(/'([^']+)' in parents/);
+                const nM = q.match(/name = '([^']+)'/);
+                const wf = q.includes("mimeType = 'application/vnd.google-apps.folder'");
+                const wnf = q.includes("mimeType != 'application/vnd.google-apps.folder'");
+                const list = Array.from(driveFiles.values()).filter(it => {
+                  if (pM && it.parentId !== pM[1]) return false;
+                  if (nM && it.name !== nM[1]) return false;
+                  if (wf && it.mimeType !== 'application/vnd.google-apps.folder') return false;
+                  if (wnf && it.mimeType === 'application/vnd.google-apps.folder') return false;
+                  return true;
+                });
+                return mkR(200, { files: list.map(x => ({ id: x.id, name: x.name, mimeType: x.mimeType })) });
+              }
+              return mkR(204, '');
+            };
+
+            const gd = B.createGoogleDriveBackupProvider({
+              fetchFn: mockFetch,
+              loadGisFn: async () => {},
+              getClientId: () => 'e2e-client-id.apps.googleusercontent.com',
+              getProtocol: () => 'https:',
+              retryBaseMs: 1,
+            });
+            await gd.connect();
+            const bRes = await B.runIncrementalBackup(gd, { reason: 'e2e-gdrive' });
+            const origNoteId = getWorkspaceState().activeNoteId;
+            saveNoteContent(origNoteId, 'Overwritten before Drive restore');
+            await window.__waitStorageIdle();
+            const snaps = await B.listBackupSnapshots(gd);
+            await B.restoreFromBackupSnapshot(gd, snaps[0], { mode: 'replace' });
+            await window.__waitStorageIdle();
+            return {
+              writtenCount: bRes.writtenCount,
+              hasRootFolder: Array.from(driveFiles.values()).some(f => f.name === 'ClarityPad Backups'),
+              restoredEditor: document.getElementById('input')?.value || '',
+            };
+          });
+
+          assert.equal(driveRoundTrip.writtenCount, 1);
+          assert.equal(driveRoundTrip.hasRootFolder, true);
+          assert.ok(driveRoundTrip.restoredEditor.includes('Strictly local until opted in.'));
+          assert.equal(googleUrlsRequested.length, 0);
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
+      },
+    },
   ];
 }

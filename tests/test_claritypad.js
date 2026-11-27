@@ -2579,8 +2579,234 @@ function runAllTests(htmlFilePath) {
     faz4RestoreFidelityOk = diffAccurate && mergeOk && replaceExactOk;
   })();
 
+  // 11. Faz 5 — Opt-in Google Drive provider (clientId/file:// disable, multipart <5MB, resumable >=5MB, 429/503 retry, 401 refresh & restore)
+  let faz5GoogleDriveDisabledOk = false;
+  let faz5GoogleDriveProtocolOk = false;
+  const faz5Promise = (async () => {
+    const gBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const gVm = bootIdbSandbox({}, createMockIndexedDb(gBacking));
+    for (let i = 0; i < 60 && !gVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const B = gVm.sb.window.__clarityBackup;
+
+    // 11A. Disabled when GOOGLE_DRIVE_CLIENT_ID is empty OR opened via file://
+    const defaultGDrive = B.providers.get("google-drive");
+    const fileProtoGDrive = B.createGoogleDriveBackupProvider({
+      getClientId: () => "123456-test.apps.googleusercontent.com",
+      getProtocol: () => "file:"
+    });
+    faz5GoogleDriveDisabledOk =
+      B.GOOGLE_DRIVE_CLIENT_ID === "" &&
+      B.GOOGLE_DRIVE_SCOPE === "https://www.googleapis.com/auth/drive.file" &&
+      defaultGDrive.isAvailable() === false &&
+      /GOOGLE_DRIVE_CLIENT_ID|configured/i.test(defaultGDrive.getDisabledReason()) &&
+      fileProtoGDrive.isAvailable() === false &&
+      /file:\/\//i.test(fileProtoGDrive.getDisabledReason());
+
+    // 11B. Full Drive REST v3 protocol verification with mocked GIS & fetch:
+    // - "ClarityPad Backups" root folder creation
+    // - Multipart upload (<5MB)
+    // - Resumable upload (>=5MB) via uploadType=resumable + chunked PUT to Location
+    // - 429 & 503 exponential backoff retry
+    // - 401 silent token refresh
+    // - Full backup -> wipe -> restore round-trip
+    let nextDriveId = 1;
+    const driveItems = new Map(); // id -> { id, name, parentId, mimeType, content }
+    const stats = { multipartUploads: 0, resumableInits: 0, resumablePuts: 0, retried429: 0, silentRefreshes: 0 };
+    let failNextWith429 = true;
+    let failNextWith401 = false;
+    let tokenSeq = 0;
+
+    gVm.sb.window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: ({ callback, scope }) => ({
+            requestAccessToken: ({ prompt }) => {
+              if (scope !== "https://www.googleapis.com/auth/drive.file") {
+                callback({ error: "wrong_scope" });
+                return;
+              }
+              if (prompt === "") stats.silentRefreshes++;
+              callback({ access_token: "tok_" + (++tokenSeq), expires_in: 3600 });
+            }
+          })
+        }
+      }
+    };
+
+    const mkResp = (status, bodyObjOrText, headersMap = {}) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: k => headersMap[k] || headersMap[k.toLowerCase()] || null },
+      json: async () => (typeof bodyObjOrText === "string" ? JSON.parse(bodyObjOrText) : bodyObjOrText),
+      text: async () => (typeof bodyObjOrText === "string" ? bodyObjOrText : JSON.stringify(bodyObjOrText))
+    });
+
+    const mockFetch = async (url, init = {}) => {
+      const method = (init.method || "GET").toUpperCase();
+      if (failNextWith401) {
+        failNextWith401 = false;
+        return mkResp(401, { error: "unauthorized" });
+      }
+      if (failNextWith429 && method === "POST") {
+        failNextWith429 = false;
+        stats.retried429++;
+        return mkResp(429, { error: "rate_limited" });
+      }
+
+      // Resumable PUT target
+      if (url.startsWith("https://upload-session.mock/")) {
+        stats.resumablePuts++;
+        const sid = url.slice("https://upload-session.mock/".length);
+        const rec = driveItems.get(sid);
+        const cr = (init.headers && init.headers["Content-Range"]) || "";
+        const m = cr.match(/bytes (\d+)-(\d+)\/(\d+)/);
+        const chunkBytes = init.body instanceof Uint8Array ? init.body : new Uint8Array(0);
+        rec.chunks.push(chunkBytes);
+        if (m && Number(m[2]) + 1 < Number(m[3])) {
+          return mkResp(308, "");
+        }
+        const total = rec.chunks.reduce((s, c) => s + c.byteLength, 0);
+        const merged = new Uint8Array(total);
+        let off = 0;
+        for (const c of rec.chunks) { merged.set(c, off); off += c.byteLength; }
+        rec.content = Buffer.from(merged).toString("utf8");
+        delete rec.chunks;
+        return mkResp(200, { id: rec.id });
+      }
+
+      // Upload endpoint (multipart or resumable init)
+      if (url.includes("/upload/drive/v3/files")) {
+        const isResumable = url.includes("uploadType=resumable");
+        const patchMatch = url.match(/\/files\/([^/?]+)/);
+        const patchId = patchMatch ? decodeURIComponent(patchMatch[1]) : null;
+        if (isResumable) {
+          stats.resumableInits++;
+          const meta = JSON.parse(init.body);
+          const id = patchId || ("drv_" + (nextDriveId++));
+          const existing = driveItems.get(id);
+          driveItems.set(id, {
+            id,
+            name: meta.name || (existing && existing.name),
+            parentId: (meta.parents && meta.parents[0]) || (existing && existing.parentId) || "root",
+            mimeType: "text/plain",
+            content: "",
+            chunks: []
+          });
+          return mkResp(200, "", { Location: "https://upload-session.mock/" + id });
+        }
+        // Multipart
+        stats.multipartUploads++;
+        const raw = String(init.body || "");
+        const bMatch = (init.headers["Content-Type"] || "").match(/boundary=([^\s;]+)/);
+        const parts = raw.split("--" + bMatch[1]).filter(p => p.includes("\r\n\r\n"));
+        const metaJson = parts[0].split("\r\n\r\n")[1].replace(/\r\n$/, "");
+        const contentBody = parts[1].split("\r\n\r\n").slice(1).join("\r\n\r\n").replace(/\r\n$/, "");
+        const meta = JSON.parse(metaJson);
+        const id = patchId || ("drv_" + (nextDriveId++));
+        const existing = driveItems.get(id);
+        driveItems.set(id, {
+          id,
+          name: meta.name || (existing && existing.name),
+          parentId: (meta.parents && meta.parents[0]) || (existing && existing.parentId) || "root",
+          mimeType: "text/plain",
+          content: contentBody
+        });
+        return mkResp(200, { id });
+      }
+
+      // Delete file
+      if (method === "DELETE" && url.includes("/drive/v3/files/")) {
+        const fid = decodeURIComponent(url.split("/drive/v3/files/")[1].split("?")[0]);
+        driveItems.delete(fid);
+        return mkResp(204, "");
+      }
+
+      // Download file media
+      if (method === "GET" && url.includes("alt=media")) {
+        const fid = decodeURIComponent(url.split("/drive/v3/files/")[1].split("?")[0]);
+        const rec = driveItems.get(fid);
+        if (!rec) return mkResp(404, { error: "not_found" });
+        return mkResp(200, rec.content);
+      }
+
+      // Create folder
+      if (method === "POST" && url.includes("/drive/v3/files")) {
+        const meta = JSON.parse(init.body);
+        const id = "drv_" + (nextDriveId++);
+        driveItems.set(id, {
+          id,
+          name: meta.name,
+          parentId: (meta.parents && meta.parents[0]) || "root",
+          mimeType: meta.mimeType,
+          content: ""
+        });
+        return mkResp(200, { id, name: meta.name });
+      }
+
+      // List / query files
+      if (method === "GET" && url.includes("/drive/v3/files")) {
+        const u = new URL(url);
+        const q = u.searchParams.get("q") || "";
+        const parentMatch = q.match(/'([^']+)' in parents/);
+        const nameMatch = q.match(/name = '([^']+)'/);
+        const wantFolder = q.includes("mimeType = 'application/vnd.google-apps.folder'");
+        const wantNonFolder = q.includes("mimeType != 'application/vnd.google-apps.folder'");
+        const matches = Array.from(driveItems.values()).filter(it => {
+          if (parentMatch && it.parentId !== parentMatch[1]) return false;
+          if (nameMatch && it.name !== nameMatch[1]) return false;
+          if (wantFolder && it.mimeType !== "application/vnd.google-apps.folder") return false;
+          if (wantNonFolder && it.mimeType === "application/vnd.google-apps.folder") return false;
+          return true;
+        });
+        return mkResp(200, { files: matches.map(m => ({ id: m.id, name: m.name, mimeType: m.mimeType })) });
+      }
+      return mkResp(404, { error: "unhandled" });
+    };
+
+    const gProv = B.createGoogleDriveBackupProvider({
+      fetchFn: mockFetch,
+      loadGisFn: async () => {},
+      getClientId: () => "123456-test.apps.googleusercontent.com",
+      getProtocol: () => "https:",
+      retryBaseMs: 1,
+      resumableChunkBytes: 3 * 1024 * 1024
+    });
+
+    await gProv.connect();
+    const fld = gVm.sb.createFolder("CloudNotes");
+    const smallNote = gVm.sb.createNote(fld.id, { title: "Small.md", titleManual: true, content: "# Cloud Small\n$$a+b=c$$" });
+    await gVm.sb.window.__waitStorageIdle();
+
+    // Test backup (<5MB multipart + 429 retry)
+    const b1 = await B.runIncrementalBackup(gProv, { reason: "manual" });
+    // Test >=5MB resumable upload directly via writeFile + 401 silent refresh
+    failNextWith401 = true;
+    const bigPayload = "X".repeat(5 * 1024 * 1024 + 128);
+    await gProv.writeFile("notes/CloudNotes/Huge.md", bigPayload);
+    const bigReadBack = await gProv.readFile("notes/CloudNotes/Huge.md");
+
+    // Mutate workspace and restore from Drive snapshot b1
+    gVm.sb.saveNoteContent(smallNote.id, "Corrupted local text");
+    await gVm.sb.window.__waitStorageIdle();
+    const snaps = await B.listBackupSnapshots(gProv);
+    await B.restoreFromBackupSnapshot(gProv, snaps[0], { mode: "replace" });
+    const restoredText = await gVm.sb.getNoteContentAsync(smallNote.id);
+
+    const hasBackupsRoot = Array.from(driveItems.values()).some(it => it.name === "ClarityPad Backups" && it.mimeType === "application/vnd.google-apps.folder");
+    faz5GoogleDriveProtocolOk =
+      hasBackupsRoot &&
+      b1.writtenCount === 1 &&
+      stats.multipartUploads >= 3 &&
+      stats.resumableInits === 1 &&
+      stats.resumablePuts === 2 &&
+      stats.retried429 === 1 &&
+      stats.silentRefreshes >= 1 &&
+      bigReadBack === bigPayload &&
+      restoredText === "# Cloud Small\n$$a+b=c$$";
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise, faz5Promise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -2605,6 +2831,8 @@ function runAllTests(htmlFilePath) {
     test("splitMarkdownBlocks keeps frontmatter, fences, display math, LaTeX envs, think cards & tables atomic and tracks macros/headings", faz3BlockSplitterOk);
     test("Backup core produces collision-safe readable paths, skips unchanged notes incrementally, marks deletions, and enforces snapshot retention", faz4IncrementalAndRetentionOk);
     test("Backup restore reproduces exact folders, notes, order, titles & contents in Replace/Merge modes with automatic pre-restore safety backup", faz4RestoreFidelityOk);
+    test("Google Drive backup is strictly opt-in and disabled with explanation when unconfigured or on file://", faz5GoogleDriveDisabledOk);
+    test("Google Drive provider creates ClarityPad Backups folder, uses multipart (<5MB) & resumable (>=5MB) uploads, retries 429, refreshes 401, and restores cleanly", faz5GoogleDriveProtocolOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

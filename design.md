@@ -299,5 +299,36 @@ Every folder/note switch (`selectNote`, `selectFolder`, `createNote` with `selec
   - Toolbar, preview & move UI: `#headerAddContentBtn`, `#headerImportBtn`, `#findToggleBtn`, `#showEditorButton`, `#moveNotePopover` (zero `#addContentModal`, zero `#sidebarAddContentBtn`/`#sidebarImportBtn` duplicates, zero pane `.hint` footers, zero `<select>`)
 - **Hard UI & Token Prohibitions**: Zero native `<select>` elements anywhere in `index.html`; zero AI-slop purple gradients (`#af52de`, `#9333ea`) or undersized `10.5px` text; all runtime JS kept inside the single final `<script>` block with full Node `vm` guard safety.
 
+---
+
+## 9. ClarityPad v6.2 High-Scale Performance, IndexedDB & Backup Architecture
+
+### 9.1 IndexedDB Storage Engine (`claritypad_db` v1)
+To support **1,000+ large (100 KB–5 MB) `.md` files** without hitting `localStorage`'s ~5–10 MB synchronous ceiling, ClarityPad uses a zero-dependency Promise-based IndexedDB wrapper with 5 object stores:
+- `meta` (`keyPath: "key"`): Workspace state (`"workspace"` — `folders`, `activeFolderId`, `activeNoteId`, `ui`) and migration state (`"migration"`).
+- `notes` (`keyPath: "id"`, indexes `folderId`, `updatedAt`): Lightweight note metadata (`id, folderId, title, titleManual, kind, sourceFileName, order, createdAt, updatedAt, size, hash, snippet, searchText`).
+- `contents` (`keyPath: "id"`): Raw UTF-8 Markdown content read lazily only when a note is opened (backed by a bounded 24-entry / 32 MB LRU cache).
+- `handles` (`keyPath: "key"`): Persisted `FileSystemDirectoryHandle` references for Local Folder and iCloud Drive backup destinations.
+- `backupState` (`keyPath: "key"`): Backup settings, last incremental manifest summary, and automatic `preRestoreSafetySnapshot`.
+
+**Startup & Migration Invariants**:
+- Startup reads only `meta("workspace")`, `notes` metadata, and the single active note's content (`~140 ms`, `0` long tasks with 1,000 notes).
+- One-time crash-safe migration copies `clarityPadWorkspace`, `clarityPadNote_*`, and `clarityPadText` to IndexedDB, verifies counts and FNV-1a hashes from IDB, and clears `localStorage` **only after verification succeeds**.
+- When IndexedDB is blocked or unavailable, ClarityPad displays an explicit toast warning and falls back gracefully to `localStorage`.
+
+### 9.2 Decoupled Save, Concurrent Worker Import & Virtualized Sidebar
+- **Decoupled Persistence**: `#input` schedules async saves (`window.__saveTimer`, 300 ms) independently of preview rendering (`window.__inputTimer`), using in-memory hash/size signatures (zero read-back) and Worker-offloaded metadata hashing for `>256 KB` notes. Pending writes flush automatically on `visibilitychange` (`hidden`), `pagehide`, and `beforeunload`.
+- **Streaming Bulk Import**: Reads files with concurrency limit `4`, computes metadata/hashes in an inline Blob Web Worker, commits 50-note IndexedDB batches, preserves subfolder paths (`webkitdirectory` & recursive `webkitGetAsEntry`), displays `#importProgressBar` with **Cancel**, and renders only the final selected note.
+- **Virtualized Sidebar**: Folder counts are computed in one $O(N)$ pass; `#noteList` activates window virtualization above 60 rows (`data-virtualized="true"`) using `[data-placeholder="true"]` spacers so 1,000+ notes scroll smoothly with `< 45` DOM rows mounted.
+
+### 9.3 Incremental Block Rendering & Lazy Viewport Hydration
+- **Atomic Block Splitter**: Splits documents into top-level blocks without ever splitting inside YAML frontmatter, fenced code blocks, `$$...$$`, `\[...\]`, `\begin{...}...\end{...}`, tables, or `<think>` blocks; coalesces offscreen blocks on large (`>160` blocks) documents into ~8 KB chunks on atomic boundaries.
+- **Inline Render Worker & Main-Thread Sanitization**: `prepareDocument` + `marked@15.0.12` + `restoreMathHtml` + prefix/suffix block diffing run inside a persistent inline Blob Web Worker. Main-thread `DOMPurify.sanitize` runs strictly on dirty/uncached blocks (backed by a 2,500-entry sanitized HTML LRU cache and 4,000-entry measured height LRU cache).
+- **Reconciliation & Lazy Hydration**: `.preview-block` nodes reconcile by `data-block-key` (preserving untouched compiled MathJax SVGs in place), use `content-visibility: auto` + `contain-intrinsic-size`, and hydrate offscreen blocks via `IntersectionObserver` (`700px` rootMargin) with 16-host time-sliced MathJax batches and ordered `\newcommand` macro evaluation. Full-document Outline, Find, line-ranged SyncTeX jump, and export/print materialization cover unrendered blocks seamlessly.
+
+### 9.4 Liquid Glass Backup & Restore Panel (`#backupModal`)
+- Implements a common `BackupProvider` contract (`local-fs`, `icloud-drive`, `local-zip` via pinned `fflate@0.8.2`, and opt-in `google-drive` via GIS + Drive REST v3 `drive.file` scope).
+- Uses a single frosted `.backup-panel` (Law 4 zero double-nesting, zero native `<select>` elements, $H/2$ capsule tabs/actions) covering all **8-State Matrix** states: Empty (not configured), Loading (live note count progress), Success (timestamp + written/unchanged counts), Error (actionable permission/passphrase/iCloud root alerts), No Results (empty snapshot list), Disabled (Safari FS / unconfigured or `file://` Google Drive reason), Confirmation (diff preview `+added / ~changed / -removed` with automatic pre-restore safety backup), and Recovery (handle permission reconnect & pre-restore safety backup restore).
+
 
 
