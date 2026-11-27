@@ -17,8 +17,12 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.open('/');
         await app.requireVisible('#workspaceEmptyState', 'Workspace empty state');
         await app.requireVisible('#emptyAddContentBtn', 'Empty state Add content button');
+        await app.requireVisible('#emptyImportBtn', 'Empty state Import .md button');
         const btnText = await app.page.evaluate(() => document.querySelector('#emptyAddContentBtn')?.textContent?.trim() || '');
         assert.match(btnText, /add content/i, `Expected Add content label, got "${btnText}"`);
+        await app.requireHidden('#appShell', 'App shell on fresh empty state');
+        await app.requireHidden('#newFolderBtn', 'New Folder button on fresh empty state');
+        await app.requireHidden('#libraryToggleBtn', 'Library toggle button on fresh empty state');
         await app.requireHidden('#wrap', 'Editor/Preview workspace');
         await app.requireHidden('#librarySidebar', 'Library sidebar');
         const inputVal = await app.getEditorValue();
@@ -69,8 +73,8 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.ok(folders.length >= 1, 'Expected at least 1 folder after creating first note');
         const notes = await app.getNotes();
         assert.ok(notes.some(n => n.title === 'First Note'), 'Expected First Note in #noteList');
-        const pill = await app.page.evaluate(() => document.getElementById('activeFilePill')?.textContent?.trim() || '');
-        assert.equal(pill, 'First Note');
+        const activeSidebarTitle = await app.page.evaluate(() => document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '');
+        assert.equal(activeSidebarTitle, 'First Note');
         const isFocused = await app.page.evaluate(() => document.activeElement?.id === 'input');
         assert.equal(isFocused, true, 'Expected #input to receive focus after creating text note');
       },
@@ -82,14 +86,14 @@ export function buildTier1Tests({ fixturesDir }) {
       title: 'Importing first .md file from empty state opens formatted workspace',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1], { from: 'empty' });
+        await app.importFiles([lecture1], { from: 'empty' });
         await app.requireHidden('#workspaceEmptyState', 'Workspace empty state');
         await app.requireVisible('#librarySidebar', 'Library sidebar');
         await app.waitForPreviewReady({ expectMath: true });
         const notes = await app.getNotes();
         assert.ok(notes.some(n => n.title === 'lecture1.md'), 'Expected lecture1.md in #noteList');
-        const pill = await app.page.evaluate(() => document.getElementById('activeFilePill')?.textContent?.trim() || '');
-        assert.equal(pill, 'lecture1.md');
+        const activeSidebarTitle = await app.page.evaluate(() => document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '');
+        assert.equal(activeSidebarTitle, 'lecture1.md');
         const hasHeading = await app.page.evaluate(() => Boolean(document.querySelector('#preview h1')));
         assert.equal(hasHeading, true, 'Expected formatted heading inside #preview');
       },
@@ -310,7 +314,7 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F3-05',
       tier: 1,
       feature: 'F3',
-      title: 'clearNote clears active note content while keeping note entry and offers 5s Undo',
+      title: 'clearNote clears active note content while keeping note entry, resets auto-title to New Note, and offers 5s Undo',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'Energy Note', newFolderName: 'Notes', from: 'empty' });
@@ -318,10 +322,29 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.clickMoreMenuItem('Clear Note');
         await app.waitForSaveIdle();
         assert.equal(await app.getEditorValue(), '');
-        const notes = await app.getNotes();
-        assert.ok(notes.some(n => n.title === 'Energy Note'), 'Note entry must remain in #noteList after Clear Note');
+        let notes = await app.getNotes();
+        assert.ok(notes.some(n => n.title === 'Energy Note'), 'Manual note title must remain in #noteList after Clear Note');
         await app.clickUndoToast();
         assert.equal(await app.getEditorValue(), '# Energy\n\nKinetic energy');
+
+        // Auto-titled note (titleManual: false): Clear resets to "New Note", Undo restores derived title & keeps auto-titling unlocked
+        await app.createTextNote({ folderName: 'Notes', from: 'sidebar', autoTitleContent: '# Momentum\n\nMass times velocity' });
+        notes = await app.getNotes();
+        assert.ok(notes.some(n => n.title === 'Momentum'), 'Expected auto-derived title Momentum');
+        await app.clickMoreMenuItem('Clear Note');
+        await app.waitForSaveIdle();
+        assert.equal(await app.getEditorValue(), '');
+        notes = await app.getNotes();
+        assert.equal(notes.find(n => n.active)?.title, 'New Note', 'Clearing auto-titled note must reset title to New Note');
+
+        await app.clickUndoToast();
+        assert.equal(await app.getEditorValue(), '# Momentum\n\nMass times velocity');
+        notes = await app.getNotes();
+        assert.equal(notes.find(n => n.active)?.title, 'Momentum', 'Undo must restore derived first-line title');
+
+        await app.typeInEditor('# Impulse\n\nForce times time', { replace: true });
+        notes = await app.getNotes();
+        assert.equal(notes.find(n => n.active)?.title, 'Impulse', 'Undo must preserve titleManual: false so auto-titling keeps working');
       },
     },
     {
@@ -338,9 +361,9 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.typeInEditor('# Quantum Optics\n\nPhoton statistics');
         notes = await app.getNotes();
         assert.deepEqual(notes.map(n => n.title), ['Quantum Optics']);
-        assert.equal(
-          await app.page.evaluate(() => document.getElementById('activeFilePill')?.textContent?.trim() || ''),
-          'Quantum Optics'
+        assert.ok(
+          await app.page.evaluate(() => document.title.includes('Quantum Optics')),
+          'Expected document.title to include Quantum Optics'
         );
 
         await app.typeInEditor('Plain Text First Line\nSecond line details', { replace: true });
@@ -363,24 +386,51 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F3-07',
       tier: 1,
       feature: 'F3',
-      title: 'Apple Notes All Notes view shows Today date groups, body snippets, folder badges, and live search',
+      title: 'Apple Notes All Notes view shows Today date groups, body snippets, folder badges, counts, and live search',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ newFolderName: 'Work', from: 'empty', autoTitleContent: '# Weekly Sync\nReview Q4 roadmap milestones' });
         await app.createTextNote({ newFolderName: 'Personal', from: 'sidebar', autoTitleContent: '# Grocery List\nMilk and espresso beans' });
+
+        // Single-folder non-search view hides folder badges
+        let folderCards = await app.getNoteCards();
+        assert.equal(folderCards.notes.length, 1);
+        assert.equal(folderCards.notes[0].folderBadgeVisible, false, 'Folder badge must be hidden in single-folder view');
+        assert.equal(folderCards.notes[0].folderLabel, '');
+        let meta = await app.getLibraryMeta();
+        assert.equal(meta.notesHeading, 'Personal');
+        assert.equal(meta.noteCountLabel, '1 note');
+        assert.equal(meta.allNotesCountLabel, '2');
+
         await app.selectAllNotesView();
+        meta = await app.getLibraryMeta();
+        assert.equal(meta.notesHeading, 'All Notes');
+        assert.equal(meta.noteCountLabel, '2 notes');
+        assert.equal(meta.allNotesCountLabel, '2');
         let cards = await app.getNoteCards();
         assert.ok(cards.dateGroups.includes('Today'), `Expected Today group in ${JSON.stringify(cards.dateGroups)}`);
         const syncCard = cards.notes.find(n => n.title === 'Weekly Sync');
         const groceryCard = cards.notes.find(n => n.title === 'Grocery List');
         assert.ok(syncCard && syncCard.snippetText.includes('Review Q4 roadmap milestones'), 'Expected Weekly Sync body snippet');
+        assert.equal(syncCard.folderBadgeVisible, true, 'Folder badge must be visible in All Notes');
         assert.equal(syncCard.folderLabel, 'Work');
         assert.ok(groceryCard && groceryCard.snippetText.includes('Milk and espresso beans'), 'Expected Grocery List body snippet');
+        assert.equal(groceryCard.folderBadgeVisible, true, 'Folder badge must be visible in All Notes');
         assert.equal(groceryCard.folderLabel, 'Personal');
 
+        // Search by body content
         await app.searchLibraryNotes('espresso');
         cards = await app.getNoteCards();
         assert.deepEqual(cards.notes.map(n => n.title), ['Grocery List']);
+        assert.equal(cards.notes[0].folderBadgeVisible, true, 'Folder badge must be visible in search view');
+        assert.equal(cards.notes[0].folderLabel, 'Personal');
+
+        // Search by folder name
+        await app.searchLibraryNotes('Work');
+        cards = await app.getNoteCards();
+        assert.deepEqual(cards.notes.map(n => n.title), ['Weekly Sync']);
+        assert.equal(cards.notes[0].folderBadgeVisible, true);
+        assert.equal(cards.notes[0].folderLabel, 'Work');
 
         await app.clearLibrarySearch();
         cards = await app.getNoteCards();
@@ -393,19 +443,29 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F4-01',
       tier: 1,
       feature: 'F4',
-      title: 'Single .md import via Add Content modal into chosen folder',
+      title: 'Single .md import via #headerImportBtn into chosen folder',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1], { newFolderName: 'Lectures', from: 'empty' });
+        await app.createTextNote({ from: 'empty', autoTitleContent: 'Seed Note' });
+        await app.createFolder('Lectures');
+        await app.selectFolder('Lectures');
+        await app.requireVisible('#folderEmptyState', 'Empty Lectures folder state before header import');
+
+        await app.importFileViaHeader([lecture1]);
         await app.waitForPreviewReady({ expectMath: true });
+        await app.requireHidden('#folderEmptyState', '#folderEmptyState hides after #headerImportBtn import');
+
         const notes = await app.getNotes();
-        assert.ok(notes.some(n => n.title === 'lecture1.md'));
+        assert.deepEqual(notes.map(n => n.title), ['lecture1.md']);
         const meta = await app.page.evaluate(() => ({
-          pill: document.getElementById('activeFilePill')?.textContent?.trim() || '',
+          activeTitle: document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '',
           title: document.title,
         }));
-        assert.equal(meta.pill, 'lecture1.md');
+        assert.equal(meta.activeTitle, 'lecture1.md');
         assert.ok(meta.title.includes('lecture1.md'));
+
+        await app.selectFolder('Notes');
+        assert.deepEqual((await app.getNotes()).map(n => n.title), ['Seed Note']);
       },
     },
     {
@@ -415,7 +475,7 @@ export function buildTier1Tests({ fixturesDir }) {
       title: 'Multi-file .md + .txt batch import into a single folder',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1, notesWithMath], { newFolderName: 'Batch', from: 'empty' });
+        await app.importFiles([lecture1, notesWithMath], { newFolderName: 'Batch', from: 'empty' });
         const notes = await app.getNotes();
         const titles = notes.map(n => n.title);
         assert.ok(titles.includes('lecture1.md'), `Missing lecture1.md in ${JSON.stringify(titles)}`);
@@ -464,16 +524,16 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F4-05',
       tier: 1,
       feature: 'F4',
-      title: 'Imported .md sets #activeFilePill, document.title, and Download Markdown (.md) filename/content',
+      title: 'Imported .md sets active sidebar title, document.title, and Download Markdown (.md) filename/content',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1], { newFolderName: 'Lectures', from: 'empty' });
+        await app.importFiles([lecture1], { newFolderName: 'Lectures', from: 'empty' });
         await app.waitForPreviewReady({ expectMath: true });
         const meta = await app.page.evaluate(() => ({
-          pill: document.getElementById('activeFilePill')?.textContent?.trim() || '',
+          activeTitle: document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '',
           title: document.title,
         }));
-        assert.equal(meta.pill, 'lecture1.md');
+        assert.equal(meta.activeTitle, 'lecture1.md');
         assert.ok(meta.title.includes('lecture1.md'), `Expected document.title to include lecture1.md, got "${meta.title}"`);
         const dl = await app.page.waitForDownload(() => app.clickMoreMenuItem('Download Markdown (.md)'));
         assert.equal(dl.filename, 'lecture1.md');
@@ -486,7 +546,7 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F5-01',
       tier: 1,
       feature: 'F5',
-      title: 'Inline rename note updates sidebar, #activeFilePill, and document.title',
+      title: 'Inline rename note updates sidebar and document.title',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'New Note', newFolderName: 'Notes', from: 'empty' });
@@ -495,10 +555,10 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.ok(notes.some(n => n.title === 'Linear Algebra Summary'));
         assert.equal(notes.some(n => n.title === 'New Note'), false);
         const meta = await app.page.evaluate(() => ({
-          pill: document.getElementById('activeFilePill')?.textContent?.trim() || '',
+          activeTitle: document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '',
           title: document.title,
         }));
-        assert.equal(meta.pill, 'Linear Algebra Summary');
+        assert.equal(meta.activeTitle, 'Linear Algebra Summary');
         assert.ok(meta.title.includes('Linear Algebra Summary'));
       },
     },
@@ -588,7 +648,7 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.open('/');
         await app.createTextNote({ title: 'Text Alpha', newFolderName: 'Folder 1', from: 'empty' });
         await app.typeInEditor('Alpha body');
-        await app.importFilesViaModal([lecture1], { folderName: 'Folder 1', from: 'sidebar' });
+        await app.importFiles([lecture1], { folderName: 'Folder 1', from: 'sidebar' });
         await app.createTextNote({ title: 'Text Beta', newFolderName: 'Folder 2', from: 'sidebar' });
         await app.typeInEditor('Beta body');
         await app.waitForSaveIdle();
@@ -692,6 +752,63 @@ export function buildTier1Tests({ fixturesDir }) {
           await app2.open(baseUrl);
           await app2.requireVisible('#workspaceEmptyState', 'Isolated context workspace empty state');
           await app2.requireHidden('#librarySidebar', 'Isolated context sidebar');
+          app2.assertZeroPageErrors();
+        } finally {
+          await close2();
+        }
+      },
+    },
+    {
+      id: 'T1-F6-06',
+      tier: 1,
+      feature: 'F6',
+      title: 'All Notes view persists across reload and launch recovery auto-opens topmost note when activeNoteId is null',
+      async run({ app, createPage, baseUrl }) {
+        await app.open('/');
+        await app.createTextNote({ newFolderName: 'Work', from: 'empty', autoTitleContent: 'Alpha Item' });
+        await app.createTextNote({ newFolderName: 'Personal', from: 'sidebar', autoTitleContent: 'Beta Item' });
+        await app.selectAllNotesView();
+        await app.reload();
+
+        const snap = await app.getDomSnapshot();
+        assert.equal(snap.allNotesActive, true, 'All Notes active state must persist across reload');
+        const meta = await app.getLibraryMeta();
+        assert.equal(meta.notesHeading, 'All Notes');
+        const cards = await app.getNoteCards();
+        assert.equal(cards.notes.length, 2);
+        assert.ok(cards.notes.every(n => n.folderBadgeVisible === true), 'Folder badges must remain visible in persisted All Notes view');
+
+        // Boundary setup: pre-load clarityPadWorkspace with activeFolderId on an empty folder and activeNoteId === null
+        const { app: app2, close: close2 } = await createPage({
+          initScripts: [
+            `if (!sessionStorage.getItem('__e2e_seed_f606')) {
+              sessionStorage.setItem('__e2e_seed_f606', '1');
+              localStorage.setItem('clarityPadWorkspace', JSON.stringify({
+                version: 1,
+                activeFolderId: 'fld_empty',
+                activeNoteId: null,
+                ui: { sidebarOpen: true, sidebarView: 'folder', mathAlignMode: 'left', strictMarkdownMode: false, readingOnly: false },
+                folders: [
+                  { id: 'fld_empty', name: 'EmptyBox', order: 0, parentId: null, createdAt: 1700000000000, updatedAt: 1700000000000 },
+                  { id: 'fld_full', name: 'Study', order: 1, parentId: null, createdAt: 1700000000000, updatedAt: 1700000000000 }
+                ],
+                notes: [
+                  { id: 'nte_top', folderId: 'fld_full', title: 'Topmost Recovery Note', titleManual: true, kind: 'text-note', sourceFileName: '', order: 0, createdAt: 1700000000000, updatedAt: 1700000000000 }
+                ]
+              }));
+              localStorage.setItem('clarityPadNote_nte_top', '# Recovered\\n\\nAuto-opened on boot');
+            }`,
+          ],
+        });
+        try {
+          await app2.open(baseUrl);
+          await app2.requireVisible('#wrap', 'Launch recovery must open editor/preview instead of stranding on empty folder');
+          await app2.requireHidden('#folderEmptyState', 'Folder empty state must be hidden after launch recovery');
+          const folders = await app2.getFolders();
+          assert.equal(folders.find(f => f.active)?.name, 'Study');
+          const notes = await app2.getNotes();
+          assert.equal(notes.find(n => n.active)?.title, 'Topmost Recovery Note');
+          assert.equal(await app2.getEditorValue(), '# Recovered\n\nAuto-opened on boot');
           app2.assertZeroPageErrors();
         } finally {
           await close2();
@@ -867,7 +984,7 @@ export function buildTier1Tests({ fixturesDir }) {
       title: 'Toggle Dark / Light theme updates body class and Mermaid theme',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([architecture], { newFolderName: 'Arch', from: 'empty' });
+        await app.importFiles([architecture], { newFolderName: 'Arch', from: 'empty' });
         await app.waitForPreviewReady({ expectMermaid: true });
         const beforeDark = await app.page.evaluate(() => ({
           dark: document.body.classList.contains('dark'),
@@ -924,6 +1041,22 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.pressShortcut('Enter');
         const closed = await app.page.evaluate(() => !document.getElementById('cmdBackdrop')?.classList.contains('open'));
         assert.equal(closed, true, 'Command palette should close after executing item');
+
+        // Execute New Folder action via Cmd+K
+        await app.runCommandPaletteQuery('New Folder');
+        await app.requireVisible('#newFolderInput', 'Inline new folder input from Cmd+K');
+        await app.page.insertText('PaletteFolder');
+        await app.pressShortcut('Enter');
+        await app.waitForSaveIdle();
+        assert.ok((await app.getFolders()).some(f => f.name === 'PaletteFolder'), 'Expected PaletteFolder created via Cmd+K');
+
+        // Execute New Note action via Cmd+K
+        await app.runCommandPaletteQuery('New Note (First Line = Title)');
+        await app.waitForSaveIdle();
+        const notes = await app.getNotes();
+        assert.ok(notes.some(n => n.title === 'New Note' && n.active), 'Expected New Note created & active via Cmd+K');
+        const inputFocused = await app.page.evaluate(() => document.activeElement?.id === 'input');
+        assert.equal(inputFocused, true, 'Expected #input focused after Cmd+K New Note');
       },
     },
     {
@@ -938,14 +1071,27 @@ export function buildTier1Tests({ fixturesDir }) {
         const desktopOverflow = await app.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         assert.equal(desktopOverflow, false, 'Desktop 1440x900 must not horizontally overflow');
 
+        await app.openMoreMenu();
+        const syncInsideMenu = await app.page.evaluate(() => {
+          const btn = document.getElementById('syncScroll');
+          const menu = document.getElementById('moreMenu');
+          return Boolean(btn && menu && menu.contains(btn) && document.getElementById('syncScrollValue')?.textContent === 'On');
+        });
+        assert.equal(syncInsideMenu, true, '#syncScroll must live inside #moreMenu with initial value On');
+        await app.click('#syncScroll', 'Sync Scroll menu item');
+        assert.equal(await app.page.evaluate(() => document.getElementById('syncScrollValue')?.textContent), 'Off');
+        await app.click('#syncScroll', 'Sync Scroll menu item');
+        assert.equal(await app.page.evaluate(() => document.getElementById('syncScrollValue')?.textContent), 'On');
+        await app.pressShortcut('Escape');
+
         await app.page.setViewport({ width: 390, height: 844, mobile: true });
         await app.page.waitFor(() => window.innerWidth === 390, { timeoutMs: 2000, label: 'mobile viewport 390px' });
         const mobileState = await app.page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > window.innerWidth,
-          syncDisplay: getComputedStyle(document.getElementById('syncScroll')).display,
+          syncOutsideMenu: Boolean(document.querySelector('.toolbar-right > #syncScroll')),
         }));
         assert.equal(mobileState.overflow, false, 'Mobile 390x844 must not horizontally overflow');
-        assert.equal(mobileState.syncDisplay, 'none', '#syncScroll should be hidden on <=1080px');
+        assert.equal(mobileState.syncOutsideMenu, false, '#syncScroll must not occupy outer topbar slot');
       },
     },
   ];

@@ -61,7 +61,7 @@ export function buildTier4Tests({ fixturesDir }) {
       title: 'System Architecture Documentation (Mermaid, Code, Dark Mode, Zoom, .html/.md exports)',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([architecture], { newFolderName: 'Architecture', from: 'empty' });
+        await app.importFiles([architecture], { newFolderName: 'Architecture', from: 'empty' });
         await app.waitForPreviewReady({ expectMermaid: true });
 
         // Append a new section to the imported .md note
@@ -107,7 +107,7 @@ export function buildTier4Tests({ fixturesDir }) {
       title: 'Multi-Folder Semester Notebook (Batch import, rename, within/cross-folder curation, reload)',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1, architecture, notesWithMath], { newFolderName: 'Inbox', from: 'empty' });
+        await app.importFiles([lecture1, architecture, notesWithMath], { newFolderName: 'Inbox', from: 'empty' });
         await app.createFolder('Semester 1');
         await app.createFolder('Archive');
 

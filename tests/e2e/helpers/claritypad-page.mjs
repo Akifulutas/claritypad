@@ -82,6 +82,7 @@ export class ClarityPadPage {
       return {
         url: location.href,
         title: document.title,
+        appShellVisible: isVis('#appShell'),
         workspaceEmptyExists: exists('#workspaceEmptyState'),
         workspaceEmptyVisible: isVis('#workspaceEmptyState'),
         folderEmptyExists: exists('#folderEmptyState'),
@@ -90,11 +91,12 @@ export class ClarityPadPage {
         readingOnly: document.getElementById('wrap')?.classList.contains('reading-only') || false,
         sidebarExists: exists('#librarySidebar'),
         sidebarVisible: isVis('#librarySidebar'),
+        sidebarBackdropVisible: isVis('#sidebarBackdrop'),
         allNotesActive: document.getElementById('allNotesBtn')?.classList.contains('active') || false,
         librarySearchValue: document.getElementById('librarySearchInput')?.value || '',
         movePopoverExists: exists('#moveNotePopover'),
         movePopoverVisible: isVis('#moveNotePopover'),
-        activeFilePill: document.getElementById('activeFilePill')?.textContent?.trim() || '',
+        activeSidebarNote: document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '',
         folderListCount: document.querySelectorAll('#folderList > *').length,
         noteListCount: document.querySelectorAll('#noteList > *').length,
         selectCount: document.querySelectorAll('select').length,
@@ -212,6 +214,15 @@ export class ClarityPadPage {
     }
   }
 
+  async getLibraryMeta() {
+    return this.page.evaluate(() => ({
+      notesHeading: document.getElementById('sidebarNotesHeading')?.textContent?.trim() || '',
+      noteCountLabel: document.getElementById('noteCountLabel')?.textContent?.trim() || '',
+      allNotesCountLabel: document.getElementById('allNotesCountLabel')?.textContent?.trim() || '',
+      emptyListText: document.querySelector('#noteList [data-empty]')?.textContent?.trim() || '',
+    }));
+  }
+
   async getNoteCards() {
     await this.requireContract('#noteList', 'Note list');
     return this.page.evaluate(() => {
@@ -221,13 +232,25 @@ export class ClarityPadPage {
         .map(el => el.textContent.trim())
         .filter(Boolean);
       const rows = Array.from(list.querySelectorAll('[data-note-id]'));
-      const notes = rows.map(row => ({
-        title: row.querySelector('[data-role="note-title"]')?.textContent?.trim() || '',
-        dateText: row.querySelector('.note-row-date')?.textContent?.trim() || '',
-        snippetText: row.querySelector('.note-row-snippet')?.textContent?.trim() || '',
-        folderLabel: row.querySelector('.note-row-folder-label')?.textContent?.trim() || '',
-        active: row.classList.contains('active'),
-      }));
+      const notes = rows.map(row => {
+        const folderTag = row.querySelector('.note-row-folder');
+        const folderBadgeVisible = Boolean(
+          folderTag &&
+          !folderTag.hidden &&
+          getComputedStyle(folderTag).display !== 'none' &&
+          getComputedStyle(folderTag).visibility !== 'hidden'
+        );
+        return {
+          title: row.querySelector('[data-role="note-title"]')?.textContent?.trim() || '',
+          dateText: row.querySelector('.note-row-date')?.textContent?.trim() || '',
+          snippetText: row.querySelector('.note-row-snippet')?.textContent?.trim() || '',
+          folderBadgeVisible,
+          folderLabel: folderBadgeVisible
+            ? (folderTag.querySelector('.note-row-folder-label, [data-role="note-folder-name"]')?.textContent?.trim() || '')
+            : '',
+          active: row.classList.contains('active'),
+        };
+      });
       return { dateGroups, notes };
     });
   }
@@ -271,7 +294,7 @@ export class ClarityPadPage {
       return;
     }
 
-    if (from === 'folder-empty' || (from === 'sidebar' || from === 'auto')) {
+    if (from === 'header' || from === 'sidebar' || from === 'auto') {
       const wasSidebarVisible = await this.isVisible('#librarySidebar');
       if (!wasSidebarVisible && (newFolderName !== null || folderName)) {
         await this.toggleSidebarViaButton();
@@ -291,6 +314,8 @@ export class ClarityPadPage {
       await this.requireVisible('#headerAddContentBtn', 'Compose note button');
       await this.click('#headerAddContentBtn', 'Compose note button');
       await this.waitForSaveIdle();
+    } else {
+      throw new Error(`Unsupported createTextNote "from" option: ${from}`);
     }
 
     if (autoTitleContent !== null) {
@@ -308,7 +333,19 @@ export class ClarityPadPage {
     }
   }
 
-  async importFilesViaModal(filePaths, { folderName = null, newFolderName = null, from = 'auto' } = {}) {
+  async _waitForImportSeq(prevSeq) {
+    await this.page.waitFor((prev) => {
+      const seq = Number(document.body.getAttribute('data-import-seq') || '0');
+      return seq > prev && !document.body.hasAttribute('data-importing');
+    }, { timeoutMs: 6000, label: 'importMarkdownFiles completed' }, prevSeq);
+    await this.waitForSaveIdle();
+  }
+
+  async importFiles(filePaths, { folderName = null, newFolderName = null, from = 'auto' } = {}) {
+    const allowedFrom = new Set(['auto', 'empty', 'header', 'sidebar']);
+    if (!allowedFrom.has(from)) {
+      throw new Error(`Unsupported importFiles "from" option: ${from}`);
+    }
     const paths = (Array.isArray(filePaths) ? filePaths : [filePaths]).map(p => path.resolve(p));
     if (paths.length > 1) {
       const supportsMultiple = await this.page.evaluate(() => {
@@ -320,14 +357,6 @@ export class ClarityPadPage {
       }
     }
 
-    const waitForImportSeq = async (prevSeq) => {
-      await this.page.waitFor((prev) => {
-        const seq = Number(document.body.getAttribute('data-import-seq') || '0');
-        return seq > prev && !document.body.hasAttribute('data-importing');
-      }, { timeoutMs: 6000, label: 'importMarkdownFiles completed' }, prevSeq);
-      await this.waitForSaveIdle();
-    };
-
     const startOnEmpty = from === 'empty' || (from === 'auto' && await this.isVisible('#emptyImportBtn'));
     if (startOnEmpty) {
       await this.requireVisible('#emptyImportBtn', 'Workspace empty Import button');
@@ -336,7 +365,7 @@ export class ClarityPadPage {
         () => this.page.clickSelector('#emptyImportBtn'),
         paths
       );
-      await waitForImportSeq(prevSeq);
+      await this._waitForImportSeq(prevSeq);
       if (newFolderName !== null && newFolderName !== 'Notes') {
         const sidebarNowVisible = await this.isVisible('#librarySidebar');
         if (!sidebarNowVisible && await this.isVisible('#libraryToggleBtn')) {
@@ -369,25 +398,30 @@ export class ClarityPadPage {
       await this.selectFolder(folderName);
     }
 
-    await this.requireContract('#headerImportBtn', 'Import .md button');
-    const prevSeq = await this.page.evaluate(() => Number(document.body.getAttribute('data-import-seq') || '0'));
-    await this.page.triggerFileChooser(
-      () => this.page.clickSelector('#headerImportBtn'),
-      paths
-    );
-    await waitForImportSeq(prevSeq);
+    await this.importFileViaHeader(paths);
     if (!wasSidebarVisible && await this.isVisible('#librarySidebar')) {
       await this.toggleSidebarViaButton();
     }
   }
 
-  async importFileViaHeaderOpen(filePaths) {
+  async importFileViaHeader(filePaths) {
     const paths = (Array.isArray(filePaths) ? filePaths : [filePaths]).map(p => path.resolve(p));
+    if (paths.length > 1) {
+      const supportsMultiple = await this.page.evaluate(() => {
+        const fi = document.getElementById('fileInput');
+        return Boolean(fi && fi.multiple);
+      });
+      if (!supportsMultiple) {
+        throw new ContractMissingError('File input lacks multiple attribute for batch import', '#fileInput[multiple]');
+      }
+    }
+    await this.requireVisible('#headerImportBtn', 'Header Open .md button');
+    const prevSeq = await this.page.evaluate(() => Number(document.body.getAttribute('data-import-seq') || '0'));
     await this.page.triggerFileChooser(
-      () => this.page.clickSelector('header button[onclick*="triggerFileOpen"], header button[title*="Open Markdown"]'),
+      () => this.page.clickSelector('#headerImportBtn'),
       paths
     );
-    await this.waitForSaveIdle();
+    await this._waitForImportSeq(prevSeq);
   }
 
   async importFileViaShortcut(filePaths) {
@@ -445,99 +479,34 @@ export class ClarityPadPage {
     await this.requireContract('#newFolderBtn', 'New Folder button');
     await this.page.clickSelector('#newFolderBtn');
 
-    const inputSel = await this.page.waitFor(() => {
-      const isVis = el => {
-        if (!el) return false;
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-        const r = el.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) return false;
-        const hiddenAncestor = el.closest('[aria-hidden="true"], [hidden]');
-        if (hiddenAncestor) return false;
-        const modal = el.closest('#newFolderModal, [role="dialog"], .modal');
-        if (modal) {
-          const mst = getComputedStyle(modal);
-          if (mst.display === 'none' || mst.visibility === 'hidden' || mst.opacity === '0') return false;
-        }
-        return true;
-      };
-      const candidates = [
-        '#newFolderInput',
-        '#folderList input[type="text"]',
-        '#folderList input:not([type="hidden"])',
-        '#librarySidebar input[type="text"]',
-        '#librarySidebar input:not([type="hidden"])',
-        '#newFolderModal input[type="text"]',
-        '#newFolderModal input:not([type="hidden"])',
-        '[role="dialog"] input[type="text"]',
-        '[role="dialog"] input:not([type="hidden"])',
-        '.modal input[type="text"]',
-        '.modal input:not([type="hidden"])',
-      ];
-      for (const sel of candidates) {
-        const els = Array.from(document.querySelectorAll(sel));
-        if (els.some(isVis)) {
-          return sel;
-        }
-      }
-      return null;
-    }, { timeoutMs: 3000, label: 'new folder input (inline or modal)' }).catch(() => null);
+    const inputVisible = await this.page.waitFor(() => {
+      const row = document.getElementById('newFolderInlineRow');
+      const el = document.getElementById('newFolderInput');
+      if (!row || !el || row.hidden || row.hasAttribute('hidden')) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !el.closest('[aria-hidden="true"], [hidden]');
+    }, { timeoutMs: 3000, label: '#newFolderInput inside #newFolderInlineRow' }).catch(() => false);
 
-    if (!inputSel) {
-      throw new ContractMissingError('Clicking #newFolderBtn did not reveal a folder name input', '#newFolderBtn');
+    if (!inputVisible) {
+      throw new ContractMissingError('Clicking #newFolderBtn did not reveal #newFolderInput', '#newFolderInput');
     }
 
-    const isModal = await this.page.evaluate((sel) => {
-      const isVis = el => {
-        const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      };
-      const el = Array.from(document.querySelectorAll(sel)).find(isVis);
-      if (!el) return false;
-      el.focus();
-      el.value = '';
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      return Boolean(el.closest('#newFolderModal, [role="dialog"], .modal'));
-    }, inputSel);
+    await this.page.evaluate(() => {
+      const el = document.getElementById('newFolderInput');
+      if (el) {
+        el.focus();
+        el.value = '';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
 
     if (name.length > 0) {
       await this.page.insertText(name);
     }
 
-    if (isModal) {
-      const clickedSubmit = await this.page.evaluate((sel) => {
-        const isVis = el => {
-          const st = getComputedStyle(el);
-          if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-          const r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0;
-        };
-        const el = Array.from(document.querySelectorAll(sel)).find(isVis);
-        const dialog = el?.closest('#newFolderModal, [role="dialog"], .modal');
-        if (!dialog) return false;
-        const btns = Array.from(dialog.querySelectorAll('button[type="submit"], button'));
-        const submitBtn = btns.find(b => {
-          if (!isVis(b) || b.disabled) return false;
-          const act = (b.getAttribute('data-action') || '').toLowerCase();
-          const txt = (b.textContent || '').trim().toLowerCase();
-          return (
-            b.type === 'submit' ||
-            ['create', 'save', 'confirm', 'submit', 'ok', 'add'].includes(act) ||
-            /^(create|add|save|ok|confirm)(\s+folder)?$/i.test(txt)
-          );
-        });
-        if (!submitBtn) return false;
-        submitBtn.click();
-        return true;
-      }, inputSel);
-      if (!clickedSubmit) {
-        await this.pressShortcut('Enter');
-      }
-    } else {
-      await this.pressShortcut('Enter');
-    }
+    await this.pressShortcut('Enter');
     await this.waitForSaveIdle();
   }
 

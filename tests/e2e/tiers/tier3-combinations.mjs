@@ -28,8 +28,8 @@ export function buildTier3Tests({ fixturesDir }) {
     {
       id: 'T3-02',
       tier: 3,
-      feature: 'F2+F3',
-      title: 'Folder empty state Add content CTA targets active empty folder directly',
+      feature: 'F2+F3+F4',
+      title: 'Topbar New Note & Open .md target active empty folder from #folderEmptyState',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'Bayesian Inference', newFolderName: 'Stats', from: 'empty' });
@@ -37,11 +37,21 @@ export function buildTier3Tests({ fixturesDir }) {
         await app.createFolder('ML');
         await app.selectFolder('ML');
         await app.requireVisible('#folderEmptyState', 'ML folder empty state');
-        await app.createTextNote({ title: 'Gradient Descent', from: 'folder-empty' });
+        await app.createTextNote({ title: 'Gradient Descent', from: 'header' });
+        await app.requireHidden('#folderEmptyState', '#folderEmptyState hides immediately after New Note creation');
         await app.typeInEditor('Step size alpha');
 
-        let mlNotes = await app.getNotes();
+        const mlNotes = await app.getNotes();
         assert.deepEqual(mlNotes.map(n => n.title), ['Gradient Descent']);
+
+        // Also verify #headerImportBtn targets an active empty folder
+        await app.createFolder('Vision');
+        await app.selectFolder('Vision');
+        await app.requireVisible('#folderEmptyState', 'Vision folder empty state before #headerImportBtn');
+        await app.importFileViaHeader([lecture1]);
+        await app.waitForPreviewReady({ expectMath: true });
+        await app.requireHidden('#folderEmptyState', '#folderEmptyState hides after #headerImportBtn import');
+        assert.deepEqual((await app.getNotes()).map(n => n.title), ['lecture1.md']);
 
         await app.selectFolder('Stats');
         const statsNotes = await app.getNotes();
@@ -105,7 +115,7 @@ export function buildTier3Tests({ fixturesDir }) {
       title: 'Batch-import 3 files, rename .md, reorder to top, move across folders, verify export filename',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1, architecture, notesWithMath], { newFolderName: 'Lectures', from: 'empty' });
+        await app.importFiles([lecture1, architecture, notesWithMath], { newFolderName: 'Lectures', from: 'empty' });
         await app.createFolder('Systems');
 
         await app.renameNote('lecture1.md', '01 - Intro.md');
@@ -135,7 +145,7 @@ export function buildTier3Tests({ fixturesDir }) {
       title: 'Imported architecture.md works with Outline, Find Bar, hljs, and Mermaid Expand modal',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([architecture], { newFolderName: 'ArchDocs', from: 'empty' });
+        await app.importFiles([architecture], { newFolderName: 'ArchDocs', from: 'empty' });
         await app.waitForPreviewReady({ expectMermaid: true });
 
         await app.click('#outlineBtn', 'Outline button');
@@ -274,7 +284,7 @@ export function buildTier3Tests({ fixturesDir }) {
       title: 'Theme + Reader Mode toggles preserve Find matches and Outline on multi-heading note',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([architecture], { newFolderName: 'System', from: 'empty' });
+        await app.importFiles([architecture], { newFolderName: 'System', from: 'empty' });
         await app.waitForPreviewReady({ expectMermaid: true });
 
         await app.click('#outlineBtn', 'Outline button');
@@ -310,11 +320,65 @@ export function buildTier3Tests({ fixturesDir }) {
         }
         await app.createFolder('Ideas');
         await app.selectFolder('Ideas');
-        await app.createTextNote({ title: 'Quick Idea', from: 'folder-empty' });
+        await app.createTextNote({ title: 'Quick Idea', from: 'header' });
         await app.typeInEditor('- [x] Captured on phone');
         await app.pressShortcut('Ctrl+E');
         const overflow = await app.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         assert.equal(overflow, false);
+      },
+    },
+    {
+      id: 'T3-13',
+      tier: 3,
+      feature: 'F3+F5+F6',
+      title: 'All Notes live search -> edit active note -> Move to folder -> clear search -> reload persistence',
+      async run({ app }) {
+        await app.open('/');
+        await app.createTextNote({
+          newFolderName: 'Work',
+          from: 'empty',
+          autoTitleContent: '# Draft Alpha\nInitial project scope',
+        });
+        await app.createTextNote({
+          newFolderName: 'Home',
+          from: 'sidebar',
+          autoTitleContent: '# Grocery\nOat milk',
+        });
+        await app.createFolder('Archive');
+
+        await app.selectAllNotesView();
+        await app.searchLibraryNotes('scope');
+        let cards = await app.getNoteCards();
+        assert.deepEqual(cards.notes.map(n => n.title), ['Draft Alpha']);
+
+        await app.selectNote('Draft Alpha');
+        await app.typeInEditor('# Final Scope\nApproved Q4 milestones', { replace: true });
+        cards = await app.getNoteCards();
+        assert.equal(cards.notes.length, 1);
+        assert.equal(cards.notes[0].title, 'Final Scope');
+        assert.ok(cards.notes[0].snippetText.includes('Approved Q4 milestones'));
+
+        await app.moveNoteToFolder('Final Scope', 'Archive');
+        cards = await app.getNoteCards();
+        assert.equal(cards.notes[0].folderBadgeVisible, true);
+        assert.equal(cards.notes[0].folderLabel, 'Archive');
+
+        await app.requireVisible('#librarySearchClearBtn', 'Clear search button');
+        await app.clearLibrarySearch();
+        cards = await app.getNoteCards();
+        assert.equal(cards.notes.length, 2);
+
+        await app.reload();
+        const snap = await app.getDomSnapshot();
+        assert.equal(snap.allNotesActive, true, 'All Notes view must persist across reload');
+        cards = await app.getNoteCards();
+        const finalCard = cards.notes.find(n => n.title === 'Final Scope');
+        assert.ok(finalCard, 'Edited note title must persist across reload');
+        assert.equal(finalCard.folderLabel, 'Archive');
+        assert.ok(finalCard.snippetText.includes('Approved Q4 milestones'));
+        const folders = await app.getFolders();
+        assert.match(folders.find(f => f.name === 'Work').countText, /0/);
+        assert.match(folders.find(f => f.name === 'Archive').countText, /1/);
       },
     },
   ];

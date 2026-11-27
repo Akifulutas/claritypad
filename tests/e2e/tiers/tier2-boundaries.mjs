@@ -34,9 +34,25 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.createTextNote({ title: 'Alpha', newFolderName: 'Notes', from: 'empty' });
         await app.click('#newFolderBtn', 'New Folder button');
         await app.requireVisible('#newFolderInput', 'Inline new folder input');
+        await app.page.insertText('GhostFolder');
         await app.pressShortcut('Escape');
         await app.requireHidden('#newFolderInput', 'New folder input after Escape');
         assert.deepEqual((await app.getFolders()).map(f => f.name), ['Notes']);
+
+        await app.openMoveToFolderPopover('Alpha');
+        await app.requireVisible('#moveNotePopover', 'Move Note popover');
+        await app.page.evaluate(() => {
+          const inp = document.getElementById('moveNoteNewFolderInput');
+          if (inp) {
+            inp.focus();
+            inp.value = 'PhantomMoveFolder';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        });
+        await app.pressShortcut('Escape');
+        await app.requireHidden('#moveNotePopover', 'Move Note popover after Escape');
+        assert.deepEqual((await app.getFolders()).map(f => f.name), ['Notes']);
+        assert.deepEqual((await app.getNotes()).map(n => n.title), ['Alpha']);
       },
     },
     {
@@ -320,6 +336,55 @@ export function buildTier2Tests({ fixturesDir }) {
         assert.equal((await app.getEditorValue()).length, largeText.length);
       },
     },
+    {
+      id: 'T2-F3-06',
+      tier: 2,
+      feature: 'F3',
+      title: 'Live search #librarySearchInput handles empty matches, Escape clear, and XSS-safe auto-title/snippet',
+      async run({ app }) {
+        await app.open('/');
+        const xssLine1 = '<img src=x onerror="window.__xssTitle=1"> AlphaTitle';
+        const xssLine2 = '<script>window.__xssSnippet=1</script> BodySnippet';
+        await app.createTextNote({
+          newFolderName: 'Notes',
+          from: 'empty',
+          autoTitleContent: `${xssLine1}\n${xssLine2}`,
+        });
+
+        const xssCheck = await app.page.evaluate(() => ({
+          xssTitle: window.__xssTitle,
+          xssSnippet: window.__xssSnippet,
+          imgsInList: document.querySelectorAll('#noteList img').length,
+          scriptsInList: document.querySelectorAll('#noteList script').length,
+          handlersInList: document.querySelectorAll('#noteList [onerror], #noteList [onload]').length,
+        }));
+        assert.equal(xssCheck.xssTitle, undefined);
+        assert.equal(xssCheck.xssSnippet, undefined);
+        assert.equal(xssCheck.imgsInList, 0);
+        assert.equal(xssCheck.scriptsInList, 0);
+        assert.equal(xssCheck.handlersInList, 0);
+
+        const cardsBefore = await app.getNoteCards();
+        assert.equal(cardsBefore.notes.length, 1);
+        assert.ok(cardsBefore.notes[0].title.includes('AlphaTitle'), `Expected literal XSS title, got "${cardsBefore.notes[0].title}"`);
+        assert.ok(cardsBefore.notes[0].snippetText.includes('BodySnippet'), `Expected literal XSS snippet, got "${cardsBefore.notes[0].snippetText}"`);
+
+        await app.searchLibraryNotes('zzz_no_match_999');
+        await app.requireVisible('#librarySearchClearBtn', 'Clear search button when query non-empty');
+        const emptyCards = await app.getNoteCards();
+        assert.equal(emptyCards.notes.length, 0);
+        const meta = await app.getLibraryMeta();
+        assert.equal(meta.emptyListText, 'No matching notes.');
+
+        // Escape inside #librarySearchInput clears search and restores matching notes
+        await app.page.evaluate(() => document.getElementById('librarySearchInput')?.focus());
+        await app.pressShortcut('Escape');
+        await app.waitForSaveIdle();
+        assert.equal((await app.getDomSnapshot()).librarySearchValue, '');
+        await app.requireHidden('#librarySearchClearBtn', 'Clear search button hidden after Escape');
+        assert.equal((await app.getNoteCards()).notes.length, 1);
+      },
+    },
 
     // ================= F4 Boundaries (5) =================
     {
@@ -350,7 +415,7 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.open('/');
         await app.createTextNote({ title: 'Prior Note', newFolderName: 'Notes', from: 'empty' });
         await app.typeInEditor('# Previous Heading');
-        await app.importFilesViaModal([emptyMd], { folderName: 'Notes', from: 'sidebar' });
+        await app.importFiles([emptyMd], { folderName: 'Notes', from: 'sidebar' });
         const notes = await app.getNotes();
         assert.ok(notes.some(n => n.title === 'empty.md'));
         assert.equal(await app.getEditorValue(), '');
@@ -365,7 +430,7 @@ export function buildTier2Tests({ fixturesDir }) {
       title: 'Importing .md with <script>/onerror/javascript: XSS payload is sanitized by DOMPurify',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([xssMd], { newFolderName: 'Security', from: 'empty' });
+        await app.importFiles([xssMd], { newFolderName: 'Security', from: 'empty' });
         await app.waitForPreviewReady();
         const check = await app.page.evaluate(() => ({
           xss: window.__xss,
@@ -401,8 +466,8 @@ export function buildTier2Tests({ fixturesDir }) {
       title: 'Importing two files with identical filename preserves both entries without overwrite',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1], { newFolderName: 'CS', from: 'empty' });
-        await app.importFilesViaModal([lecture1], { folderName: 'CS', from: 'sidebar' });
+        await app.importFiles([lecture1], { newFolderName: 'CS', from: 'empty' });
+        await app.importFiles([lecture1], { folderName: 'CS', from: 'sidebar' });
         const notes = await app.getNotes();
         assert.equal(notes.length, 2, `Expected 2 distinct note entries for duplicate import, got ${notes.length}`);
       },
@@ -491,10 +556,12 @@ export function buildTier2Tests({ fixturesDir }) {
         const title = 'Bölüm 1 — <script>alert(1)</script> 📐';
         await app.renameNote('Seed', title);
         const check = await app.page.evaluate(() => ({
-          pill: document.getElementById('activeFilePill')?.textContent?.trim() || '',
+          activeTitle: document.querySelector('#noteList [data-note-id].active [data-role="note-title"]')?.textContent?.trim() || '',
+          docTitle: document.title,
           scriptsInList: document.querySelectorAll('#noteList script').length,
         }));
-        assert.equal(check.pill, title);
+        assert.equal(check.activeTitle, title);
+        assert.ok(check.docTitle.includes(title));
         assert.equal(check.scriptsInList, 0);
       },
     },
@@ -552,6 +619,80 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.clickUndoToast();
         const restored = await app.getNotes();
         assert.ok(restored.some(n => n.title === 'OtherNote'));
+      },
+    },
+    {
+      id: 'T2-F5-06',
+      tier: 2,
+      feature: 'F5',
+      title: 'All Notes date-group ordering (Today/Yesterday/Previous 7 Days/Older) and disabled Move Up/Down preserve folder order',
+      async run({ app }) {
+        await app.open('/');
+        await app.createTextNote({ title: 'Today Note', newFolderName: 'Alpha', from: 'empty' });
+        await app.createTextNote({ title: 'Yesterday Note', folderName: 'Alpha', from: 'sidebar' });
+        await app.createTextNote({ title: 'Week Note', folderName: 'Alpha', from: 'sidebar' });
+        await app.createTextNote({ title: 'Older Note', newFolderName: 'Beta', from: 'sidebar' });
+        await app.selectFolder('Alpha');
+        await app.selectNote('Today Note');
+        await app.waitForSaveIdle();
+
+        // Backdate UI-created notes' updatedAt timestamps relative to todayStart (since VIRTUAL_CLOCK only advances forward while getDateGroupLabel compares against new Date())
+        await app.page.evaluate(() => {
+          const raw = JSON.parse(localStorage.getItem('clarityPadWorkspace') || '{}');
+          const d = new Date();
+          const todayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+          const stamps = {
+            'Today Note': Date.now(),
+            'Yesterday Note': todayStart - 12 * 3600 * 1000,
+            'Week Note': todayStart - 3 * 86400 * 1000,
+            'Older Note': todayStart - 14 * 86400 * 1000,
+          };
+          (raw.notes || []).forEach(n => {
+            if (stamps[n.title] !== undefined) {
+              n.updatedAt = stamps[n.title];
+            }
+          });
+          localStorage.setItem('clarityPadWorkspace', JSON.stringify(raw));
+        });
+
+        await app.reload();
+        await app.selectAllNotesView();
+
+        const cards = await app.getNoteCards();
+        assert.deepEqual(cards.dateGroups, ['Today', 'Yesterday', 'Previous 7 Days', 'Older']);
+        assert.deepEqual(cards.notes.map(n => n.title), ['Today Note', 'Yesterday Note', 'Week Note', 'Older Note']);
+
+        // Open #rowActionMenu on Yesterday Note in All Notes view and verify Move Up/Down are aria-disabled="true"
+        const menuState = await app.page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('#noteList [data-note-id]'));
+          const row = rows.find(r => r.querySelector('[data-role="note-title"]')?.textContent?.trim() === 'Yesterday Note');
+          const btn = row?.querySelector('[data-action="menu"]');
+          if (!btn) return { opened: false };
+          btn.click();
+          const menu = document.getElementById('rowActionMenu');
+          const up = menu?.querySelector('[data-action="move-up"]');
+          const down = menu?.querySelector('[data-action="move-down"]');
+          return {
+            opened: Boolean(menu && !menu.hidden),
+            upDisabled: up?.getAttribute('aria-disabled'),
+            downDisabled: down?.getAttribute('aria-disabled'),
+          };
+        });
+        assert.equal(menuState.opened, true, 'Expected #rowActionMenu to open for Yesterday Note');
+        assert.equal(menuState.upDisabled, 'true', 'Move Up must be aria-disabled="true" in All Notes view');
+        assert.equal(menuState.downDisabled, 'true', 'Move Down must be aria-disabled="true" in All Notes view');
+
+        // Clicking disabled Move Up/Down must not mutate folder order
+        await app.page.clickSelector('#rowActionMenu [data-action="move-up"]');
+        await app.page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('#noteList [data-note-id]'));
+          const row = rows.find(r => r.querySelector('[data-role="note-title"]')?.textContent?.trim() === 'Yesterday Note');
+          row?.querySelector('[data-action="menu"]')?.click();
+        });
+        await app.page.clickSelector('#rowActionMenu [data-action="move-down"]');
+
+        await app.selectFolder('Alpha');
+        assert.deepEqual((await app.getNotes()).map(n => n.title), ['Today Note', 'Yesterday Note', 'Week Note']);
       },
     },
 
@@ -775,7 +916,7 @@ export function buildTier2Tests({ fixturesDir }) {
       title: 'Turkish/German Markdown TOC anchor links scroll preview to target heading',
       async run({ app }) {
         await app.open('/');
-        await app.importFilesViaModal([lecture1], { newFolderName: 'Anchors', from: 'empty' });
+        await app.importFiles([lecture1], { newFolderName: 'Anchors', from: 'empty' });
         await app.waitForPreviewReady({ expectMath: true });
         await app.page.evaluate(() => {
           const shell = document.getElementById('previewShell');
@@ -938,6 +1079,100 @@ export function buildTier2Tests({ fixturesDir }) {
         assert.equal(printState.header, 'none', '.app-header must be hidden in print media');
         assert.equal(printState.inputPane, 'none', '.input-pane must be hidden in print media');
         assert.notEqual(printState.preview, 'none', '#preview must remain visible in print media');
+      },
+    },
+    {
+      id: 'T2-F8-06',
+      tier: 2,
+      feature: 'F8',
+      title: '180KB+ large Markdown renders without freeze, updates scroll outline, skips clarityPadText bloat, and preserves pre-existing notes',
+      async run({ createPage, baseUrl }) {
+        const preSavedBody = '# PreExisting Note\n\nImportant saved work that must never be lost.';
+        const preWs = {
+          version: 1,
+          activeFolderId: 'fld_pre',
+          activeNoteId: 'note_pre',
+          sidebarOpen: true,
+          readingOnly: false,
+          folders: [{ id: 'fld_pre', name: 'ExistingDocs', createdAt: 1000 }],
+          notes: [{
+            id: 'note_pre',
+            folderId: 'fld_pre',
+            title: 'PreExisting.md',
+            kind: 'markdown-file',
+            sourceFileName: 'PreExisting.md',
+            titleManual: true,
+            order: 0,
+            createdAt: 1000,
+            updatedAt: 2000,
+          }],
+        };
+        const { app, close } = await createPage({
+          initScripts: [
+            `if (!sessionStorage.getItem('__e2e_seed_f806')) {
+              sessionStorage.setItem('__e2e_seed_f806', '1');
+              localStorage.setItem('clarityPadWorkspace', ${JSON.stringify(JSON.stringify(preWs))});
+              localStorage.setItem('clarityPadNote_note_pre', ${JSON.stringify(preSavedBody)});
+            }`,
+          ],
+        });
+        try {
+          await app.open(baseUrl);
+          assert.ok((await app.getEditorValue()).includes('Important saved work'), 'Pre-existing note must load intact');
+
+          const block = (i) => [
+            `## Section ${i}: Optimization`,
+            '',
+            `Minimize \\alpha_k + \\beta_k with cost $14.50 in step ${i}.`,
+            '',
+            `$$\\mathcal{L}_${i}(\\theta) = \\frac{1}{N}\\sum_{j=1}^N (y_j - \\hat{y}_j)^2$$`,
+            '',
+            '```js',
+            `const step${i} = x => x * ${i};`,
+            '```',
+            '',
+          ].join('\n');
+          const parts = ['# Heavy 180KB Document\n'];
+          for (let i = 1; i <= 900; i++) parts.push(block(i));
+          const largeMd = parts.join('\n');
+          assert.ok(largeMd.length > 180000, `Expected >180000 bytes, got ${largeMd.length}`);
+
+          await app.createTextNote({ title: 'HeavyPerfNote', folderName: 'ExistingDocs', from: 'sidebar' });
+          await app.page.evaluate(async (txt) => {
+            const el = document.getElementById('input');
+            el.value = txt;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          }, largeMd);
+          await app.waitForSaveIdle(10000);
+          await app.waitForPreviewReady({ expectMath: true, timeoutMs: 12000 });
+
+          // Verify outline populated and scroll spy highlights an active heading without hanging
+          const scrollMetrics = await app.page.evaluate(async () => {
+            const ps = document.getElementById('previewShell');
+            ps.scrollTop = Math.floor(ps.scrollHeight * 0.55);
+            updatePreviewScrollUi();
+            await new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)));
+            return {
+              outlineCount: document.querySelectorAll('#outlineList .outline-item').length,
+              activeCount: document.querySelectorAll('#outlineList .outline-item.active').length,
+              progressWidth: document.getElementById('readingProgress')?.style?.width || '0%',
+              legacyMirror: localStorage.getItem('clarityPadText'),
+            };
+          });
+          assert.ok(scrollMetrics.outlineCount > 400, `Expected >400 outline items, got ${scrollMetrics.outlineCount}`);
+          assert.equal(scrollMetrics.activeCount, 1, 'Expected exactly one active outline item after mid-scroll');
+          assert.notEqual(scrollMetrics.progressWidth, '0.0%');
+          assert.equal(scrollMetrics.legacyMirror, null, 'Large >32KB note must not duplicate into clarityPadText');
+
+          // Reload and verify BOTH pre-existing note and new 180KB note survived cleanly
+          await app.reload();
+          assert.ok((await app.getEditorValue()).includes('# Heavy 180KB Document'));
+          await app.selectNote('PreExisting.md');
+          assert.equal(await app.getEditorValue(), preSavedBody);
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
       },
     },
   ];

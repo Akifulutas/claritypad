@@ -27,7 +27,7 @@ function runAllTests(htmlFilePath) {
     previewShell: { scrollTop: 0, scrollHeight: 2200, clientHeight: 400, addEventListener: () => {} },
     syncScroll: {
       attributes: { 'aria-pressed': 'true' },
-      classes: new Set(['toggle-btn', 'desktop-only', 'active']),
+      classes: new Set(['active']),
       classList: {
         add: function(c) { mockElements.syncScroll.classes.add(c); },
         remove: function(c) { mockElements.syncScroll.classes.delete(c); },
@@ -45,6 +45,7 @@ function runAllTests(htmlFilePath) {
       },
       setAttribute: function(k, v) { mockElements.syncScroll.attributes[k] = String(v); }
     },
+    syncScrollValue: { textContent: 'On' },
     moreMenu: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false }, addEventListener: () => {} },
     moreButton: { setAttribute: () => {} },
     wrap: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } },
@@ -668,11 +669,11 @@ function runAllTests(htmlFilePath) {
     html.includes("scrollElementInPreview(")
   );
 
-  test("Toolbar Sync control is a color-changing capsule button instead of a checkbox",
+  const moreMenuBlock = html.match(/<div class="menu" id="moreMenu">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
+  test("Sync Scroll control lives inside #moreMenu with status pill instead of a toolbar button or checkbox",
     !html.includes('<input id="syncScroll" type="checkbox"') &&
-    html.includes('<button id="syncScroll"') &&
-    html.includes("toggle-btn desktop-only active") &&
-    html.includes("button.toggle-btn.active")
+    Boolean(moreMenuBlock && moreMenuBlock[0].includes('<button id="syncScroll"') && moreMenuBlock[0].includes('id="syncScrollValue"')) &&
+    html.includes(".menu button#syncScroll.active .menu-value")
   );
 
   let syncToggleButtonOk = false;
@@ -684,6 +685,7 @@ function runAllTests(htmlFilePath) {
       sandbox.toggleSyncScroll();
       const offClass = !mockElements.syncScroll.classList.contains("active");
       const offAria = mockElements.syncScroll.attributes["aria-pressed"] === "false";
+      const offLabel = mockElements.syncScrollValue.textContent === "Off";
       mockElements.input.scrollTop = 300;
       mockElements.previewShell.scrollTop = 0;
       sandbox.syncScroll(mockElements.input, mockElements.previewShell);
@@ -692,14 +694,15 @@ function runAllTests(htmlFilePath) {
       sandbox.toggleSyncScroll();
       const onClass = mockElements.syncScroll.classList.contains("active");
       const onAria = mockElements.syncScroll.attributes["aria-pressed"] === "true";
+      const onLabel = mockElements.syncScrollValue.textContent === "On";
       sandbox.syncScroll(mockElements.input, mockElements.previewShell);
       const syncedWhileOn = mockElements.previewShell.scrollTop === 900;
-      syncToggleButtonOk = offClass && offAria && skippedWhileOff && onClass && onAria && syncedWhileOn;
+      syncToggleButtonOk = offClass && offAria && offLabel && skippedWhileOff && onClass && onAria && onLabel && syncedWhileOn;
     } finally {
       sandbox.window.requestAnimationFrame = origRaf;
     }
   }
-  test("toggleSyncScroll toggles active state, aria-pressed, and syncScroll behavior", syncToggleButtonOk);
+  test("toggleSyncScroll toggles active state, aria-pressed, pill label, and syncScroll behavior", syncToggleButtonOk);
 
   test("New Liquid Glass PNG app icon is wired across header, favicons, and empty state with SVG fallback",
     html.includes('rel="icon" type="image/png" href="Liquid%20Glass%20Math%20Note%20Icon.png"') &&
@@ -787,7 +790,6 @@ function runAllTests(htmlFilePath) {
       workspaceEmptyState: makeEl('workspaceEmptyState', { hidden: true }),
       folderEmptyState: makeEl('folderEmptyState', { hidden: true }),
       folderEmptyStateTitle: makeEl('folderEmptyStateTitle'),
-      activeFilePill: makeEl('activeFilePill'),
       saveDot: makeEl('saveDot'),
       mathStatusDot: makeEl('mathStatusDot', { title: '' }),
       mathErrorBtn: makeEl('mathErrorBtn', { hidden: true }),
@@ -1051,9 +1053,12 @@ function runAllTests(htmlFilePath) {
     afterManualEdit.titleManual === true &&
     orgVm.sandbox.renameNote(nA.id, "   ") === false &&
     orgVm.sandbox.selectNote(nA.id) !== undefined &&
-    orgVm.elements.activeFilePill.textContent === "Renamed Alpha" &&
+    orgVm.sandbox.getWorkspaceState().activeNoteId === nA.id &&
     orgVm.sandbox.document.title.includes("Renamed Alpha") &&
-    orgVm.sandbox.getExportBaseName() === "Renamed Alpha"
+    orgVm.sandbox.getExportBaseName() === "Renamed Alpha" &&
+    !html.includes('id="activeFilePill"') &&
+    !html.includes("Publication-Grade Preview") &&
+    !html.includes("Markdown / AI Input")
   );
 
   // Also test clearNote() + handleUndo() preserving auto-derived title, persisted storage, and titleManual flag
@@ -1337,12 +1342,292 @@ function runAllTests(htmlFilePath) {
     !noteUndoToast.includes("restored (Undo)")
   );
 
+  // SVG animation blocklist across sanitizeRenderedSvgContainer(), getCleanExportHtml(), renderPreview(), and renderMermaidDiagrams()
+  const animTags = ["animate", "set", "animateMotion", "animateTransform"];
+  const animNodes = animTags.map(tag => ({
+    tagName: tag,
+    removed: false,
+    attributes: [],
+    remove: function() { this.removed = true; },
+    removeAttribute: () => {},
+    getAttribute: () => null
+  }));
+  const safeRectNode = {
+    tagName: "rect",
+    removed: false,
+    attributes: [],
+    remove: function() { this.removed = true; },
+    removeAttribute: () => {},
+    getAttribute: () => null
+  };
+  const allAnimTestNodes = animNodes.concat([safeRectNode]);
+  const makeSelectorMatcher = (nodes) => (sel) => {
+    const tokens = String(sel).split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (tokens.includes("*")) return nodes;
+    return nodes.filter(n => tokens.includes(String(n.tagName || "").toLowerCase()));
+  };
+  fmtVm.sandbox.sanitizeRenderedSvgContainer({
+    tagName: "DIV",
+    querySelectorAll: makeSelectorMatcher(allAnimTestNodes)
+  });
+
+  const exportAnimNodes = animTags.map(tag => ({
+    tagName: tag,
+    removed: false,
+    attributes: [],
+    remove: function() { this.removed = true; },
+    removeAttribute: () => {},
+    getAttribute: () => null
+  }));
+  const exportSafeNode = {
+    tagName: "p",
+    removed: false,
+    attributes: [],
+    remove: function() { this.removed = true; },
+    removeAttribute: () => {},
+    getAttribute: () => null
+  };
+  fmtVm.elements.preview.cloneNode = () => ({
+    innerHTML: "<p>ok</p>",
+    querySelectorAll: makeSelectorMatcher(exportAnimNodes.concat([exportSafeNode]))
+  });
+  fmtVm.sandbox.getCleanExportHtml();
+
+  // Guarded MathJax.texReset() & DOMPurify FORBID_TAGS in renderPreview()
+  let svgAnimBlocklistOk = false;
+  let texResetBehaviorOk = false;
+  const texResetCheckPromise = (async () => {
+    const mjVm = bootWorkspaceSandbox({});
+    const fldMj = mjVm.sandbox.createFolder("MathFld");
+    mjVm.sandbox.createNote(fldMj.id, { title: "eq.md", content: "" });
+
+    // 1. Missing texReset must never throw on empty or non-empty renderPreview()
+    let missingTexResetOk = true;
+    try {
+      mjVm.elements.input.value = "";
+      await mjVm.sandbox.renderPreview();
+      mjVm.elements.input.value = "# Heading\n\n$$E=mc^2$$";
+      await mjVm.sandbox.renderPreview();
+    } catch (e) {
+      missingTexResetOk = false;
+    }
+
+    // 2. Capture DOMPurify FORBID_TAGS and MathJax call order when texReset is present
+    let capturedPreviewForbidTags = [];
+    mjVm.sandbox.DOMPurify.sanitize = (h, opts) => {
+      if (opts && Array.isArray(opts.FORBID_TAGS)) capturedPreviewForbidTags = opts.FORBID_TAGS;
+      return h;
+    };
+
+    const callOrder = [];
+    mjVm.sandbox.window.MathJax.typesetClear = () => { callOrder.push("typesetClear"); };
+    mjVm.sandbox.window.MathJax.texReset = () => { callOrder.push("texReset"); };
+    mjVm.sandbox.window.MathJax.typesetPromise = async () => { callOrder.push("typesetPromise"); };
+
+    mjVm.elements.input.value = "";
+    await mjVm.sandbox.renderPreview();
+    const emptyOrderOk =
+      callOrder[0] === "typesetClear" &&
+      callOrder[1] === "texReset";
+
+    callOrder.length = 0;
+    mjVm.elements.input.value = "\\begin{equation}\\tag{1}\\label{eq1}E=mc^2\\end{equation}";
+    await mjVm.sandbox.renderPreview();
+    const nonEmptyResetIdx = callOrder.indexOf("texReset");
+    const nonEmptyTypesetIdx = callOrder.indexOf("typesetPromise");
+    const nonEmptyOrderOk =
+      nonEmptyResetIdx !== -1 &&
+      nonEmptyTypesetIdx !== -1 &&
+      nonEmptyResetIdx < nonEmptyTypesetIdx &&
+      callOrder.filter(c => c === "texReset").length === 1;
+
+    texResetBehaviorOk = missingTexResetOk && emptyOrderOk && nonEmptyOrderOk;
+
+    const mermaidForbidMatch = html.match(/purifier\.sanitize\(out\.svg,\s*\{[\s\S]*?FORBID_TAGS:\s*(\[[^\]]+\])/);
+    const mermaidForbidOk = Boolean(mermaidForbidMatch && animTags.every(t => mermaidForbidMatch[1].includes(`"${t}"`)));
+    const previewForbidOk = animTags.every(t => capturedPreviewForbidTags.includes(t));
+    svgAnimBlocklistOk =
+      animNodes.every(n => n.removed === true) &&
+      safeRectNode.removed === false &&
+      exportAnimNodes.every(n => n.removed === true) &&
+      exportSafeNode.removed === false &&
+      previewForbidOk &&
+      mermaidForbidOk;
+
+    // 3. Chunked MathJax batching + sequence cancellation + precomputed reservedAppIds Set
+    const chunkVm = bootWorkspaceSandbox({});
+    const fldCh = chunkVm.sandbox.createFolder("ChunkFld");
+    chunkVm.sandbox.createNote(fldCh.id, { title: "chunk.md", content: "$$x$$" });
+
+    let batchCalls = 0;
+    const fakeMathHosts = Array.from({ length: 700 }, (_, i) => ({
+      classList: { contains: (c) => c === "math-display" },
+      getAttribute: (a) => (a === "data-tex" ? `x_${i}` : null),
+      childNodes: [],
+      querySelector: () => ({ tagName: "MJX-CONTAINER", querySelectorAll: () => [], querySelector: () => null }),
+      querySelectorAll: () => [{ tagName: "MJX-CONTAINER", querySelectorAll: () => [], querySelector: () => null }],
+      insertBefore: () => {},
+      removeChild: () => {},
+      appendChild: () => {}
+    }));
+    chunkVm.elements.preview.querySelectorAll = (sel) => {
+      if (sel === ".math-display[data-tex], .math-inline[data-tex]") return fakeMathHosts;
+      return [];
+    };
+    chunkVm.sandbox.window.MathJax.typesetPromise = async (nodes) => {
+      batchCalls++;
+      if (Array.isArray(nodes) && nodes.length > 0 && nodes[0] !== chunkVm.elements.preview && batchCalls === 1) {
+        // Check mid-flight cancellation when superseded
+      }
+    };
+    chunkVm.elements.input.value = "$$x$$";
+    await chunkVm.sandbox.renderPreview();
+    chunkBatchingOk = batchCalls >= 2;
+
+    // Cancellation mid-batch
+    let releaseFirstBatch;
+    let firstBatchEntered = false;
+    let abortedBatchCalls = 0;
+    chunkVm.sandbox.window.MathJax.typesetPromise = async () => {
+      abortedBatchCalls++;
+      if (!firstBatchEntered) {
+        firstBatchEntered = true;
+        await new Promise((res) => { releaseFirstBatch = res; });
+      }
+    };
+    chunkVm.elements.input.value = "$$y$$";
+    const firstRenderPromise = chunkVm.sandbox.renderPreview();
+    await Promise.resolve();
+    chunkVm.elements.preview.querySelectorAll = () => [];
+    chunkVm.sandbox.window.MathJax.typesetPromise = async () => { abortedBatchCalls++; };
+    chunkVm.elements.input.value = "";
+    const secondRenderPromise = chunkVm.sandbox.renderPreview();
+    if (releaseFirstBatch) releaseFirstBatch();
+    await Promise.all([firstRenderPromise, secondRenderPromise]);
+    chunkCancelOk = abortedBatchCalls === 1 && chunkVm.elements.preview.innerHTML.includes("Empty note");
+  })();
+
+  // Performance & Storage Safety Suite: single-pass tokens, bounded summary, quota preservation, reservedId Set
+  const perfDocChunk = [
+    "## Section Alpha",
+    "",
+    "Gradient \\alpha_k + \\beta_k and price $19.99 stays currency. Literal CLARITYMATHTOKEN9999END stays text.",
+    "",
+    "$$\\sum_{i=1}^n x_i^2$$",
+    "",
+    "```js\nconst keep = 'CLARITYFENCETOKEN9999END';\n```",
+    "",
+    "Inline `CLARITYCODETOKEN9999END` stays literal.",
+    ""
+  ].join("\n");
+  const bigPerfDoc = perfDocChunk.repeat(320); // ~120KB, >640 math fragments
+  const preparedBig = fmtVm.sandbox.prepareDocument(bigPerfDoc);
+  const restoredBigMd = fmtVm.sandbox.restoreMathMarkdown(preparedBig.markdown, preparedBig.tokens);
+  const fakeMarkedHtml = preparedBig.markdown
+    .split(/\n{2,}/)
+    .map(p => (p.startsWith("<") ? p : `<p>${p}</p>`))
+    .join("\n");
+  const restoredBigHtml = fmtVm.sandbox.restoreMathHtml(fakeMarkedHtml, preparedBig.tokens);
+  const singlePassTokensOk =
+    preparedBig.tokens.length >= 600 &&
+    !restoredBigMd.includes("CLARITYFENCETOKEN0END") &&
+    !restoredBigMd.includes("CLARITYCODETOKEN0END") &&
+    !restoredBigMd.includes("CLARITYMATHTOKEN0END") &&
+    restoredBigMd.includes("CLARITYFENCETOKEN9999END") &&
+    restoredBigMd.includes("CLARITYCODETOKEN9999END") &&
+    restoredBigMd.includes("$19.99") &&
+    !restoredBigHtml.includes("CLARITYMATHTOKEN0END") &&
+    restoredBigHtml.includes("CLARITYMATHTOKEN9999END") &&
+    restoredBigHtml.includes('<div class="math-display"') &&
+    !restoredBigHtml.includes('<p><div class="math-display"') &&
+    restoredBigHtml.includes('<span class="math-inline"');
+
+  const bigSummaryInput = "---\ntitle: BigYaml\n---\n\n<think>\nHidden chain of thought\n</think>\n\n# Real Heading\nVisible summary snippet.\n\n" + "Paragraph line for padding.\n".repeat(8000);
+  const bigLateBlankInput = "\n".repeat(20000) + "# LateHeading\nLate body line.";
+  const bigSingleParaInput = "# SingleTitle\n" + "token ".repeat(35000);
+  const boundedSummaryOk =
+    fmtVm.sandbox.extractTitleFromFirstLine(bigSummaryInput) === "Real Heading" &&
+    fmtVm.sandbox.extractSnippetFromContent(bigSummaryInput, "Real Heading").includes("Visible summary snippet.") &&
+    fmtVm.sandbox.extractTitleFromFirstLine(bigLateBlankInput) === "LateHeading" &&
+    fmtVm.sandbox.extractTitleFromFirstLine(bigSingleParaInput) === "SingleTitle" &&
+    fmtVm.sandbox.extractSnippetFromContent(bigSingleParaInput, "SingleTitle").length > 20;
+
+  // Existing localStorage files preservation & mirrorLegacyText >32KB quota guard
+  const seededWs = {
+    version: 1,
+    activeFolderId: "fld_saved",
+    activeNoteId: "note_existing_md",
+    sidebarOpen: true,
+    readingOnly: false,
+    folders: [{ id: "fld_saved", name: "Library", createdAt: 1000 }],
+    notes: [
+      { id: "note_existing_md", folderId: "fld_saved", title: "Existing.md", kind: "markdown-file", sourceFileName: "Existing.md", titleManual: true, order: 0, createdAt: 1000, updatedAt: 2000 },
+      { id: "note_small_txt", folderId: "fld_saved", title: "Small Note", kind: "text", titleManual: false, order: 1, createdAt: 1000, updatedAt: 2000 }
+    ]
+  };
+  const existingMdContent = "# Saved Before Update\n\n" + "Saved paragraph line.\n".repeat(2400); // > 45KB
+  const seedMap = {
+    clarityPadWorkspace: JSON.stringify(seededWs),
+    clarityPadNote_note_existing_md: existingMdContent,
+    clarityPadNote_note_small_txt: "Small Note\nBody",
+    clarityPadText: "stale mirror"
+  };
+  const persistVm = bootWorkspaceSandbox(seedMap);
+  const existingLoadedOk =
+    persistVm.sandbox.getNoteContent("note_existing_md") === existingMdContent &&
+    persistVm.sandbox.getNoteContent("note_small_txt") === "Small Note\nBody";
+  // Calling saveNoteContent with unchanged content preserves updatedAt & removes redundant >32KB clarityPadText mirror
+  persistVm.sandbox.saveNoteContent("note_existing_md", existingMdContent);
+  const unchangedState = persistVm.sandbox.getWorkspaceState();
+  const existingNoteMeta = unchangedState.notes.find(n => n.id === "note_existing_md");
+  const unchangedTimestampOk = existingNoteMeta && existingNoteMeta.updatedAt === 2000;
+  const largeMirrorSkippedOk = seedMap.clarityPadText === undefined && seedMap.clarityPadNote_note_existing_md === existingMdContent;
+  // Switching/saving small note updates clarityPadText normally
+  persistVm.sandbox.selectNote("note_small_txt");
+  const smallMirrorRestoredOk = seedMap.clarityPadText === "Small Note\nBody";
+
+  // sanitizeRenderedSvgContainer honors caller-supplied reservedAppIdsOverride Set
+  const remappedAttrs = [];
+  const mockReservedNode = {
+    tagName: "g",
+    id: "custom-reserved",
+    closest: () => null,
+    setAttribute: (k, v) => remappedAttrs.push([k, v]),
+    removeAttribute: () => {}
+  };
+  const mockSafeMjxNode = {
+    tagName: "g",
+    id: "MJX-safe-node",
+    closest: () => ({ tagName: "mjx-container" }),
+    setAttribute: () => {},
+    removeAttribute: () => {}
+  };
+  fmtVm.sandbox.sanitizeRenderedSvgContainer({
+    tagName: "div",
+    querySelectorAll: (sel) => {
+      if (sel === "[id]") return [mockReservedNode, mockSafeMjxNode];
+      return [];
+    }
+  }, new Set(["custom-reserved"]));
+  const reservedOverrideOk =
+    remappedAttrs.some(([k, v]) => k === "id" && v.startsWith("cp-svg-safe-")) &&
+    mockSafeMjxNode.id === "MJX-safe-node";
+
+  let chunkBatchingOk = false;
+  let chunkCancelOk = false;
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
     test("importMarkdownFiles partial batch [small.md, huge.md] retains small.md, rolls back huge.md, and warns without masking", partialQuotaImportOk);
+    test("SVG animation tags (animate, set, animateMotion, animateTransform) are stripped by sanitizeRenderedSvgContainer/export and listed in DOMPurify FORBID_TAGS", svgAnimBlocklistOk);
+    test("renderPreview invokes MathJax.texReset() before typesetPromise and on empty clear while tolerating missing texReset", texResetBehaviorOk);
+    test("Single-pass token restoration preserves >600 math formulas, fences, prices, and literal lookalikes accurately", singlePassTokensOk);
+    test("Bounded _extractVisibleNoteLines extracts titles/snippets accurately on 200KB YAML/think/blank/single-paragraph notes", boundedSummaryOk);
+    test("Existing localStorage notes survive load untouched while large (>32KB) active notes skip duplicate clarityPadText mirroring", existingLoadedOk && unchangedTimestampOk && largeMirrorSkippedOk && smallMirrorRestoredOk);
+    test("Chunked MathJax typesetting (>300 hosts), mid-flight sequence cancellation, and reservedAppIdsOverride behave deterministically", chunkBatchingOk && chunkCancelOk && reservedOverrideOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

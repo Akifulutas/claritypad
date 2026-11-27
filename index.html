@@ -418,8 +418,7 @@
       min-width: 0;
     }
 
-    .app-header.is-empty .toolbar-left,
-    .app-header.is-empty #syncScroll {
+    .app-header.is-empty .toolbar-left {
       display: none;
     }
 
@@ -436,7 +435,7 @@
       padding: 6px;
       border: 1px solid var(--glass-border-strong);
       border-radius: 14px;
-      background: color-mix(in srgb, var(--bg-canvas) 82%, var(--glass-surface-raised));
+      background: color-mix(in srgb, var(--bg-canvas) 94%, var(--glass-surface-raised));
       backdrop-filter: blur(36px) saturate(200%);
       -webkit-backdrop-filter: blur(36px) saturate(200%);
       box-shadow: var(--shadow-floating);
@@ -488,6 +487,11 @@
       background: color-mix(in srgb, var(--text-primary) 6%, transparent);
       white-space: nowrap;
       flex-shrink: 0;
+    }
+
+    .menu button#syncScroll.active .menu-value {
+      color: var(--accent-text);
+      background: var(--accent-surface);
     }
 
     .menu-chip-row {
@@ -560,24 +564,24 @@
     }
 
     .pane-title {
-      min-height: 44px;
-      padding: 8px 16px;
+      min-height: 36px;
+      padding: 5px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       border-bottom: 1px solid var(--glass-border);
-      background: color-mix(in srgb, var(--glass-surface-raised) 70%, transparent);
-      color: var(--text-secondary);
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.01em;
+      background: color-mix(in srgb, var(--glass-surface-raised) 65%, transparent);
+      color: var(--text-tertiary);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
     }
 
     .pane-title-left, .pane-title-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
 
     .pane-title-left {
@@ -585,7 +589,7 @@
       flex: 1;
     }
 
-    .pane-title-left > span:not(.file-pill) {
+    .pane-title-left > span {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -597,17 +601,23 @@
     }
 
     .status-dot {
-      width: 8px;
-      height: 8px;
+      width: 0;
+      height: 0;
       border-radius: 50%;
-      background: var(--status-success);
-      border: 1px solid color-mix(in srgb, var(--status-success) 60%, black 20%);
-      transition: background-color 0.2s ease, transform 0.2s ease;
+      border: 0 solid transparent;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease, width 0.18s ease;
     }
 
     .status-dot.error {
+      width: 8px;
+      height: 8px;
+      opacity: 1;
+      pointer-events: auto;
       background: var(--status-error);
-      border-color: var(--status-error);
+      border: 1px solid var(--status-error);
       cursor: pointer;
       animation: pulse-dot 1.8s infinite;
     }
@@ -618,8 +628,11 @@
     }
 
     .status-dot.saving {
+      width: 7px;
+      height: 7px;
+      opacity: 1;
       background: var(--status-warning);
-      border-color: var(--status-warning);
+      border: 1px solid var(--status-warning);
     }
 
     .error-pill {
@@ -649,9 +662,8 @@
       height: 24px;
       display: grid;
       place-items: center;
-      border-radius: 50%;
+      border-radius: 7px;
       padding: 0;
-      font-size: 14px;
       color: var(--text-secondary);
       background: transparent;
       border: 1px solid transparent;
@@ -659,10 +671,15 @@
       transform: none;
     }
 
+    .collapse-editor .ui-icon {
+      width: 13px;
+      height: 13px;
+    }
+
     .collapse-editor:hover {
       color: var(--text-primary);
-      background: var(--glass-panel);
-      border-color: var(--glass-border);
+      background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+      border-color: transparent;
       box-shadow: none;
     }
 
@@ -671,13 +688,14 @@
       display: none;
       align-items: center;
       gap: 5px;
-      padding: 3px 9px;
-      border-radius: 9999px;
-      font-size: 11px;
-      font-weight: 650;
-      background: var(--glass-panel);
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 550;
+      background: color-mix(in srgb, var(--text-primary) 5%, transparent);
       border: 1px solid var(--glass-border);
-      color: var(--text-primary);
+      color: var(--text-secondary);
       box-shadow: none;
       transform: none;
       cursor: pointer;
@@ -1028,6 +1046,7 @@
       margin: 18px 0;
       border-radius: 14px;
       overflow: hidden;
+      contain: layout paint style;
       background: var(--code-block);
       border: 1px solid var(--glass-border);
     }
@@ -1122,6 +1141,7 @@
     .math-display {
       margin: 18px 0;
       overflow-x: auto;
+      contain: layout paint style;
       padding: 10px 14px;
       position: relative;
       border-radius: 12px;
@@ -2118,6 +2138,7 @@
       margin: 20px 0;
       border-radius: 14px;
       overflow: hidden;
+      contain: layout paint style;
       border: 1px solid var(--glass-border);
       background: var(--glass-panel);
     }
@@ -2401,40 +2422,39 @@
       transform: translateY(0);
     }
 
-    .file-pill {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 9px;
-      border-radius: 9999px;
-      background: color-mix(in srgb, var(--accent) 12%, transparent);
-      color: var(--accent);
-      min-width: 0;
-      flex: 0 1 auto;
-      max-width: 190px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      display: none;
+    .mini-title-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 550;
+      color: var(--text-secondary);
+      background: transparent;
+      border: 1px solid transparent;
+      box-shadow: none;
+      transform: none;
     }
 
-    .file-pill.visible { display: inline-block; }
-
-    .mini-title-btn {
-      padding: 4px 10px;
-      font-size: 11px;
+    .mini-title-btn:hover {
+      color: var(--text-primary);
+      background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+      border-color: transparent;
       box-shadow: none;
     }
 
-    .mini-title-btn.mini-icon-btn {
-      width: 26px;
-      height: 26px;
-      padding: 0;
-      justify-content: center;
-    }
-
-    .mini-title-btn.mini-icon-btn .ui-icon {
+    .mini-title-btn .ui-icon {
       width: 13px;
       height: 13px;
+    }
+
+    .mini-title-btn.mini-icon-btn {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      justify-content: center;
     }
 
     .mini-title-btn.active {
@@ -2627,11 +2647,6 @@
         </div>
 
         <div class="toolbar-right">
-          <button id="syncScroll" type="button" class="toggle-btn desktop-only active" aria-pressed="true" onclick="toggleSyncScroll()" title="Synchronize editor and preview scroll">
-            <span class="sync-dot" aria-hidden="true"></span>
-            <span>Sync</span>
-          </button>
-
           <div class="menu-wrap">
             <button class="icon-btn" id="moreButton" onclick="toggleMoreMenu(event)" aria-label="More options" aria-expanded="false">…</button>
             <div class="menu" id="moreMenu">
@@ -2655,6 +2670,10 @@
               <button type="button" onclick="toggleTheme()" title="Toggle Dark / Light Mode" aria-label="Toggle Dark / Light Mode">
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg><span>Theme</span></span>
                 <span class="menu-value" id="themeModeValue">Light</span>
+              </button>
+              <button id="syncScroll" type="button" class="active" aria-pressed="true" onclick="toggleSyncScroll()" title="Synchronize editor and preview scroll" aria-label="Toggle Sync Scroll">
+                <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3v18"/><polyline points="20 6 17 3 14 6"/><polyline points="14 18 17 21 20 18"/><path d="M7 21V3"/><polyline points="4 18 7 21 10 18"/><polyline points="10 6 7 3 4 6"/></svg><span>Sync Scroll</span></span>
+                <span class="menu-value" id="syncScrollValue">On</span>
               </button>
               <div class="menu-separator"></div>
               <button type="button" class="menu-danger" onclick="clearNote()">
@@ -2731,8 +2750,10 @@
     <section class="pane input-pane liquid-glass">
       <div class="pane-title">
         <div class="pane-title-left">
-          <button class="collapse-editor" onclick="hideEditor()" title="Hide editor (Reader Mode)">‹</button>
-          <span>Markdown / AI Input</span>
+          <button type="button" class="collapse-editor" onclick="hideEditor()" title="Hide Editor (Cmd+E)" aria-label="Hide Editor">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/><polyline points="9 9 6 12 9 15"/></svg>
+          </button>
+          <span>Markdown</span>
         </div>
         <div class="pane-title-right">
           <span class="status-dot" id="saveDot" title="Auto-saved"></span>
@@ -2741,7 +2762,7 @@
       <textarea id="input" spellcheck="false" placeholder="Paste Markdown, AI formulas, Mermaid diagrams, or drop a .md file here..."></textarea>
     </section>
 
-    <!-- Right Pane: Publication-Grade Preview -->
+    <!-- Right Pane: Preview -->
     <section class="pane liquid-glass">
       <div class="pane-title">
         <div class="pane-title-left">
@@ -2749,16 +2770,18 @@
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/><polyline points="7 9 10 12 7 15"/></svg>
             <span>Editor</span>
           </button>
-          <span>Publication-Grade Preview</span>
-          <span class="file-pill" id="activeFilePill"></span>
+          <span>Preview</span>
         </div>
         <div class="pane-title-right">
-          <button class="mini-title-btn" id="outlineBtn" onclick="toggleOutline()" title="Toggle Outline (Cmd+Shift+O)">Outline</button>
-          <button type="button" class="mini-title-btn mini-icon-btn" id="findToggleBtn" onclick="toggleFindBar(true)" title="Find in Preview (Cmd+Shift+F)" aria-label="Find in Preview">
-            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          </button>
           <button class="error-pill" id="mathErrorBtn" type="button" onclick="jumpToMathError()" title="Jump to formula syntax error" hidden></button>
           <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
+          <button type="button" class="mini-title-btn" id="outlineBtn" onclick="toggleOutline()" title="Toggle Outline (Cmd+Shift+O)" aria-label="Toggle Outline">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            <span>Outline</span>
+          </button>
+          <button type="button" class="mini-title-btn mini-icon-btn" id="findToggleBtn" onclick="toggleFindBar()" title="Find in Preview (Cmd+Shift+F)" aria-label="Find in Preview">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
         </div>
       </div>
       <div class="preview-container" id="previewContainer">
@@ -3079,7 +3102,12 @@
         return prefix + holdMath(tex, false);
       });
 
-      code.forEach(item => { chunk = replaceAllLiteral(chunk, item.token, item.value); });
+      if (code.length > 0 && chunk.indexOf("CLARITYCODETOKEN") !== -1) {
+        chunk = chunk.replace(/CLARITYCODETOKEN(\d+)END/g, function(m, idxStr) {
+          const item = code[Number(idxStr)];
+          return item && item.token === m ? item.value : m;
+        });
+      }
       return chunk;
     }
 
@@ -3096,6 +3124,16 @@
     }
 
     function restoreMathMarkdown(markdown, tokens) {
+      if (!tokens || tokens.length === 0) return markdown;
+      const indexedAll = tokens.every((item, i) => item && item.token === "CLARITYMATHTOKEN" + i + "END");
+      if (indexedAll) {
+        if (markdown.indexOf("CLARITYMATHTOKEN") === -1) return markdown;
+        return markdown.replace(/CLARITYMATHTOKEN(\d+)END/g, function(m, idxStr) {
+          const item = tokens[Number(idxStr)];
+          if (!item) return m;
+          return item.display ? "\n\n$$\n" + item.tex + "\n$$\n\n" : "$" + item.tex + "$";
+        });
+      }
       tokens.forEach(function(item) {
         const value = item.display ? "\n\n$$\n" + item.tex + "\n$$\n\n" : "$" + item.tex + "$";
         markdown = replaceAllLiteral(markdown, item.token, value);
@@ -3110,7 +3148,22 @@
     }
 
     function restoreMathHtml(html, tokens) {
+      if (!tokens || tokens.length === 0) return html;
       const cls = getMathDisplayClass();
+      const indexedAll = tokens.every((item, i) => item && item.token === "CLARITYMATHTOKEN" + i + "END");
+      if (indexedAll) {
+        if (html.indexOf("CLARITYMATHTOKEN") === -1) return html;
+        return html.replace(/<p>(CLARITYMATHTOKEN(\d+)END)<\/p>|(CLARITYMATHTOKEN(\d+)END)/g, function(m, pTok, pIdxStr, bareTok, bareIdxStr) {
+          const idx = pIdxStr !== undefined ? Number(pIdxStr) : Number(bareIdxStr);
+          const item = tokens[idx];
+          if (!item) return m;
+          if (item.display) {
+            return '<div class="' + cls + '" data-tex="' + escapeHtml(item.tex) + '">\\[' + escapeHtml(item.tex) + '\\]</div>';
+          }
+          const spanHtml = '<span class="math-inline" data-tex="' + escapeHtml(item.tex) + '">\\(' + escapeHtml(item.tex) + '\\)</span>';
+          return pIdxStr !== undefined ? '<p>' + spanHtml + '</p>' : spanHtml;
+        });
+      }
       tokens.filter(item => item.display).forEach(function(item) {
         const value = '<div class="' + cls + '" data-tex="' + escapeHtml(item.tex) + '">\\[' + escapeHtml(item.tex) + '\\]</div>';
         html = replaceAllLiteral(html, "<p>" + item.token + "</p>", value);
@@ -3195,7 +3248,10 @@
       return false;
     }
 
-    function hasCmd(t) { return CMDS.some(c => t.includes(c)); }
+    function hasCmd(t) {
+      if (t.indexOf("\\") === -1) return false;
+      return CMDS.some(c => t.includes(c));
+    }
     function words(t) { return (t.replace(/\\[a-zA-Z]+/g, "").match(/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/g) || []); }
     function hasNaturalText(t) {
       const s = t.trim();
@@ -3392,12 +3448,12 @@
         return key;
       }
 
-      // Protect existing math/code tokens and HTML tags from being mangled or re-wrapped by inline heuristics
-      s = s.replace(/CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN\d+END/g, x => holdLiteral(x));
+      // Protect existing code spans, links, URLs, HTML tags, and math/fence tokens from being mangled or re-wrapped
       s = s.replace(/(`+)([^\n]*?)\1/g, x => holdLiteral(x));
       s = s.replace(/!?\[[^\]\n]*\]\([^\s)]+(?:\s+"[^"]*")?\)/g, x => holdLiteral(x));
       s = s.replace(/https?:\/\/[^\s<]+/g, x => holdLiteral(x));
       s = s.replace(/<[a-z/][^>]*>/gi, x => holdLiteral(x));
+      s = s.replace(/CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN\d+END/g, x => holdLiteral(x));
 
       function isMathyChunk(x) {
         if (!x || !x.trim() || x.includes("@@MATH") || /CLARITY(?:MATH|CODE|FENCE|YAML)TOKEN/.test(x)) return false;
@@ -3445,7 +3501,12 @@
         });
       });
 
-      holders.forEach((v, i) => { s = replaceAllLiteral(s, "@@MATH" + i + "@@", v); });
+      if (holders.length > 0 && s.indexOf("@@MATH") !== -1) {
+        s = s.replace(/@@MATH(\d+)@@/g, function(m, idxStr) {
+          const idx = Number(idxStr);
+          return idx >= 0 && idx < holders.length ? holders[idx] : m;
+        });
+      }
       return prefix + s;
     }
 
@@ -3652,10 +3713,19 @@
       lines = maths(lines, postTableMask, strictMarkdownMode, fencedInfo && Array.isArray(fencedInfo.tokens) ? fencedInfo.tokens : null);
 
       let result = lines.join("\n").replace(/\n{4,}/g, "\n\n\n");
-      if (fencedInfo && fencedInfo.fences) {
-        fencedInfo.fences.forEach(item => {
-          result = replaceAllLiteral(result, item.token, item.raw);
-        });
+      if (fencedInfo && fencedInfo.fences && fencedInfo.fences.length > 0 && result.indexOf("CLARITYFENCETOKEN") !== -1) {
+        const fences = fencedInfo.fences;
+        const indexedAll = fences.every((item, i) => item && item.token === "CLARITYFENCETOKEN" + i + "END");
+        if (indexedAll) {
+          result = result.replace(/CLARITYFENCETOKEN(\d+)END/g, function(m, idxStr) {
+            const item = fences[Number(idxStr)];
+            return item ? item.raw : m;
+          });
+        } else {
+          fences.forEach(item => {
+            result = replaceAllLiteral(result, item.token, item.raw);
+          });
+        }
       }
       return result;
     }
@@ -3815,9 +3885,11 @@
       }
     }
 
-    function sanitizeRenderedSvgContainer(containerEl) {
+    function sanitizeRenderedSvgContainer(containerEl, reservedAppIdsOverride) {
       if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
-      const reservedAppIds = collectReservedAppIds();
+      const reservedAppIds = reservedAppIdsOverride instanceof Set
+        ? reservedAppIdsOverride
+        : collectReservedAppIds();
       const containerTag = (containerEl.tagName || "").toLowerCase();
       const containerIsMjx = containerTag === "mjx-container";
 
@@ -3834,7 +3906,7 @@
       }
 
       // Strip potentially active/form controls and inline event handlers injected after DOMPurify (e.g. Mermaid HTML labels)
-      containerEl.querySelectorAll("script, iframe, object, embed, form, input, textarea, select, button").forEach(function(el) {
+      containerEl.querySelectorAll("script, iframe, object, embed, form, input, textarea, select, button, animate, set, animateMotion, animateTransform").forEach(function(el) {
         if (el && typeof el.remove === "function") el.remove();
       });
       containerEl.querySelectorAll("foreignObject style").forEach(function(el) {
@@ -3925,7 +3997,12 @@
       }
     }
 
+    let cachedOutlineEntries = [];
+    let cachedOutlineActiveEntry = null;
+
     function assignHeadingAnchorsAndOutline() {
+      cachedOutlineEntries = [];
+      cachedOutlineActiveEntry = null;
       const outlineList = document.getElementById("outlineList");
       const outlineCount = document.getElementById("outlineCount");
       const slugCounts = Object.create(null);
@@ -3953,7 +4030,7 @@
 
         const level = Number(h.tagName.slice(1)) || 1;
         if (level <= 4) {
-          outlineItems.push({ level, id: slug, text: rawText.replace(/\\\(|\\\)/g, "") });
+          outlineItems.push({ level, id: slug, text: rawText.replace(/\\\(|\\\)/g, ""), el: h });
         }
 
         if (!h.querySelector(".heading-anchor")) {
@@ -3975,6 +4052,8 @@
           empty.textContent = "No headings found.";
           outlineList.appendChild(empty);
         } else {
+          const useFrag = typeof document.createDocumentFragment === "function";
+          const targetContainer = useFrag ? document.createDocumentFragment() : outlineList;
           outlineItems.forEach(item => {
             const link = document.createElement("a");
             link.className = "outline-item level-" + item.level;
@@ -3986,8 +4065,10 @@
               e.preventDefault();
               scrollToPreviewAnchor(item.id);
             };
-            outlineList.appendChild(link);
+            targetContainer.appendChild(link);
+            cachedOutlineEntries.push({ id: item.id, headingEl: item.el, linkEl: link });
           });
+          if (useFrag) outlineList.appendChild(targetContainer);
         }
       }
     }
@@ -4153,7 +4234,7 @@
             ? purifier.sanitize(out.svg, {
                 USE_PROFILES: { svg: true, svgFilters: true, html: true },
                 ADD_TAGS: ["foreignObject"],
-                FORBID_TAGS: ["script", "iframe", "object", "embed", "form"],
+                FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "animate", "set", "animateMotion", "animateTransform"],
                 FORBID_ATTR: ["name"]
               })
             : out.svg;
@@ -4268,7 +4349,7 @@
       card.appendChild(pre);
     }
 
-    function enhancePreview() {
+    function enhancePreview(expectedSequence = renderSequence) {
       preview.querySelectorAll("table").forEach(function(table) {
         if (table.parentElement && table.parentElement.classList.contains("table-scroll")) return;
         const wrapper = document.createElement("div");
@@ -4368,6 +4449,11 @@
       });
 
       // Code blocks & Mermaid diagrams
+      const HLJS_IMMEDIATE_LIMIT = 12;
+      const HLJS_BATCH_SIZE = 12;
+      const deferredCodeBlocks = [];
+      let hljsCount = 0;
+
       preview.querySelectorAll("pre").forEach(function(pre) {
         if (pre.parentElement && (pre.parentElement.classList.contains("code-block-wrapper") || pre.parentElement.classList.contains("mermaid-card"))) return;
         const codeEl = pre.querySelector("code");
@@ -4381,7 +4467,12 @@
         const langName = langMatch ? langMatch[1] : "code";
 
         if (codeEl && window.hljs && typeof window.hljs.highlightElement === "function") {
-          try { window.hljs.highlightElement(codeEl); } catch (e) {}
+          if (hljsCount < HLJS_IMMEDIATE_LIMIT) {
+            try { window.hljs.highlightElement(codeEl); } catch (e) {}
+          } else {
+            deferredCodeBlocks.push(codeEl);
+          }
+          hljsCount++;
         }
 
         const wrapper = document.createElement("div");
@@ -4412,6 +4503,26 @@
       });
 
       assignHeadingAnchorsAndOutline();
+
+      if (deferredCodeBlocks.length > 0 && window.hljs && typeof window.hljs.highlightElement === "function") {
+        const scheduleSlice = typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
+          ? fn => window.requestAnimationFrame(fn)
+          : fn => setTimeout(fn, 0);
+        let hljsCursor = 0;
+        const processHighlightBatch = () => {
+          if (expectedSequence !== renderSequence) return;
+          const limit = Math.min(hljsCursor + HLJS_BATCH_SIZE, deferredCodeBlocks.length);
+          for (; hljsCursor < limit; hljsCursor++) {
+            const el = deferredCodeBlocks[hljsCursor];
+            if (!el || el.isConnected === false) continue;
+            try { window.hljs.highlightElement(el); } catch (e) {}
+          }
+          if (hljsCursor < deferredCodeBlocks.length && expectedSequence === renderSequence) {
+            scheduleSlice(processHighlightBatch);
+          }
+        };
+        scheduleSlice(processHighlightBatch);
+      }
     }
 
     let renderSequence = 0;
@@ -4561,8 +4672,8 @@
       return result;
     }
 
-    function _extractVisibleNoteLines(text, maxLines = 4) {
-      let raw = String(text || "").replace(/\r\n?/g, "\n");
+    function _extractVisibleNoteLinesCore(rawText, maxLines) {
+      let raw = String(rawText || "").replace(/\r\n?/g, "\n");
       if (!raw.trim()) return [];
 
       let yamlTitle = "";
@@ -4594,6 +4705,42 @@
         if (cleanYaml) return [cleanYaml];
       }
       return [];
+    }
+
+    function _extractVisibleNoteLines(text, maxLines = 4) {
+      const str = String(text || "");
+      if (!str) return [];
+      const PREFIX_CAP = 16384;
+      if (str.length <= PREFIX_CAP) {
+        return _extractVisibleNoteLinesCore(str, maxLines);
+      }
+
+      let sliceEnd = PREFIX_CAP;
+      if (str.startsWith("---\n") || str.startsWith("---\r\n")) {
+        const fmEnd = str.indexOf("\n---", 4);
+        if (fmEnd !== -1 && fmEnd + 4 + PREFIX_CAP > sliceEnd) {
+          sliceEnd = Math.min(str.length, fmEnd + 4 + PREFIX_CAP);
+        }
+      }
+      const sliceLower = str.slice(0, sliceEnd).toLowerCase();
+      const lastOpen = sliceLower.lastIndexOf("<think>");
+      const lastClose = sliceLower.lastIndexOf("</think>");
+      if (lastOpen !== -1 && lastOpen > lastClose) {
+        const closeRel = str.slice(lastOpen + 7).search(/<\/think>/i);
+        if (closeRel !== -1) {
+          sliceEnd = Math.min(str.length, lastOpen + 7 + closeRel + 8 + PREFIX_CAP);
+        } else {
+          sliceEnd = str.length;
+        }
+      }
+
+      if (sliceEnd < str.length) {
+        const partial = _extractVisibleNoteLinesCore(str.slice(0, sliceEnd), maxLines);
+        if (partial.length >= maxLines || partial.join("").length >= 240) {
+          return partial;
+        }
+      }
+      return _extractVisibleNoteLinesCore(str, maxLines);
     }
 
     function extractTitleFromFirstLine(text) {
@@ -4722,6 +4869,10 @@
 
     function mirrorLegacyText(content) {
       const text = String(content == null ? "" : content);
+      if (text.length > 32768 && workspaceState && workspaceState.activeNoteId && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
+        safeRemoveStorage(LEGACY_TEXT_KEY);
+        return;
+      }
       const ok = safeSetStorage(LEGACY_TEXT_KEY, text);
       if (!ok && isQuotaExceededError(lastStorageError)) {
         safeRemoveStorage(LEGACY_TEXT_KEY);
@@ -4905,7 +5056,15 @@
       if (!noteId || typeof noteId !== "string") return false;
       hasPendingInputSave = false;
       const text = String(content == null ? "" : content);
-      syncNoteTitleFromContent(noteId, text, false);
+      const titleChanged = syncNoteTitleFromContent(noteId, text, false);
+      const prevStored = !volatileNoteContents.has(noteId) ? safeGetStorage(NOTE_CONTENT_PREFIX + noteId) : null;
+      if (prevStored !== null && prevStored === text && !titleChanged && safeGetStorage(WORKSPACE_STORAGE_KEY) !== null) {
+        if (volatileNoteContents.size === 0) storageWarned = false;
+        if (noteId === workspaceState.activeNoteId) {
+          mirrorLegacyText(text);
+        }
+        return true;
+      }
       const ok = safeSetStorage(NOTE_CONTENT_PREFIX + noteId, text);
       if (!ok) {
         volatileNoteContents.set(noteId, text);
@@ -6654,6 +6813,9 @@
         if (window.MathJax && window.MathJax.typesetClear) {
           try { window.MathJax.typesetClear([preview]); } catch (e) {}
         }
+        if (window.MathJax && typeof window.MathJax.texReset === "function") {
+          try { window.MathJax.texReset(); } catch (e) {}
+        }
         preview.innerHTML = '<div class="empty-state empty-state-compact"><div class="empty-state-title">Empty note</div></div>';
         findMatches = [];
         findCurrentIdx = -1;
@@ -6683,6 +6845,7 @@
 
         preview.innerHTML = DOMPurify.sanitize(raw, {
           ADD_ATTR: ["class", "target", "rel", "open", "data-tex", "disabled", "type", "checked", "align", "style"],
+          FORBID_TAGS: ["script", "iframe", "object", "embed", "form", "animate", "set", "animateMotion", "animateTransform"],
           FORBID_ATTR: ["id", "name"]
         });
         if (preview && typeof preview.querySelectorAll === "function") {
@@ -6694,7 +6857,7 @@
           });
         }
 
-        enhancePreview();
+        enhancePreview(sequence);
         if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
           previewShell.scrollTop = pendingRenderScrollTop;
         }
@@ -6704,53 +6867,97 @@
         if (window.MathJax && window.MathJax.typesetPromise) {
           tasks.push((async () => {
             try {
-              await window.MathJax.typesetPromise([preview]);
-              if (sequence !== renderSequence) return;
-              if (typeof preview.querySelectorAll === "function") {
-                preview.querySelectorAll("mjx-container").forEach(function(mjx) {
-                  sanitizeRenderedSvgContainer(mjx);
-                });
-                const untypesetNodes = Array.from(preview.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]"))
-                  .filter(el => typeof el.querySelector === "function" && !el.querySelector("mjx-container"));
-                for (const el of untypesetNodes) {
-                  const tex = el.getAttribute("data-tex") || "";
-                  const isDisplay = Boolean(el.classList && el.classList.contains("math-display"));
-                  let compiledNode = null;
-                  if (window.MathJax && typeof window.MathJax.tex2svgPromise === "function") {
-                    try { compiledNode = await window.MathJax.tex2svgPromise(tex, { display: isDisplay }); } catch (e) {}
-                  } else if (window.MathJax && typeof window.MathJax.tex2svg === "function") {
-                    try { compiledNode = window.MathJax.tex2svg(tex, { display: isDisplay }); } catch (e) {}
-                  }
-                  if (sequence !== renderSequence) return;
-                  if (compiledNode) {
-                    const copyBtn = el.querySelector(".math-copy-btn");
-                    Array.from(el.childNodes || []).forEach(child => {
-                      if (child !== copyBtn) el.removeChild(child);
-                    });
-                    el.insertBefore(compiledNode, copyBtn || null);
-                  } else {
-                    const fallbackErr = document.createElement("mjx-merror");
-                    fallbackErr.setAttribute("title", "LaTeX syntax error");
-                    fallbackErr.textContent = "LaTeX syntax error";
-                    el.appendChild(fallbackErr);
+              if (window.MathJax && typeof window.MathJax.texReset === "function") {
+                try { window.MathJax.texReset(); } catch (e) {}
+              }
+              const markMathContainerError = container => {
+                if (!container || typeof container.querySelector !== "function") return;
+                const svgErr = container.querySelector('[data-mml-node="merror"], [data-mjx-error], merror');
+                if (svgErr && !container.querySelector("mjx-merror")) {
+                  const errBadge = document.createElement("mjx-merror");
+                  const msg = svgErr.getAttribute("data-mjx-error") || svgErr.getAttribute("title") || "LaTeX syntax error";
+                  errBadge.setAttribute("title", msg);
+                  errBadge.textContent = msg;
+                  container.appendChild(errBadge);
+                }
+              };
+              const finalizeMathContainer = (mjx, reservedAppIds) => {
+                sanitizeRenderedSvgContainer(mjx, reservedAppIds);
+                markMathContainerError(mjx);
+              };
+
+              const reservedAppIds = collectReservedAppIds();
+              const MATH_SINGLE_PASS_LIMIT = 300;
+              const MATH_BATCH_SIZE = 450;
+              const mathHosts = typeof preview.querySelectorAll === "function"
+                ? Array.from(preview.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]"))
+                : [];
+              const untypesetNodes = [];
+
+              if (mathHosts.length <= MATH_SINGLE_PASS_LIMIT) {
+                await window.MathJax.typesetPromise([preview]);
+                if (sequence !== renderSequence) return;
+                if (typeof preview.querySelectorAll === "function") {
+                  preview.querySelectorAll("mjx-container").forEach(function(mjx) {
+                    finalizeMathContainer(mjx, reservedAppIds);
+                  });
+                  for (const el of mathHosts) {
+                    if (typeof el.querySelector === "function" && !el.querySelector("mjx-container")) {
+                      untypesetNodes.push(el);
+                    }
                   }
                 }
-                preview.querySelectorAll("mjx-container").forEach(function(mjx) {
-                  sanitizeRenderedSvgContainer(mjx);
-                });
-                preview.querySelectorAll("mjx-container").forEach(container => {
-                  if (typeof container.querySelector !== "function") return;
-                  const svgErr = container.querySelector('[data-mml-node="merror"], [data-mjx-error], merror');
-                  if (svgErr && !container.querySelector("mjx-merror")) {
-                    const errBadge = document.createElement("mjx-merror");
-                    const msg = svgErr.getAttribute("data-mjx-error") || svgErr.getAttribute("title") || "LaTeX syntax error";
-                    errBadge.setAttribute("title", msg);
-                    errBadge.textContent = msg;
-                    container.appendChild(errBadge);
+              } else {
+                for (let i = 0; i < mathHosts.length; i += MATH_BATCH_SIZE) {
+                  if (sequence !== renderSequence) return;
+                  const batch = mathHosts.slice(i, i + MATH_BATCH_SIZE);
+                  await window.MathJax.typesetPromise(batch);
+                  if (sequence !== renderSequence) return;
+                  for (const el of batch) {
+                    if (typeof el.querySelectorAll !== "function") continue;
+                    const rendered = el.querySelectorAll("mjx-container");
+                    if (rendered && rendered.length > 0) {
+                      rendered.forEach(mjx => finalizeMathContainer(mjx, reservedAppIds));
+                    } else {
+                      untypesetNodes.push(el);
+                    }
                   }
-                });
+                  if (i + MATH_BATCH_SIZE < mathHosts.length) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                  }
+                }
               }
-              const errors = preview.querySelectorAll("mjx-merror");
+
+              if (sequence !== renderSequence) return;
+              for (const el of untypesetNodes) {
+                const tex = el.getAttribute("data-tex") || "";
+                const isDisplay = Boolean(el.classList && el.classList.contains("math-display"));
+                let compiledNode = null;
+                if (window.MathJax && typeof window.MathJax.tex2svgPromise === "function") {
+                  try { compiledNode = await window.MathJax.tex2svgPromise(tex, { display: isDisplay }); } catch (e) {}
+                } else if (window.MathJax && typeof window.MathJax.tex2svg === "function") {
+                  try { compiledNode = window.MathJax.tex2svg(tex, { display: isDisplay }); } catch (e) {}
+                }
+                if (sequence !== renderSequence) return;
+                if (compiledNode) {
+                  const copyBtn = el.querySelector(".math-copy-btn");
+                  Array.from(el.childNodes || []).forEach(child => {
+                    if (child !== copyBtn) el.removeChild(child);
+                  });
+                  el.insertBefore(compiledNode, copyBtn || null);
+                  if (compiledNode.tagName && compiledNode.tagName.toLowerCase() === "mjx-container") {
+                    finalizeMathContainer(compiledNode, reservedAppIds);
+                  } else if (typeof compiledNode.querySelectorAll === "function") {
+                    compiledNode.querySelectorAll("mjx-container").forEach(mjx => finalizeMathContainer(mjx, reservedAppIds));
+                  }
+                } else {
+                  const fallbackErr = document.createElement("mjx-merror");
+                  fallbackErr.setAttribute("title", "LaTeX syntax error");
+                  fallbackErr.textContent = "LaTeX syntax error";
+                  el.appendChild(fallbackErr);
+                }
+              }
+              const errors = typeof preview.querySelectorAll === "function" ? preview.querySelectorAll("mjx-merror") : [];
               if (errors.length > 0) {
                 if (mathStatusDot) {
                   mathStatusDot.classList.add("error");
@@ -6892,11 +7099,6 @@
 
     function setActiveFileName(name) {
       activeFileName = name || "";
-      const pill = document.getElementById("activeFilePill");
-      if (pill) {
-        pill.textContent = activeFileName;
-        if (pill.classList) pill.classList.toggle("visible", Boolean(activeFileName));
-      }
       if (typeof document.title === "string") {
         document.title = activeFileName ? `${activeFileName} — ClarityPad` : "ClarityPad — The Apple-grade Math & Markdown Notebook for AI Outputs";
       }
@@ -6918,10 +7120,11 @@
         }
       });
       if (typeof clone.querySelectorAll === "function") {
+        const exportReservedAppIds = collectReservedAppIds();
         clone.querySelectorAll(".mermaid-viewport, mjx-container").forEach(function(container) {
-          sanitizeRenderedSvgContainer(container);
+          sanitizeRenderedSvgContainer(container, exportReservedAppIds);
         });
-        clone.querySelectorAll("script, iframe, object, embed, form, input, textarea, select, button, foreignObject style").forEach(function(el) {
+        clone.querySelectorAll("script, iframe, object, embed, form, input, textarea, select, button, animate, set, animateMotion, animateTransform, foreignObject style").forEach(function(el) {
           if (el && typeof el.remove === "function") el.remove();
         });
         clone.querySelectorAll("style").forEach(function(styleEl) {
@@ -7881,9 +8084,11 @@ ${bodyTex}
     function toggleFindBar(force) {
       const bar = document.getElementById("findBar");
       const inputEl = document.getElementById("findInput");
+      const btnEl = document.getElementById("findToggleBtn");
       if (!bar || !bar.classList) return;
       const open = force !== undefined ? force : !bar.classList.contains("open");
       bar.classList.toggle("open", open);
+      if (btnEl && btnEl.classList) btnEl.classList.toggle("active", open);
       if (open && inputEl) {
         inputEl.focus();
         if (typeof inputEl.select === "function") inputEl.select();
@@ -7944,33 +8149,63 @@ ${bodyTex}
     }
 
     let scrollUiQueued = false;
+    let lastScrollProgressText = "";
+    let lastTopBtnVisible = null;
     function updatePreviewScrollUi() {
       if (scrollUiQueued || !previewShell || typeof previewShell.scrollHeight !== "number") return;
       scrollUiQueued = true;
       window.requestAnimationFrame(() => {
         scrollUiQueued = false;
+        const scrollTop = previewShell.scrollTop;
         const maxScroll = previewShell.scrollHeight - previewShell.clientHeight;
-        const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, previewShell.scrollTop / maxScroll)) : 0;
-        const bar = document.getElementById("readingProgress");
-        if (bar && bar.style) bar.style.width = `${(ratio * 100).toFixed(1)}%`;
+        const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, scrollTop / maxScroll)) : 0;
+        const progressWidth = `${(ratio * 100).toFixed(1)}%`;
+        const showTopBtn = scrollTop > 360;
 
-        const topBtn = document.getElementById("backToTopBtn");
-        if (topBtn && topBtn.classList) topBtn.classList.toggle("visible", previewShell.scrollTop > 360);
-
-        const outlineLinks = Array.from(document.querySelectorAll("#outlineList .outline-item"));
-        if (outlineLinks.length && preview.querySelectorAll) {
-          const shellTop = previewShell.getBoundingClientRect ? previewShell.getBoundingClientRect().top : 0;
-          const headings = Array.from(preview.querySelectorAll("h1[id], h2[id], h3[id], h4[id]"));
-          let currentId = headings[0] ? headings[0].id : "";
-          for (const h of headings) {
-            if (!h.getBoundingClientRect) continue;
-            if (h.getBoundingClientRect().top - shellTop <= 48) {
-              currentId = h.id;
+        let nextActiveEntry = null;
+        if (cachedOutlineEntries.length > 0 && previewShell.getBoundingClientRect) {
+          const shellTop = previewShell.getBoundingClientRect().top;
+          const thresholdTop = shellTop + 48;
+          let lo = 0;
+          let hi = cachedOutlineEntries.length - 1;
+          let bestIdx = 0;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const headingEl = cachedOutlineEntries[mid].headingEl;
+            if (!headingEl || typeof headingEl.getBoundingClientRect !== "function") {
+              lo = mid + 1;
+              continue;
+            }
+            if (headingEl.getBoundingClientRect().top <= thresholdTop) {
+              bestIdx = mid;
+              lo = mid + 1;
             } else {
-              break;
+              hi = mid - 1;
             }
           }
-          outlineLinks.forEach(a => a.classList.toggle("active", a.getAttribute("data-target") === currentId));
+          nextActiveEntry = cachedOutlineEntries[bestIdx] || null;
+        }
+
+        if (progressWidth !== lastScrollProgressText) {
+          const bar = document.getElementById("readingProgress");
+          if (bar && bar.style) bar.style.width = progressWidth;
+          lastScrollProgressText = progressWidth;
+        }
+
+        if (showTopBtn !== lastTopBtnVisible) {
+          const topBtn = document.getElementById("backToTopBtn");
+          if (topBtn && topBtn.classList) topBtn.classList.toggle("visible", showTopBtn);
+          lastTopBtnVisible = showTopBtn;
+        }
+
+        if (nextActiveEntry !== cachedOutlineActiveEntry) {
+          if (cachedOutlineActiveEntry && cachedOutlineActiveEntry.linkEl && cachedOutlineActiveEntry.linkEl.classList) {
+            cachedOutlineActiveEntry.linkEl.classList.remove("active");
+          }
+          if (nextActiveEntry && nextActiveEntry.linkEl && nextActiveEntry.linkEl.classList) {
+            nextActiveEntry.linkEl.classList.add("active");
+          }
+          cachedOutlineActiveEntry = nextActiveEntry;
         }
       });
     }
@@ -8012,6 +8247,8 @@ ${bodyTex}
           btn.setAttribute("aria-pressed", String(syncScrollEnabled));
         }
       }
+      const valueEl = document.getElementById("syncScrollValue");
+      if (valueEl) valueEl.textContent = syncScrollEnabled ? "On" : "Off";
       showToast(syncScrollEnabled ? "Scroll sync enabled." : "Scroll sync paused.", 1800);
     }
 
@@ -8701,14 +8938,29 @@ ${bodyTex}
     }
 
     input.addEventListener("input", () => {
+      const len = input.value.length;
+      clearTimeout(window.__titleSyncTimer);
       if (workspaceState && workspaceState.activeNoteId) {
-        syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
+        if (len <= 20000) {
+          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
+        } else {
+          const targetId = workspaceState.activeNoteId;
+          window.__titleSyncTimer = setTimeout(() => {
+            if (workspaceState && workspaceState.activeNoteId === targetId) {
+              syncNoteTitleFromContent(targetId, input.value, true);
+            }
+          }, 180);
+        }
       }
       hasPendingInputSave = true;
       saveDot.classList.add("saving");
       clearTimeout(window.__inputTimer);
-      const delay = input.value.length > 20000 ? 420 : 220;
+      const delay = len > 350000 ? 850 : (len > 100000 ? 600 : (len > 20000 ? 380 : 220));
       window.__inputTimer = setTimeout(async () => {
+        clearTimeout(window.__titleSyncTimer);
+        if (workspaceState && workspaceState.activeNoteId && len > 20000) {
+          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, true);
+        }
         try {
           await renderPreview();
         } finally {
