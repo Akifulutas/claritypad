@@ -2483,8 +2483,104 @@ function runAllTests(htmlFilePath) {
       headings[2].id === "duplicate-heading-1";
   })();
 
+  // 10. Faz 4 — Backup core (human-readable collision-safe paths, incremental diff, retention, restore fidelity & pre-restore safety)
+  let faz4IncrementalAndRetentionOk = false;
+  let faz4RestoreFidelityOk = false;
+  const faz4Promise = (async () => {
+    const bBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const bVm = bootIdbSandbox({}, createMockIndexedDb(bBacking));
+    for (let i = 0; i < 60 && !bVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const B = bVm.sb.window.__clarityBackup;
+
+    // Seed 2 folders and 3 notes including colliding/illegal names
+    const f1 = bVm.sb.createFolder("CS101/Week:1?");
+    const f2 = bVm.sb.createFolder("Physics");
+    const n1 = bVm.sb.createNote(f1.id, { title: "CON", titleManual: true, content: "# Lecture 1\n$$E = mc^2$$" });
+    const n2 = bVm.sb.createNote(f1.id, { title: "CON", titleManual: true, content: "# Lecture 1 Duplicate\nAlpha body" });
+    const n3 = bVm.sb.createNote(f2.id, { title: "Optics.md", titleManual: true, kind: "markdown-file", sourceFileName: "Optics.md", content: "# Optics\nSnell's law" });
+    await bVm.sb.window.__waitStorageIdle();
+
+    const pathsMap = B.buildBackupNotePaths(bVm.sb.getWorkspaceState().folders, bVm.sb.getWorkspaceState().notes, false);
+    const p1 = pathsMap.get(n1.id);
+    const p2 = pathsMap.get(n2.id);
+    const p3 = pathsMap.get(n3.id);
+    const pathsSafeOk =
+      p1 === "notes/CS101/Week_1_/_CON.md" &&
+      p2 === "notes/CS101/Week_1_/_CON (2).md" &&
+      p3 === "notes/Physics/Optics.md";
+
+    const memProv = B.createMemoryBackupProvider("mem-1", "Test Memory");
+    await memProv.connect();
+
+    // Backup #1: all 3 notes written
+    const r1 = await B.runIncrementalBackup(memProv, { reason: "manual" });
+    // Backup #2: unchanged -> 0 written, 3 unchanged!
+    const r2 = await B.runIncrementalBackup(memProv, { reason: "manual" });
+    // Edit n1 and delete n3 -> Backup #3 writes ONLY 1 changed note and marks n3 deleted!
+    bVm.sb.saveNoteContent(n1.id, "# Lecture 1 Revised\n$$E = mc^2 + p^2 c^2$$");
+    bVm.sb.deleteNote(n3.id);
+    await bVm.sb.window.__waitStorageIdle();
+    const r3 = await B.runIncrementalBackup(memProv, { reason: "manual" });
+
+    // Retention policy check over 45 synthetic daily snapshots
+    const dayMs = 86400000;
+    const baseTs = Date.UTC(2026, 10, 27, 12, 0, 0);
+    const synthSnaps = Array.from({ length: 45 }, (_, idx) => ({
+      snapshotId: `snap_${idx}`,
+      timestamp: baseTs - idx * dayMs
+    }));
+    const ret = B.selectSnapshotsToRetain(synthSnaps, { keepRecent: 10, keepDaily: 7, keepWeekly: 4 });
+    const retentionOk = ret.keep.length === 21 && ret.prune.length === 24 && ret.keep[0].snapshotId === "snap_0";
+
+    const r3DeletedRec = r3.manifest.notes.find(n => n.id === n3.id);
+    faz4IncrementalAndRetentionOk =
+      pathsSafeOk &&
+      r1.writtenCount === 3 && r1.unchangedCount === 0 &&
+      r2.writtenCount === 0 && r2.unchangedCount === 3 &&
+      r3.writtenCount === 1 && r3.unchangedCount === 1 && r3.deletedCount === 1 &&
+      Boolean(r3DeletedRec && r3DeletedRec.deleted === true) &&
+      retentionOk;
+
+    // Now test Restore Fidelity from historical snapshot r1 (BEFORE n1 was edited & BEFORE n3 was deleted!)
+    const diffBefore = await B.computeSnapshotRestoreDiff(r1.manifest);
+    const diffAccurate = diffBefore.added.length === 1 && diffBefore.changed.length === 1 && diffBefore.deleted.length === 0;
+
+    // Add an extra local note before restore so Replace vs Merge & pre-restore safety backup are exercised
+    const extraLocal = bVm.sb.createNote(f2.id, { title: "LocalOnlyBeforeRestore", titleManual: true, content: "Must be saved in pre-restore safety backup" });
+    await bVm.sb.window.__waitStorageIdle();
+
+    // Merge restore from r1: restores n3 and reverts n1, while keeping extraLocal!
+    await B.restoreFromBackupSnapshot(memProv, r1.manifest, { mode: "merge" });
+    await bVm.sb.window.__waitStorageIdle();
+    const afterMerge = bVm.sb.getWorkspaceState();
+    const mergeOk =
+      afterMerge.notes.some(n => n.id === extraLocal.id) &&
+      afterMerge.notes.some(n => n.id === n3.id) &&
+      (await bVm.sb.getNoteContentAsync(n1.id)).includes("# Lecture 1\n$$E = mc^2$$") &&
+      (await bVm.sb.getNoteContentAsync(n3.id)).includes("Snell's law");
+
+    // Replace restore from r1: exact match of r1 (folders, notes, order, titles, contents) + safety backup captured!
+    await B.restoreFromBackupSnapshot(memProv, r1.manifest, { mode: "replace" });
+    await bVm.sb.window.__waitStorageIdle();
+    const afterReplace = bVm.sb.getWorkspaceState();
+    const safetySnap = bVm.sb.window.__lastPreRestoreSafetyBackup;
+    const replaceExactOk =
+      afterReplace.folders.length === 2 &&
+      afterReplace.notes.length === 3 &&
+      !afterReplace.notes.some(n => n.id === extraLocal.id) &&
+      afterReplace.notes.find(n => n.id === n1.id).order === 0 &&
+      afterReplace.notes.find(n => n.id === n2.id).order === 1 &&
+      afterReplace.notes.find(n => n.id === n3.id).title === "Optics.md" &&
+      (await bVm.sb.getNoteContentAsync(n1.id)) === "# Lecture 1\n$$E = mc^2$$" &&
+      (await bVm.sb.getNoteContentAsync(n2.id)) === "# Lecture 1 Duplicate\nAlpha body" &&
+      (await bVm.sb.getNoteContentAsync(n3.id)) === "# Optics\nSnell's law" &&
+      Boolean(safetySnap && safetySnap.contents && safetySnap.contents[extraLocal.id] === "Must be saved in pre-restore safety backup");
+
+    faz4RestoreFidelityOk = diffAccurate && mergeOk && replaceExactOk;
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -2507,6 +2603,8 @@ function runAllTests(htmlFilePath) {
     test("Save is decoupled from renderPreview, uses separate debounce, flushes on visibilitychange, and avoids content read-back", faz2DecoupledSaveOk);
     test("importMarkdownFiles preserves subfolder hierarchy via webkitRelativePath and supports mid-import cancellation", faz2FolderAndCancelImportOk);
     test("splitMarkdownBlocks keeps frontmatter, fences, display math, LaTeX envs, think cards & tables atomic and tracks macros/headings", faz3BlockSplitterOk);
+    test("Backup core produces collision-safe readable paths, skips unchanged notes incrementally, marks deletions, and enforces snapshot retention", faz4IncrementalAndRetentionOk);
+    test("Backup restore reproduces exact folders, notes, order, titles & contents in Replace/Merge modes with automatic pre-restore safety backup", faz4RestoreFidelityOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

@@ -1457,5 +1457,127 @@ export function buildTier2Tests({ fixturesDir }) {
         }
       },
     },
+    {
+      id: 'T2-F9-01',
+      tier: 2,
+      feature: 'F9',
+      title: 'Liquid Glass Backup UI, encrypted AES-GCM ZIP round-trip, wrong passphrase guard, diff preview, and exact restore across reload',
+      async run({ createPage, baseUrl }) {
+        const { app, close } = await createPage();
+        try {
+          await app.open(baseUrl);
+          await app.waitForLibraries(15000);
+
+          // 1. Seed 2 folders and 3 ordered notes
+          await app.createTextNote({ title: 'First Note', newFolderName: 'Research', from: 'empty' });
+          await app.typeInEditor('# First Note\n\nQuantum derivation $$\\hbar \\omega$$');
+          await app.createTextNote({ title: 'Second Note', folderName: 'Research', from: 'sidebar' });
+          await app.typeInEditor('# Second Note\n\nSecond body content');
+          await app.createTextNote({ title: 'Archive Doc', newFolderName: 'Archive', from: 'sidebar' });
+          await app.typeInEditor('# Archive Doc\n\nArchived theorem proof.');
+          await app.waitForSaveIdle();
+
+          // 2. Open Backup Panel via #moreMenu, verify Liquid Glass modal & zero <select>
+          await app.clickMoreMenuItem('Backup');
+          await app.page.waitFor(() => document.getElementById('backupBackdrop')?.classList.contains('open'), {
+            timeoutMs: 3000,
+            label: '#backupBackdrop open',
+          });
+          await app.assertZeroSelects('#backupModal');
+
+          // Check iCloud Drive guidance displays macOS subfolder instruction
+          await app.click('#backupProviderTabs [data-provider="icloud-drive"]', 'iCloud Drive tab');
+          const icloudHint = await app.page.evaluate(() => document.getElementById('backupTargetHint')?.textContent || '');
+          assert.ok(icloudHint.toLowerCase().includes('subfolder') || icloudHint.toLowerCase().includes('icloud drive'), `Expected iCloud subfolder guidance, got: ${icloudHint}`);
+
+          // 3. Create encrypted AES-GCM ZIP backup via fflate, mutate workspace, verify wrong passphrase rejects safely, then restore exact workspace!
+          const roundTrip = await app.page.evaluate(async () => {
+            const B = window.__clarityBackup;
+            const origWs = getWorkspaceState();
+            const zipProv = B.providers.get('local-zip');
+            zipProv.clear();
+            const backupRes = await B.runIncrementalBackup(zipProv, {
+              reason: 'zip-e2e',
+              encrypted: true,
+              passphrase: 'correct-horse-battery',
+              skipRetention: true,
+            });
+            const zipBytes = zipProv.exportZipBytes();
+
+            // Verify raw zip entries are actually encrypted (.md.enc containing AES-GCM, NOT plaintext!)
+            zipProv.clear();
+            const loadedPaths = zipProv.loadZipBytes(zipBytes);
+            const encSamplePath = loadedPaths.find(p => p.endsWith('.md.enc'));
+            const encSampleRaw = encSamplePath ? await zipProv.readFile(encSamplePath) : '';
+            const actuallyEncrypted = Boolean(encSampleRaw.includes('"AES-GCM"') && !encSampleRaw.includes('Quantum derivation'));
+
+            // Mutate current workspace: add a stray note & delete Research folder
+            const researchFld = origWs.folders.find(f => f.name === 'Research');
+            deleteFolder(researchFld.id);
+            await window.__waitStorageIdle();
+            const mutatedCount = getWorkspaceState().notes.length;
+
+            // Load snapshot & compute diff preview
+            const snaps = await B.listBackupSnapshots(zipProv);
+            const diff = await B.computeSnapshotRestoreDiff(snaps[0]);
+
+            // Wrong passphrase must reject cleanly without mutating workspace!
+            let wrongPassError = '';
+            try {
+              await B.restoreFromBackupSnapshot(zipProv, snaps[0], { mode: 'replace', passphrase: 'wrong-password' });
+            } catch (err) {
+              wrongPassError = err.message || String(err);
+            }
+            const countAfterWrongPass = getWorkspaceState().notes.length;
+
+            // Correct passphrase restores exact folders, notes, order, titles & content!
+            await B.restoreFromBackupSnapshot(zipProv, snaps[0], { mode: 'replace', passphrase: 'correct-horse-battery' });
+            await window.__waitStorageIdle();
+            const restoredWs = getWorkspaceState();
+            const firstNote = restoredWs.notes.find(n => n.title === 'First Note');
+            const firstBody = firstNote ? await getNoteContentAsync(firstNote.id) : '';
+
+            return {
+              writtenCount: backupRes.writtenCount,
+              zipByteLen: zipBytes.byteLength,
+              actuallyEncrypted,
+              mutatedCount,
+              diffAdded: diff.added.length,
+              wrongPassError,
+              countAfterWrongPass,
+              restoredFolders: restoredWs.folders.map(f => f.name),
+              restoredNotes: restoredWs.notes.map(n => ({ title: n.title, order: n.order })),
+              firstBody,
+              hasSafetyBackup: Boolean(window.__lastPreRestoreSafetyBackup && window.__lastPreRestoreSafetyBackup.manifest),
+            };
+          });
+
+          assert.equal(roundTrip.writtenCount, 3);
+          assert.ok(roundTrip.zipByteLen > 300, 'Expected non-empty ZIP archive');
+          assert.equal(roundTrip.actuallyEncrypted, true, 'Encrypted ZIP notes must store AES-GCM ciphertext, not plaintext');
+          assert.equal(roundTrip.mutatedCount, 1);
+          assert.equal(roundTrip.diffAdded, 2, 'Diff preview should report 2 missing notes to add back');
+          assert.ok(/passphrase|decrypt/i.test(roundTrip.wrongPassError), `Expected passphrase error, got: ${roundTrip.wrongPassError}`);
+          assert.equal(roundTrip.countAfterWrongPass, 1, 'Failed decryption must not alter existing workspace');
+          assert.deepEqual(roundTrip.restoredFolders, ['Research', 'Archive']);
+          assert.equal(roundTrip.restoredNotes.length, 3);
+          assert.ok(roundTrip.firstBody.includes('Quantum derivation'));
+          assert.equal(roundTrip.hasSafetyBackup, true, 'Pre-restore safety backup must be captured automatically');
+
+          // Close modal with Escape and reload to verify restored state persisted in IndexedDB
+          await app.pressShortcut('Escape');
+          assert.equal(await app.page.evaluate(() => document.getElementById('backupBackdrop')?.classList.contains('open')), false);
+          await app.reload();
+          const foldersAfterReload = (await app.getFolders()).map(f => f.name);
+          assert.deepEqual(foldersAfterReload, ['Research', 'Archive']);
+          await app.selectFolder('Research');
+          const notesAfterReload = (await app.getNotes()).map(n => n.title);
+          assert.deepEqual(notesAfterReload, ['First Note', 'Second Note']);
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
+      },
+    },
   ];
 }

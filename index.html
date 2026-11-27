@@ -14,6 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous"></script>
   <script id="mermaid-script" defer src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
   <script id="hljs-script" defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
+  <script id="fflate-script" defer src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js" integrity="sha384-DT0Ls0mO7JmjTnT+oBuMhEJzYJO1zUqzuuMXNdnOmOQRIpN2BgSjvBV/j50NngIT" crossorigin="anonymous"></script>
 
   <script>
     window.MathJax = {
@@ -2160,6 +2161,330 @@
       transition: width 0.12s ease-out;
     }
 
+    /* Backup & Restore Modal (Liquid Glass, Law 4 Zero Double-Nesting, Zero native dropdowns) */
+    .backup-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 1030;
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: none;
+      place-items: center;
+      padding: 20px;
+    }
+
+    .backup-backdrop.open {
+      display: grid;
+    }
+
+    .backup-panel {
+      width: 100%;
+      max-width: min(640px, 100%);
+      max-height: min(86vh, 760px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 22px;
+      background: var(--glass-surface-raised);
+      border: 1px solid var(--glass-border-strong);
+      box-shadow: inset 0 1px 1px 0 var(--glass-border-specular), var(--shadow-floating);
+      color: var(--text-primary);
+      overflow: hidden;
+    }
+
+    .backup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px 14px;
+      border-bottom: 1px solid var(--glass-border);
+      flex-shrink: 0;
+    }
+
+    .backup-header-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .backup-header-title h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .backup-status-badge {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .backup-status-badge.ok {
+      background: var(--status-success-bg);
+      color: var(--status-success-ink);
+    }
+
+    .backup-status-badge.busy {
+      background: var(--status-warning-bg);
+      color: var(--status-warning-ink);
+    }
+
+    .backup-status-badge.err {
+      background: var(--status-error-bg);
+      color: var(--status-error-ink);
+    }
+
+    .backup-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 16px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .backup-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 14px;
+      border-top: 1px solid var(--glass-border);
+    }
+
+    .backup-section:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .backup-section-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-tertiary);
+    }
+
+    .backup-pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .backup-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 9999px;
+      border: 1px solid var(--glass-border-strong);
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .backup-pill:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+    }
+
+    .backup-pill.active {
+      background: var(--accent-surface);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+    }
+
+    .backup-pill.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .backup-pill.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .backup-pill.danger {
+      color: var(--status-error-ink);
+      border-color: color-mix(in srgb, var(--status-error) 35%, transparent);
+      background: var(--status-error-bg);
+    }
+
+    .backup-pill:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .backup-meta-line {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      margin: 0;
+    }
+
+    .backup-banner {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.48;
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      color: var(--text-primary);
+    }
+
+    .backup-banner.error {
+      background: var(--status-error-bg);
+      color: var(--status-error-ink);
+    }
+
+    .backup-banner.warning {
+      background: var(--status-warning-bg);
+      color: var(--status-warning-ink);
+    }
+
+    .backup-banner.success {
+      background: var(--status-success-bg);
+      color: var(--status-success-ink);
+    }
+
+    .backup-banner[hidden] {
+      display: none !important;
+    }
+
+    .backup-field-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .backup-text-input {
+      flex: 1;
+      min-width: 180px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-input);
+      color: var(--text-primary);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .backup-text-input:focus {
+      border-color: var(--accent);
+    }
+
+    .backup-num-input {
+      width: 64px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 9px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-input);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    .backup-retention-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .backup-retention-grid label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .backup-snapshot-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+
+    .backup-snapshot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+      font-size: 12.5px;
+    }
+
+    .backup-snapshot-row.selected {
+      background: var(--accent-surface);
+    }
+
+    .backup-snapshot-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .backup-snapshot-info strong {
+      font-weight: 650;
+      color: var(--text-primary);
+    }
+
+    .backup-snapshot-info span {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .backup-diff-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .diff-chip {
+      padding: 2px 9px;
+      border-radius: 9999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .diff-chip.add { background: var(--status-success-bg); color: var(--status-success-ink); }
+    .diff-chip.mod { background: var(--status-warning-bg); color: var(--status-warning-ink); }
+    .diff-chip.del { background: var(--status-error-bg); color: var(--status-error-ink); }
+
+    .backup-diff-samples {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin: 0;
+      padding-left: 16px;
+      max-height: 92px;
+      overflow-y: auto;
+    }
+
     /* Command Palette (Cmd+K) */
     .cmd-backdrop {
       position: fixed;
@@ -2698,7 +3023,7 @@
       .app-header, .pane.input-pane, .pane-title, .show-editor, .undo-toast, .cmd-backdrop,
       .code-copy-btn, .math-copy-btn, .mermaid-actions, .heading-anchor, .outline-drawer,
       .find-bar, .reading-progress, .back-to-top, .diagram-modal-backdrop, .drop-overlay,
-      #workspaceEmptyState, #folderEmptyState, .modal-backdrop,
+      #workspaceEmptyState, #folderEmptyState, .modal-backdrop, .backup-backdrop, .import-progress-bar,
       #librarySidebar, .library-sidebar, .sidebar-backdrop, #moveNotePopover, .row-menu, #libraryToggleBtn, #newFolderBtn {
         display: none !important;
       }
@@ -2793,6 +3118,10 @@
               <button id="storageInfoBtn" type="button" onclick="refreshStorageEstimate(true)" title="Inspect local browser storage usage and persistence" aria-label="Storage status">
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg><span>Storage</span></span>
                 <span class="menu-value" id="storageEstimateValue">Local</span>
+              </button>
+              <button id="backupMenuBtn" type="button" onclick="openBackupPanel()" title="Configure local, iCloud Drive, or cloud backup & restore" aria-label="Backup and Restore">
+                <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg><span>Backup</span></span>
+                <span class="menu-value" id="backupMenuStatusValue">Off</span>
               </button>
               <button id="importFolderMenuBtn" type="button" onclick="triggerFolderImport()" title="Import a folder of Markdown files preserving subfolders" aria-label="Import Folder">
                 <span class="menu-row-main"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg><span>Import Folder</span></span>
@@ -2934,6 +3263,7 @@
   </div>
   <input type="file" id="fileInput" accept=".md,.markdown,.mkd,.txt,text/markdown,text/plain" multiple hidden />
   <input type="file" id="folderInput" webkitdirectory directory multiple hidden />
+  <input type="file" id="backupZipInput" accept=".zip,application/zip" hidden />
 
   <!-- Row Action Menu & Move Note Popover (Zero native dropdown elements) -->
   <div class="row-menu" id="rowActionMenu" role="menu" aria-label="Note actions" hidden></div>
@@ -2980,6 +3310,87 @@
     </div>
   </div>
 
+  <!-- Backup & Restore Liquid Glass Modal -->
+  <div class="backup-backdrop" id="backupBackdrop" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle" onclick="closeBackupPanel()">
+    <div class="backup-panel" id="backupModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="backupModalTitle">Backup &amp; Restore</h2>
+          <span class="backup-status-badge" id="backupStatusBadge">Not configured</span>
+        </div>
+        <button type="button" class="icon-btn" id="backupCloseBtn" onclick="closeBackupPanel()" aria-label="Close backup panel">✕</button>
+      </div>
+
+      <div class="backup-body">
+        <div class="backup-banner" id="backupFeedbackBanner" hidden></div>
+
+        <!-- 1. Destination Target -->
+        <div class="backup-section">
+          <div class="backup-section-title">Destination</div>
+          <div class="backup-pill-row" id="backupProviderTabs">
+            <button type="button" class="backup-pill" data-provider="local-fs" onclick="selectBackupTarget('local-fs')">Local Folder</button>
+            <button type="button" class="backup-pill" data-provider="icloud-drive" onclick="selectBackupTarget('icloud-drive')">iCloud Drive</button>
+            <button type="button" class="backup-pill" data-provider="local-zip" onclick="selectBackupTarget('local-zip')">ZIP Archive</button>
+            <button type="button" class="backup-pill" data-provider="google-drive" onclick="selectBackupTarget('google-drive')">Google Drive</button>
+          </div>
+          <p class="backup-meta-line" id="backupTargetHint">Choose a local folder, iCloud Drive subfolder, ZIP archive, or opt-in Google Drive backup.</p>
+          <div class="backup-pill-row" id="backupConnectActions">
+            <button type="button" class="backup-pill primary" id="backupConnectBtn" onclick="connectActiveBackupProvider()">Choose Folder</button>
+            <button type="button" class="backup-pill" id="backupReconnectBtn" onclick="reauthorizeActiveBackupProvider()" hidden>Grant Permission</button>
+            <button type="button" class="backup-pill primary" id="backupNowBtn" onclick="runBackupNow()" disabled>Backup Now</button>
+            <button type="button" class="backup-pill" id="backupZipExportBtn" onclick="exportBackupZipNow()">Download ZIP</button>
+            <button type="button" class="backup-pill" id="backupZipImportBtn" onclick="triggerZipRestorePicker()">Restore from ZIP</button>
+          </div>
+          <p class="backup-meta-line" id="backupLastSummary">Last backup: Never · Storage: checking…</p>
+        </div>
+
+        <!-- 2. Schedule, Retention & Optional AES-GCM Encryption -->
+        <div class="backup-section">
+          <div class="backup-section-title">Auto-Backup &amp; Retention</div>
+          <div class="backup-pill-row" id="backupIntervalPills">
+            <span class="backup-meta-line">Auto-backup:</span>
+            <button type="button" class="backup-pill" data-interval="0" onclick="setBackupIntervalMinutes(0)">Off</button>
+            <button type="button" class="backup-pill" data-interval="5" onclick="setBackupIntervalMinutes(5)">5 min</button>
+            <button type="button" class="backup-pill" data-interval="15" onclick="setBackupIntervalMinutes(15)">15 min</button>
+            <button type="button" class="backup-pill" data-interval="30" onclick="setBackupIntervalMinutes(30)">30 min</button>
+          </div>
+          <div class="backup-retention-grid">
+            <label>Recent <input type="number" class="backup-num-input" id="backupKeepRecent" min="1" max="100" value="10" onchange="updateBackupRetentionFromUi()" /></label>
+            <label>Daily <input type="number" class="backup-num-input" id="backupKeepDaily" min="0" max="60" value="7" onchange="updateBackupRetentionFromUi()" /></label>
+            <label>Weekly <input type="number" class="backup-num-input" id="backupKeepWeekly" min="0" max="52" value="4" onchange="updateBackupRetentionFromUi()" /></label>
+          </div>
+          <div class="backup-field-row">
+            <button type="button" class="backup-pill" id="backupEncryptToggle" aria-pressed="false" onclick="toggleBackupEncryption()">Encryption: Off</button>
+            <input type="password" class="backup-text-input" id="backupPassphraseInput" placeholder="Passphrase (AES-GCM, never stored)" autocomplete="off" hidden />
+          </div>
+        </div>
+
+        <!-- 3. Snapshots & Diff-Preview Restore -->
+        <div class="backup-section">
+          <div class="backup-section-title">Snapshots &amp; Restore</div>
+          <div class="backup-pill-row">
+            <button type="button" class="backup-pill" id="backupRefreshSnapshotsBtn" onclick="refreshBackupSnapshots()">Refresh List</button>
+            <button type="button" class="backup-pill" id="backupRestoreSafetyBtn" onclick="previewLocalSafetyBackup()" hidden>Inspect Pre-Restore Safety Backup</button>
+          </div>
+          <ul class="backup-snapshot-list" id="backupSnapshotList">
+            <li class="backup-meta-line">No snapshots loaded yet.</li>
+          </ul>
+          <div id="backupDiffPanel" hidden>
+            <p class="backup-meta-line" id="backupDiffHeading">Restore preview</p>
+            <div class="backup-diff-summary" id="backupDiffCounts"></div>
+            <ul class="backup-diff-samples" id="backupDiffSamples"></ul>
+            <p class="backup-meta-line">An automatic safety backup of your current workspace is taken before applying any restore.</p>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill primary" id="backupRestoreMergeBtn" onclick="applySelectedSnapshotRestore('merge')">Merge Into Workspace</button>
+              <button type="button" class="backup-pill danger" id="backupRestoreReplaceBtn" onclick="applySelectedSnapshotRestore('replace')">Replace Entire Workspace</button>
+              <button type="button" class="backup-pill" onclick="clearBackupDiffPreview()">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Command + K Floating Palette -->
   <div class="cmd-backdrop" id="cmdBackdrop" onclick="toggleCommandPalette(false)">
     <div class="cmd-palette" onclick="event.stopPropagation()">
@@ -3004,6 +3415,10 @@
         <div class="cmd-item" onclick="executeCmd('import-folder')">
           <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg> Import Folder (Preserve Subfolders)</span>
           <span class="cmd-shortcut">Bulk</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('open-backup')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Backup &amp; Restore</span>
+          <span class="cmd-shortcut">Local / Cloud</span>
         </div>
         <div class="cmd-item" data-requires-note="true" onclick="executeCmd('toggle-outline')">
           <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Toggle Document Outline</span>
@@ -6878,6 +7293,9 @@
           }
         } catch (e) {}
         await refreshStorageEstimate(false);
+        if (typeof loadBackupSettingsAndHandles === "function") {
+          await loadBackupSettingsAndHandles().catch(() => {});
+        }
       })();
 
       return { backend: "indexeddb" };
@@ -12625,6 +13043,7 @@ ${bodyTex}
       if (cmd === 'toggle-sidebar') { toggleLibrarySidebar(); return; }
       if (cmd === 'open-file') { triggerFileOpen(); return; }
       if (cmd === 'import-folder') { triggerFolderImport(); return; }
+      if (cmd === 'open-backup') { openBackupPanel(); return; }
       if (cmd === 'toggle-theme') { toggleTheme(); return; }
       if (!hasNote) return;
       if (cmd === 'toggle-outline') toggleOutline();
@@ -12715,6 +13134,11 @@ ${bodyTex}
         const diagramModalEl = document.getElementById("diagramModal");
         if (diagramModalEl && diagramModalEl.classList && diagramModalEl.classList.contains("open")) {
           closeDiagramModal();
+          return;
+        }
+        const backupBackdropEl = document.getElementById("backupBackdrop");
+        if (backupBackdropEl && backupBackdropEl.classList && backupBackdropEl.classList.contains("open")) {
+          closeBackupPanel();
           return;
         }
         const cmdBackdropEl = document.getElementById("cmdBackdrop");
@@ -12950,8 +13374,1756 @@ ${bodyTex}
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") {
           flushActiveNoteSave(true);
+          if (typeof triggerVisibilityBackupIfDirty === "function") {
+            triggerVisibilityBackupIfDirty();
+          }
         }
       });
+    }
+
+    // =========================================================================
+    // BACKUP CORE, CRYPTO, SNAPSHOT RETENTION & LOCAL / ICLOUD / ZIP PROVIDERS (Faz 4)
+    // =========================================================================
+    const CLARITY_APP_VERSION = "6.2.0";
+    const BACKUP_SCHEMA_VERSION = 1;
+    const BACKUP_SETTINGS_KEY = "backupSettings";
+    const BACKUP_LAST_MANIFEST_KEY = "lastBackupManifest";
+    const BACKUP_SAFETY_SNAPSHOT_KEY = "preRestoreSafetySnapshot";
+
+    const backupState = {
+      activeTarget: "local-fs",
+      intervalMinutes: 0,
+      retention: { keepRecent: 10, keepDaily: 7, keepWeekly: 4 },
+      encryptionEnabled: false,
+      lastBackupAt: null,
+      lastBackupSummary: "",
+      lastBackupWorkspaceFingerprint: "",
+      busy: false,
+      connectedProviderId: null,
+      connectedLabel: "",
+      needsPermission: false,
+      snapshots: [],
+      selectedSnapshot: null,
+      selectedSnapshotProvider: null,
+      selectedSnapshotContents: null, // populated for ZIP or local safety restore
+      selectedDiff: null,
+      hasLocalSafetySnapshot: false,
+      autoTimer: null
+    };
+
+    const backupProviders = new Map();
+
+    function encodeUtf8Bytes(str) {
+      const s = String(str == null ? "" : str);
+      if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
+      const out = [];
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i);
+        if (c < 0x80) out.push(c);
+        else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+        else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+          const c2 = s.charCodeAt(++i);
+          const cp = 0x10000 + (((c & 0x3ff) << 10) | (c2 & 0x3ff));
+          out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        } else {
+          out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+      }
+      return new Uint8Array(out);
+    }
+
+    function decodeUtf8Bytes(bytes) {
+      const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+      if (typeof TextDecoder !== "undefined") return new TextDecoder().decode(u8);
+      let out = "";
+      for (let i = 0; i < u8.length; i++) out += String.fromCharCode(u8[i]);
+      return out;
+    }
+
+    function bytesToBase64(bytes) {
+      const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < u8.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+      }
+      return typeof btoa === "function" ? btoa(bin) : Buffer.from(u8).toString("base64");
+    }
+
+    function base64ToBytes(b64) {
+      if (typeof atob === "function") {
+        const bin = atob(String(b64 || ""));
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+      return new Uint8Array(Buffer.from(String(b64 || ""), "base64"));
+    }
+
+    // Pure-JS RFC 6234 SHA-256 fallback (for file:// or environments without crypto.subtle)
+    const SHA256_K = new Uint32Array([
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ]);
+
+    function sha256PureJsHex(u8) {
+      const len = u8.length;
+      const bitLen = len * 8;
+      const paddedLen = Math.ceil((len + 9) / 64) * 64;
+      const buf = new Uint8Array(paddedLen);
+      buf.set(u8);
+      buf[len] = 0x80;
+      const view = new DataView(buf.buffer);
+      view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+      view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+      let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+      let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+      const w = new Uint32Array(64);
+
+      for (let off = 0; off < paddedLen; off += 64) {
+        for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+        for (let i = 16; i < 64; i++) {
+          const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+          const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+        for (let i = 0; i < 64; i++) {
+          const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+          const ch = (e & f) ^ (~e & g);
+          const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+          const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+          const maj = (a & b) ^ (a & c) ^ (b & c);
+          const temp2 = (S0 + maj) >>> 0;
+          h = g; g = f; f = e; e = (d + temp1) >>> 0;
+          d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+        h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+      }
+      return [h0, h1, h2, h3, h4, h5, h6, h7].map(v => v.toString(16).padStart(8, "0")).join("");
+    }
+
+    async function sha256Hex(textOrBytes) {
+      const u8 = textOrBytes instanceof Uint8Array ? textOrBytes : encodeUtf8Bytes(textOrBytes);
+      const subtle = (typeof crypto !== "undefined" && crypto && crypto.subtle)
+        || (typeof window !== "undefined" && window.crypto && window.crypto.subtle);
+      if (subtle && typeof subtle.digest === "function") {
+        try {
+          const digest = await subtle.digest("SHA-256", u8);
+          const arr = new Uint8Array(digest);
+          let hex = "";
+          for (let i = 0; i < arr.length; i++) hex += arr[i].toString(16).padStart(2, "0");
+          return hex;
+        } catch (e) {}
+      }
+      return sha256PureJsHex(u8);
+    }
+
+    function getWebCrypto() {
+      if (typeof crypto !== "undefined" && crypto && crypto.subtle && typeof crypto.getRandomValues === "function") {
+        return crypto;
+      }
+      if (typeof window !== "undefined" && window.crypto && window.crypto.subtle && typeof window.crypto.getRandomValues === "function") {
+        return window.crypto;
+      }
+      return null;
+    }
+
+    async function deriveAesGcmKey(passphrase, saltBytes, iterations = 210000) {
+      const wc = getWebCrypto();
+      if (!wc) throw new Error("WebCrypto AES-GCM encryption requires a secure context (HTTPS or localhost).");
+      const keyMaterial = await wc.subtle.importKey(
+        "raw",
+        encodeUtf8Bytes(passphrase),
+        { name: "PBKDF2" },
+        false,
+        ["deriveKey"]
+      );
+      return wc.subtle.deriveKey(
+        { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function encryptBackupText(plainText, passphrase) {
+      if (!passphrase || typeof passphrase !== "string") {
+        throw new Error("Passphrase is required for encrypted backup.");
+      }
+      const wc = getWebCrypto();
+      if (!wc) throw new Error("WebCrypto AES-GCM is unavailable in this environment.");
+      const salt = wc.getRandomValues(new Uint8Array(16));
+      const iv = wc.getRandomValues(new Uint8Array(12));
+      const iterations = 210000;
+      const key = await deriveAesGcmKey(passphrase, salt, iterations);
+      const cipherBuf = await wc.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        encodeUtf8Bytes(plainText)
+      );
+      return JSON.stringify({
+        v: 1,
+        alg: "AES-GCM",
+        kdf: "PBKDF2-SHA256",
+        iter: iterations,
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ct: bytesToBase64(new Uint8Array(cipherBuf))
+      });
+    }
+
+    async function decryptBackupText(envelopeText, passphrase) {
+      if (!passphrase || typeof passphrase !== "string") {
+        throw new Error("Enter the backup passphrase to decrypt this snapshot.");
+      }
+      let env;
+      try {
+        env = typeof envelopeText === "string" ? JSON.parse(envelopeText) : envelopeText;
+      } catch (e) {
+        throw new Error("Encrypted backup payload is malformed.");
+      }
+      if (!env || env.alg !== "AES-GCM" || !env.salt || !env.iv || !env.ct) {
+        throw new Error("Unsupported encrypted backup format.");
+      }
+      const wc = getWebCrypto();
+      if (!wc) throw new Error("WebCrypto AES-GCM is unavailable in this environment.");
+      const salt = base64ToBytes(env.salt);
+      const iv = base64ToBytes(env.iv);
+      const ct = base64ToBytes(env.ct);
+      const iter = Number(env.iter) || 210000;
+      const key = await deriveAesGcmKey(passphrase, salt, iter);
+      try {
+        const plainBuf = await wc.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+        return decodeUtf8Bytes(new Uint8Array(plainBuf));
+      } catch (e) {
+        throw new Error("Incorrect passphrase or corrupted encrypted backup.");
+      }
+    }
+
+    const WINDOWS_RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+    function sanitizeBackupSegment(raw, fallback = "Untitled") {
+      let s = String(raw == null ? "" : raw)
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .replace(/[<>:"/\\|?*]/g, "_")
+        .replace(/\s+/g, " ")
+        .replace(/^[.\s]+|[.\s]+$/g, "");
+      if (!s) s = fallback;
+      if (WINDOWS_RESERVED_NAMES.test(s)) s = "_" + s;
+      if (s.length > 96) s = s.slice(0, 96).trim() || fallback;
+      return s;
+    }
+
+    function buildBackupNotePaths(folders, notes, encrypted = false) {
+      const folderMap = new Map((folders || []).map(f => [f.id, f.name || "Notes"]));
+      const usedPaths = new Set();
+      const pathByNoteId = new Map();
+      const ext = encrypted ? ".md.enc" : ".md";
+
+      for (let i = 0; i < (notes || []).length; i++) {
+        const n = notes[i];
+        const rawFolder = folderMap.get(n.folderId) || "Notes";
+        const folderParts = String(rawFolder)
+          .replace(/\\/g, "/")
+          .split("/")
+          .map(seg => sanitizeBackupSegment(seg, "Notes"))
+          .filter(Boolean);
+        const dirRel = folderParts.length > 0 ? folderParts.join("/") : "Notes";
+
+        let baseTitle = String(n.title || "Untitled").replace(/\.(md|markdown|mkd|txt)$/i, "");
+        baseTitle = sanitizeBackupSegment(baseTitle, "Untitled");
+
+        let candidate = `notes/${dirRel}/${baseTitle}${ext}`;
+        let candidateKey = candidate.toLowerCase();
+        let suffix = 2;
+        while (usedPaths.has(candidateKey)) {
+          candidate = `notes/${dirRel}/${baseTitle} (${suffix})${ext}`;
+          candidateKey = candidate.toLowerCase();
+          suffix++;
+        }
+        usedPaths.add(candidateKey);
+        pathByNoteId.set(n.id, candidate);
+      }
+      return pathByNoteId;
+    }
+
+    function formatSnapshotId(ts = Date.now()) {
+      const d = new Date(ts);
+      const pad = (n, len = 2) => String(n).padStart(len, "0");
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}-${pad(d.getUTCMinutes())}-${pad(d.getUTCSeconds())}-${pad(d.getUTCMilliseconds(), 3)}Z`;
+    }
+
+    function getIsoWeekKey(ts) {
+      const d = new Date(ts);
+      const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+      const dayNum = date.getUTCDay() || 7;
+      date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+      return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+    }
+
+    function selectSnapshotsToRetain(snapshots, policy = { keepRecent: 10, keepDaily: 7, keepWeekly: 4 }) {
+      const sorted = (snapshots || []).slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      const keepRecent = Math.max(1, Number(policy && policy.keepRecent) || 10);
+      const keepDaily = Math.max(0, Number(policy && policy.keepDaily) || 0);
+      const keepWeekly = Math.max(0, Number(policy && policy.keepWeekly) || 0);
+
+      const keptIds = new Set();
+      const seenDays = new Set();
+      const seenWeeks = new Set();
+
+      for (let i = 0; i < sorted.length; i++) {
+        const snap = sorted[i];
+        const sid = snap.snapshotId;
+        if (!sid) continue;
+        if (i < keepRecent) {
+          keptIds.add(sid);
+          continue;
+        }
+        const ts = Number(snap.timestamp) || 0;
+        const dayKey = new Date(ts).toISOString().slice(0, 10);
+        if (keepDaily > 0 && !seenDays.has(dayKey) && seenDays.size < keepDaily) {
+          seenDays.add(dayKey);
+          keptIds.add(sid);
+          continue;
+        }
+        const weekKey = getIsoWeekKey(ts);
+        if (keepWeekly > 0 && !seenWeeks.has(weekKey) && seenWeeks.size < keepWeekly) {
+          seenWeeks.add(weekKey);
+          keptIds.add(sid);
+        }
+      }
+
+      return {
+        keep: sorted.filter(s => keptIds.has(s.snapshotId)),
+        prune: sorted.filter(s => !keptIds.has(s.snapshotId))
+      };
+    }
+
+    function computeWorkspaceFingerprint() {
+      if (!workspaceState) return "";
+      const fPart = (workspaceState.folders || []).map(f => `${f.id}:${f.name}:${f.order}:${f.parentId || ""}`).join("|");
+      const nPart = (workspaceState.notes || []).map(n => `${n.id}:${n.folderId}:${n.title}:${n.order}:${n.hash || ""}:${n.updatedAt}`).join("|");
+      return computeFastHash(`${workspaceState.activeFolderId}|${workspaceState.activeNoteId}|${fPart}|${nPart}`);
+    }
+
+    async function readAllWorkspaceNoteContents() {
+      flushActiveNoteSave(true);
+      const map = new Map();
+      const notes = workspaceState.notes || [];
+      const missingIds = [];
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        if (volatileNoteContents.has(n.id)) {
+          map.set(n.id, volatileNoteContents.get(n.id));
+        } else if (noteContentCache.has(n.id)) {
+          map.set(n.id, noteContentCache.get(n.id));
+        } else if (isIdbActive()) {
+          missingIds.push(n.id);
+        } else {
+          map.set(n.id, getNoteContent(n.id));
+        }
+      }
+      if (isIdbActive() && missingIds.length > 0) {
+        const BATCH = 100;
+        for (let i = 0; i < missingIds.length; i += BATCH) {
+          const batchIds = missingIds.slice(i, i + BATCH);
+          const fetched = await clarityDb.getContentsBatch(batchIds);
+          for (let j = 0; j < batchIds.length; j++) {
+            const id = batchIds[j];
+            map.set(id, typeof fetched[id] === "string" ? fetched[id] : "");
+          }
+        }
+      }
+      return map;
+    }
+
+    // ---- Backup Providers implementing: { id, label, isAvailable(), connect(), list(), readFile(path), writeFile(path, data), deleteFile(path) } ----
+    function createMemoryBackupProvider(id = "memory-test", label = "Memory Backup") {
+      const files = new Map();
+      let connected = false;
+      return {
+        id,
+        label,
+        isAvailable: () => true,
+        isConnected: () => connected,
+        needsPermission: () => false,
+        getDisplayTarget: () => connected ? label : "",
+        async connect() { connected = true; return { ok: true, label }; },
+        async reauthorize() { connected = true; return true; },
+        async disconnect() { connected = false; },
+        async list() { return Array.from(files.keys()).sort(); },
+        async readFile(path) {
+          const key = String(path || "").replace(/^\/+/, "");
+          if (!files.has(key)) return null;
+          return files.get(key);
+        },
+        async writeFile(path, data) {
+          const key = String(path || "").replace(/^\/+/, "");
+          files.set(key, data);
+        },
+        async deleteFile(path) {
+          const key = String(path || "").replace(/^\/+/, "");
+          files.delete(key);
+        },
+        _files: files
+      };
+    }
+
+    function createLocalFsBackupProvider(id, label, handleKey) {
+      let dirHandle = null;
+      let permissionState = "prompt";
+
+      async function getParentAndName(relPath, createDirs = false) {
+        if (!dirHandle) throw new Error("Backup folder is not connected.");
+        const parts = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "").split("/").filter(Boolean);
+        if (parts.length === 0) throw new Error("Invalid backup file path.");
+        let cur = dirHandle;
+        for (let i = 0; i < parts.length - 1; i++) {
+          cur = await cur.getDirectoryHandle(parts[i], { create: createDirs });
+        }
+        return { parent: cur, name: parts[parts.length - 1] };
+      }
+
+      async function listDirRecursive(handle, prefix = "", out = []) {
+        for await (const [name, entry] of handle.entries()) {
+          const p = prefix ? `${prefix}/${name}` : name;
+          if (entry.kind === "directory") {
+            await listDirRecursive(entry, p, out);
+          } else if (entry.kind === "file") {
+            out.push(p);
+          }
+        }
+        return out;
+      }
+
+      async function queryPerm(handle) {
+        if (!handle || typeof handle.queryPermission !== "function") return "granted";
+        try {
+          return await handle.queryPermission({ mode: "readwrite" });
+        } catch (e) {
+          return "prompt";
+        }
+      }
+
+      return {
+        id,
+        label,
+        isAvailable: () => typeof window !== "undefined" && typeof window.showDirectoryPicker === "function",
+        isConnected: () => Boolean(dirHandle && permissionState === "granted"),
+        hasSavedHandle: () => Boolean(dirHandle),
+        needsPermission: () => Boolean(dirHandle && permissionState !== "granted"),
+        getDisplayTarget: () => dirHandle ? (dirHandle.name || label) : "",
+        async restoreSavedHandle() {
+          if (!isIdbActive()) return false;
+          try {
+            const rec = await clarityDb.getHandle(handleKey);
+            if (rec && rec.handle) {
+              dirHandle = rec.handle;
+              permissionState = await queryPerm(dirHandle);
+              return true;
+            }
+          } catch (e) {}
+          return false;
+        },
+        async connect() {
+          if (typeof window === "undefined" || typeof window.showDirectoryPicker !== "function") {
+            throw new Error("Local folder access is not supported in this browser. Use ZIP Archive instead.");
+          }
+          const picked = await window.showDirectoryPicker({ id: "claritypad-" + id, mode: "readwrite" });
+          dirHandle = picked;
+          permissionState = await queryPerm(dirHandle);
+          if (permissionState !== "granted" && typeof dirHandle.requestPermission === "function") {
+            permissionState = await dirHandle.requestPermission({ mode: "readwrite" });
+          }
+          if (isIdbActive()) {
+            await clarityDb.putHandle(handleKey, dirHandle, dirHandle.name || label).catch(() => {});
+          }
+          return { ok: permissionState === "granted", label: dirHandle.name || label };
+        },
+        async reauthorize() {
+          if (!dirHandle) return false;
+          if (typeof dirHandle.requestPermission === "function") {
+            permissionState = await dirHandle.requestPermission({ mode: "readwrite" });
+          } else {
+            permissionState = "granted";
+          }
+          return permissionState === "granted";
+        },
+        async disconnect() {
+          dirHandle = null;
+          permissionState = "prompt";
+          if (isIdbActive()) await clarityDb.deleteHandle(handleKey).catch(() => {});
+        },
+        async list() {
+          if (!dirHandle || permissionState !== "granted") return [];
+          return (await listDirRecursive(dirHandle, "", [])).sort();
+        },
+        async readFile(relPath) {
+          try {
+            const { parent, name } = await getParentAndName(relPath, false);
+            const fh = await parent.getFileHandle(name, { create: false });
+            const file = await fh.getFile();
+            return await file.text();
+          } catch (e) {
+            return null;
+          }
+        },
+        async writeFile(relPath, data) {
+          const { parent, name } = await getParentAndName(relPath, true);
+          const fh = await parent.getFileHandle(name, { create: true });
+          const writable = await fh.createWritable();
+          try {
+            await writable.write(typeof data === "string" ? data : new Uint8Array(data));
+          } finally {
+            await writable.close();
+          }
+        },
+        async deleteFile(relPath) {
+          try {
+            const { parent, name } = await getParentAndName(relPath, false);
+            await parent.removeEntry(name);
+          } catch (e) {}
+        }
+      };
+    }
+
+    function createZipBackupProvider() {
+      const stagedFiles = new Map();
+      return {
+        id: "local-zip",
+        label: "ZIP Archive",
+        isAvailable: () => true,
+        isConnected: () => true,
+        needsPermission: () => false,
+        getDisplayTarget: () => "Downloadable .zip archive",
+        async connect() { return { ok: true, label: "ZIP Archive" }; },
+        async reauthorize() { return true; },
+        async list() { return Array.from(stagedFiles.keys()).sort(); },
+        async readFile(path) {
+          const k = String(path || "").replace(/^\/+/, "");
+          return stagedFiles.has(k) ? stagedFiles.get(k) : null;
+        },
+        async writeFile(path, data) {
+          const k = String(path || "").replace(/^\/+/, "");
+          stagedFiles.set(k, data);
+        },
+        async deleteFile(path) {
+          const k = String(path || "").replace(/^\/+/, "");
+          stagedFiles.delete(k);
+        },
+        clear() { stagedFiles.clear(); },
+        exportZipBytes() {
+          if (typeof fflate === "undefined" || !fflate || typeof fflate.zipSync !== "function") {
+            throw new Error("ZIP engine (fflate) is not loaded yet. Please retry in a moment.");
+          }
+          const zipObj = {};
+          for (const [k, v] of stagedFiles.entries()) {
+            zipObj[k] = v instanceof Uint8Array ? v : encodeUtf8Bytes(String(v == null ? "" : v));
+          }
+          return fflate.zipSync(zipObj, { level: 6 });
+        },
+        loadZipBytes(u8) {
+          if (typeof fflate === "undefined" || !fflate || typeof fflate.unzipSync !== "function") {
+            throw new Error("ZIP engine (fflate) is not loaded yet.");
+          }
+          stagedFiles.clear();
+          const unpacked = fflate.unzipSync(u8 instanceof Uint8Array ? u8 : new Uint8Array(u8));
+          for (const [k, bytes] of Object.entries(unpacked)) {
+            if (!k || k.endsWith("/")) continue;
+            stagedFiles.set(k.replace(/^\/+/, ""), decodeUtf8Bytes(bytes));
+          }
+          return Array.from(stagedFiles.keys());
+        }
+      };
+    }
+
+    function createGoogleDrivePlaceholderProvider() {
+      return {
+        id: "google-drive",
+        label: "Google Drive",
+        isAvailable: () => false,
+        isConnected: () => false,
+        needsPermission: () => false,
+        getDisabledReason: () => "Google Drive backup is opt-in and will be enabled once configured.",
+        getDisplayTarget: () => "",
+        async connect() { throw new Error(this.getDisabledReason()); },
+        async reauthorize() { return false; },
+        async list() { return []; },
+        async readFile() { return null; },
+        async writeFile() { throw new Error(this.getDisabledReason()); },
+        async deleteFile() {}
+      };
+    }
+
+    backupProviders.set("local-fs", createLocalFsBackupProvider("local-fs", "Local Folder", "local-fs"));
+    backupProviders.set("icloud-drive", createLocalFsBackupProvider("icloud-drive", "iCloud Drive", "icloud-drive"));
+    backupProviders.set("local-zip", createZipBackupProvider());
+    backupProviders.set("google-drive", createGoogleDrivePlaceholderProvider());
+
+    // ---- Core Incremental Backup Engine ----
+    async function runIncrementalBackup(provider, opts = {}) {
+      if (!provider) throw new Error("No backup provider selected.");
+      const encrypted = Boolean(opts.encrypted);
+      const passphrase = opts.passphrase || "";
+      if (encrypted && !passphrase) {
+        throw new Error("Enter a passphrase to create an encrypted backup.");
+      }
+      const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
+      const retentionPolicy = opts.retention || backupState.retention;
+      const reason = opts.reason || "manual";
+
+      // Load previous manifest from provider to perform true incremental diff
+      let prevManifest = null;
+      try {
+        const prevRaw = await provider.readFile("manifest.json");
+        if (typeof prevRaw === "string" && prevRaw.trim()) {
+          prevManifest = JSON.parse(prevRaw);
+        }
+      } catch (e) {
+        prevManifest = null;
+      }
+
+      const prevNotesById = new Map();
+      if (prevManifest && Array.isArray(prevManifest.notes)) {
+        for (let i = 0; i < prevManifest.notes.length; i++) {
+          const pn = prevManifest.notes[i];
+          if (pn && pn.id && !pn.deleted) prevNotesById.set(pn.id, pn);
+        }
+      }
+
+      const contentsMap = await readAllWorkspaceNoteContents();
+      const ws = cloneWorkspaceData(workspaceState);
+      const pathByNoteId = buildBackupNotePaths(ws.folders, ws.notes, encrypted);
+      const now = Date.now();
+      const snapshotId = formatSnapshotId(now);
+
+      const manifestNotes = [];
+      let writtenCount = 0;
+      let unchangedCount = 0;
+      let deletedCount = 0;
+
+      const newActivePaths = new Set();
+      const totalNotes = ws.notes.length;
+
+      for (let i = 0; i < totalNotes; i++) {
+        const n = ws.notes[i];
+        const content = contentsMap.get(n.id) ?? "";
+        const sha = await sha256Hex(content);
+        const targetPath = pathByNoteId.get(n.id);
+        newActivePaths.add(targetPath);
+
+        const prev = prevNotesById.get(n.id);
+        const sameContent = Boolean(prev && prev.sha256 === sha && Boolean(prevManifest && prevManifest.encrypted) === encrypted);
+        const samePath = Boolean(prev && prev.path === targetPath);
+
+        if (sameContent && samePath) {
+          unchangedCount++;
+        } else {
+          // Archive previous version into content-addressed history/ before overwriting so historical snapshots stay restorable
+          if (prev && prev.sha256 && prev.sha256 !== sha && prev.path) {
+            const histExt = prevManifest && prevManifest.encrypted ? ".md.enc" : ".md";
+            const histPath = `history/${prev.sha256}${histExt}`;
+            const existingHist = await provider.readFile(histPath);
+            if (existingHist === null) {
+              const oldData = await provider.readFile(prev.path);
+              if (oldData !== null) {
+                await provider.writeFile(histPath, oldData);
+              }
+            }
+          }
+          const payload = encrypted ? await encryptBackupText(content, passphrase) : content;
+          await provider.writeFile(targetPath, payload);
+          writtenCount++;
+        }
+
+        manifestNotes.push({
+          id: n.id,
+          folderId: n.folderId,
+          title: n.title,
+          titleManual: Boolean(n.titleManual),
+          kind: n.kind || "text-note",
+          sourceFileName: n.sourceFileName || "",
+          order: n.order,
+          createdAt: n.createdAt,
+          updatedAt: n.updatedAt,
+          size: utf8ByteLength(content),
+          sha256: sha,
+          path: targetPath,
+          deleted: false
+        });
+
+        if (onProgress && ((i + 1) % 25 === 0 || i + 1 === totalNotes)) {
+          onProgress(i + 1, totalNotes);
+        }
+      }
+
+      // Mark deleted notes in manifest & archive their last version into history/ for older snapshots
+      const currentIds = new Set(ws.notes.map(n => n.id));
+      for (const [oldId, prev] of prevNotesById.entries()) {
+        if (!currentIds.has(oldId)) {
+          deletedCount++;
+          if (prev.sha256 && prev.path) {
+            const histExt = prevManifest && prevManifest.encrypted ? ".md.enc" : ".md";
+            const histPath = `history/${prev.sha256}${histExt}`;
+            const existingHist = await provider.readFile(histPath);
+            if (existingHist === null) {
+              const oldData = await provider.readFile(prev.path);
+              if (oldData !== null) await provider.writeFile(histPath, oldData);
+            }
+            if (!newActivePaths.has(prev.path)) {
+              await provider.deleteFile(prev.path);
+            }
+          }
+          manifestNotes.push({
+            ...prev,
+            deleted: true,
+            deletedAt: now
+          });
+        } else if (prev.path && !newActivePaths.has(prev.path)) {
+          await provider.deleteFile(prev.path);
+        }
+      }
+
+      const manifest = {
+        schemaVersion: BACKUP_SCHEMA_VERSION,
+        appVersion: CLARITY_APP_VERSION,
+        snapshotId,
+        timestamp: now,
+        reason,
+        encrypted,
+        workspace: {
+          activeFolderId: ws.activeFolderId,
+          activeNoteId: ws.activeNoteId,
+          ui: ws.ui ? { ...ws.ui } : {},
+          folders: (ws.folders || []).map(f => ({ ...f }))
+        },
+        notes: manifestNotes
+      };
+
+      const manifestJson = JSON.stringify(manifest, null, 2);
+      await provider.writeFile(`snapshots/${snapshotId}.json`, manifestJson);
+      await provider.writeFile("manifest.json", manifestJson);
+
+      // Apply snapshot retention policy (skip pruning for one-shot ZIP export)
+      let prunedCount = 0;
+      if (provider.id !== "local-zip" && !opts.skipRetention) {
+        const allPaths = await provider.list();
+        const snapPaths = allPaths.filter(p => /^snapshots\/[^/]+\.json$/.test(p));
+        const loadedSnaps = [];
+        for (let i = 0; i < snapPaths.length; i++) {
+          try {
+            const raw = await provider.readFile(snapPaths[i]);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && parsed.snapshotId) loadedSnaps.push(parsed);
+            }
+          } catch (e) {}
+        }
+        const { keep, prune } = selectSnapshotsToRetain(loadedSnaps, retentionPolicy);
+        for (let i = 0; i < prune.length; i++) {
+          await provider.deleteFile(`snapshots/${prune[i].snapshotId}.json`);
+          prunedCount++;
+        }
+        // Garbage-collect unreferenced history/<sha256> blobs
+        const referencedShas = new Set();
+        for (let i = 0; i < keep.length; i++) {
+          const ns = keep[i].notes || [];
+          for (let j = 0; j < ns.length; j++) {
+            if (ns[j] && ns[j].sha256) referencedShas.add(ns[j].sha256);
+          }
+        }
+        const histPaths = allPaths.filter(p => /^history\/[0-9a-f]{64}\.md(?:\.enc)?$/.test(p));
+        for (let i = 0; i < histPaths.length; i++) {
+          const m = histPaths[i].match(/^history\/([0-9a-f]{64})\./);
+          if (m && !referencedShas.has(m[1])) {
+            await provider.deleteFile(histPaths[i]);
+          }
+        }
+      }
+
+      if (isIdbActive()) {
+        await clarityDb.putBackupState(BACKUP_LAST_MANIFEST_KEY, {
+          providerId: provider.id,
+          snapshotId,
+          timestamp: now,
+          writtenCount,
+          unchangedCount,
+          deletedCount,
+          totalNotes,
+          encrypted
+        }).catch(() => {});
+      }
+
+      backupState.lastBackupAt = now;
+      backupState.lastBackupSummary = `${writtenCount} written, ${unchangedCount} unchanged${deletedCount ? `, ${deletedCount} removed` : ""}`;
+      backupState.lastBackupWorkspaceFingerprint = computeWorkspaceFingerprint();
+      saveBackupSettings();
+
+      return { manifest, snapshotId, timestamp: now, writtenCount, unchangedCount, deletedCount, prunedCount, totalNotes };
+    }
+
+    async function listBackupSnapshots(provider) {
+      if (!provider) return [];
+      const paths = await provider.list();
+      const snapPaths = paths.filter(p => /^snapshots\/[^/]+\.json$/.test(p));
+      const snaps = [];
+      for (let i = 0; i < snapPaths.length; i++) {
+        try {
+          const raw = await provider.readFile(snapPaths[i]);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.snapshotId) snaps.push(parsed);
+          }
+        } catch (e) {}
+      }
+      if (snaps.length === 0 && paths.includes("manifest.json")) {
+        try {
+          const raw = await provider.readFile("manifest.json");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.workspace) {
+              if (!parsed.snapshotId) parsed.snapshotId = formatSnapshotId(parsed.timestamp || Date.now());
+              snaps.push(parsed);
+            }
+          }
+        } catch (e) {}
+      }
+      return snaps.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    }
+
+    async function computeSnapshotRestoreDiff(manifest) {
+      const activeSnapshotNotes = (manifest && Array.isArray(manifest.notes))
+        ? manifest.notes.filter(n => n && n.id && !n.deleted)
+        : [];
+      const currentNotes = workspaceState.notes || [];
+      const currentById = new Map(currentNotes.map(n => [n.id, n]));
+      const snapIds = new Set(activeSnapshotNotes.map(n => n.id));
+      const currentContents = await readAllWorkspaceNoteContents();
+
+      const added = [];
+      const changed = [];
+      const deleted = [];
+
+      for (let i = 0; i < activeSnapshotNotes.length; i++) {
+        const sn = activeSnapshotNotes[i];
+        const cur = currentById.get(sn.id);
+        if (!cur) {
+          added.push({ id: sn.id, title: sn.title });
+        } else {
+          const curText = currentContents.get(cur.id) ?? "";
+          const curSha = await sha256Hex(curText);
+          if (curSha !== sn.sha256 || cur.title !== sn.title || cur.folderId !== sn.folderId || cur.order !== sn.order) {
+            changed.push({ id: sn.id, title: sn.title });
+          }
+        }
+      }
+
+      for (let i = 0; i < currentNotes.length; i++) {
+        const cn = currentNotes[i];
+        if (!snapIds.has(cn.id)) {
+          deleted.push({ id: cn.id, title: cn.title });
+        }
+      }
+
+      return { added, changed, deleted, totalInSnapshot: activeSnapshotNotes.length };
+    }
+
+    async function captureLocalPreRestoreSafetyBackup() {
+      const contentsMap = await readAllWorkspaceNoteContents();
+      const contentsObj = {};
+      for (const [id, text] of contentsMap.entries()) contentsObj[id] = text;
+      const now = Date.now();
+      const ws = cloneWorkspaceData(workspaceState);
+      const manifestNotes = [];
+      for (let i = 0; i < ws.notes.length; i++) {
+        const n = ws.notes[i];
+        const txt = contentsObj[n.id] ?? "";
+        manifestNotes.push({
+          ...n,
+          sha256: await sha256Hex(txt),
+          size: utf8ByteLength(txt),
+          deleted: false
+        });
+      }
+      const safetyRecord = {
+        manifest: {
+          schemaVersion: BACKUP_SCHEMA_VERSION,
+          appVersion: CLARITY_APP_VERSION,
+          snapshotId: "pre-restore-" + formatSnapshotId(now),
+          timestamp: now,
+          reason: "pre-restore",
+          encrypted: false,
+          workspace: {
+            activeFolderId: ws.activeFolderId,
+            activeNoteId: ws.activeNoteId,
+            ui: ws.ui ? { ...ws.ui } : {},
+            folders: ws.folders || []
+          },
+          notes: manifestNotes
+        },
+        contents: contentsObj
+      };
+      if (isIdbActive()) {
+        await clarityDb.putBackupState(BACKUP_SAFETY_SNAPSHOT_KEY, safetyRecord).catch(() => {});
+      }
+      window.__lastPreRestoreSafetyBackup = safetyRecord;
+      backupState.hasLocalSafetySnapshot = true;
+      return safetyRecord;
+    }
+
+    async function restoreFromBackupSnapshot(provider, manifest, opts = {}) {
+      if (!manifest || !manifest.workspace || !Array.isArray(manifest.notes)) {
+        throw new Error("Invalid backup manifest.");
+      }
+      const mode = opts.mode === "merge" ? "merge" : "replace";
+      const passphrase = opts.passphrase || "";
+      const inlineContents = opts.inlineContents || null; // Map or plain object for ZIP/safety snapshots
+      const isEncrypted = Boolean(manifest.encrypted);
+      const activeSnapNotes = manifest.notes.filter(n => n && n.id && !n.deleted);
+
+      // Step 1: Read & decrypt ALL notes BEFORE mutating workspace so wrong passphrase / missing file never corrupts current data!
+      const restoredContents = new Map();
+      for (let i = 0; i < activeSnapNotes.length; i++) {
+        const sn = activeSnapNotes[i];
+        let rawPayload = null;
+        if (inlineContents) {
+          rawPayload = inlineContents instanceof Map ? inlineContents.get(sn.id) : inlineContents[sn.id];
+          if (rawPayload === undefined && sn.path) {
+            rawPayload = inlineContents instanceof Map ? inlineContents.get(sn.path) : inlineContents[sn.path];
+          }
+        }
+        if ((rawPayload === null || rawPayload === undefined) && provider) {
+          // Prefer content-addressed history if active file hash changed since this snapshot
+          const ext = isEncrypted ? ".md.enc" : ".md";
+          let activeRaw = sn.path ? await provider.readFile(sn.path) : null;
+          if (activeRaw !== null && !isEncrypted && sn.sha256) {
+            const activeSha = await sha256Hex(activeRaw);
+            if (activeSha === sn.sha256) {
+              rawPayload = activeRaw;
+            }
+          } else if (activeRaw !== null && isEncrypted) {
+            // Try decrypting active path first, verify sha256 matches snapshot
+            try {
+              const dec = await decryptBackupText(activeRaw, passphrase);
+              if (!sn.sha256 || (await sha256Hex(dec)) === sn.sha256) {
+                restoredContents.set(sn.id, dec);
+                continue;
+              }
+            } catch (e) {
+              // If decryption failed because of wrong passphrase, throw immediately!
+              if (e && /passphrase|decrypt/i.test(e.message)) throw e;
+            }
+          }
+          if (rawPayload === null && sn.sha256) {
+            const histRaw = await provider.readFile(`history/${sn.sha256}${ext}`);
+            if (histRaw !== null) rawPayload = histRaw;
+          }
+          if (rawPayload === null && activeRaw !== null) {
+            rawPayload = activeRaw;
+          }
+        }
+
+        if (rawPayload === null || rawPayload === undefined) {
+          throw new Error(`Missing backup content file for "${sn.title}" (${sn.path || sn.id}).`);
+        }
+
+        const plain = isEncrypted ? await decryptBackupText(String(rawPayload), passphrase) : String(rawPayload);
+        restoredContents.set(sn.id, plain);
+      }
+
+      // Step 2: Mandatory automatic pre-restore safety backup!
+      if (!opts.skipSafetyBackup) {
+        await captureLocalPreRestoreSafetyBackup();
+        if (provider && provider.id !== "local-zip" && typeof provider.isConnected === "function" && provider.isConnected() && !isEncrypted) {
+          try {
+            await runIncrementalBackup(provider, { reason: "pre-restore", skipRetention: true });
+          } catch (e) {}
+        }
+      }
+
+      // Step 3: Build next workspace state
+      const snapFolders = Array.isArray(manifest.workspace.folders) ? manifest.workspace.folders.map(f => ({ ...f })) : [];
+      let nextFolders;
+      let nextNotes;
+      let nextActiveFolderId;
+      let nextActiveNoteId;
+      let nextUi;
+
+      if (mode === "replace") {
+        nextFolders = snapFolders;
+        nextNotes = activeSnapNotes.map(sn => {
+          const text = restoredContents.get(sn.id) ?? "";
+          const noteRec = {
+            id: sn.id,
+            folderId: sn.folderId,
+            title: sn.title,
+            titleManual: Boolean(sn.titleManual),
+            kind: sn.kind || "text-note",
+            sourceFileName: sn.sourceFileName || "",
+            order: typeof sn.order === "number" ? sn.order : 0,
+            createdAt: sn.createdAt || Date.now(),
+            updatedAt: sn.updatedAt || Date.now()
+          };
+          enrichNoteMeta(noteRec, text);
+          return noteRec;
+        });
+        nextActiveFolderId = manifest.workspace.activeFolderId ?? null;
+        nextActiveNoteId = manifest.workspace.activeNoteId ?? null;
+        nextUi = manifest.workspace.ui ? { ...workspaceState.ui, ...manifest.workspace.ui } : { ...workspaceState.ui };
+      } else {
+        // Merge mode: retain existing folders/notes, add missing, update differing
+        const folderById = new Map((workspaceState.folders || []).map(f => [f.id, { ...f }]));
+        for (let i = 0; i < snapFolders.length; i++) {
+          if (!folderById.has(snapFolders[i].id)) {
+            folderById.set(snapFolders[i].id, { ...snapFolders[i] });
+          }
+        }
+        nextFolders = Array.from(folderById.values());
+
+        const noteById = new Map((workspaceState.notes || []).map(n => [n.id, { ...n }]));
+        for (let i = 0; i < activeSnapNotes.length; i++) {
+          const sn = activeSnapNotes[i];
+          const text = restoredContents.get(sn.id) ?? "";
+          const noteRec = {
+            id: sn.id,
+            folderId: sn.folderId,
+            title: sn.title,
+            titleManual: Boolean(sn.titleManual),
+            kind: sn.kind || "text-note",
+            sourceFileName: sn.sourceFileName || "",
+            order: typeof sn.order === "number" ? sn.order : noteById.size,
+            createdAt: sn.createdAt || Date.now(),
+            updatedAt: sn.updatedAt || Date.now()
+          };
+          enrichNoteMeta(noteRec, text);
+          noteById.set(sn.id, noteRec);
+        }
+        nextNotes = Array.from(noteById.values());
+        nextActiveFolderId = workspaceState.activeFolderId || manifest.workspace.activeFolderId || (nextFolders[0] ? nextFolders[0].id : null);
+        nextActiveNoteId = workspaceState.activeNoteId || manifest.workspace.activeNoteId || (nextNotes[0] ? nextNotes[0].id : null);
+        nextUi = { ...workspaceState.ui };
+      }
+
+      // Step 4: Persist restored state cleanly to IndexedDB (or localStorage fallback)
+      const prevIds = (workspaceState.notes || []).map(n => n.id);
+      workspaceState = normalizeWorkspaceState({
+        version: 2,
+        activeFolderId: nextActiveFolderId,
+        activeNoteId: nextActiveNoteId,
+        ui: nextUi,
+        folders: nextFolders,
+        notes: nextNotes
+      });
+
+      volatileNoteContents.clear();
+      savedNoteSignatures.clear();
+      clearNoteContentCache();
+      noteSummaryCache.clear();
+      clearSaveTimers(true);
+
+      if (isIdbActive()) {
+        if (mode === "replace") {
+          await clarityDb.clearWorkspaceStores();
+        }
+        const entriesToWrite = [];
+        for (let i = 0; i < workspaceState.notes.length; i++) {
+          const n = workspaceState.notes[i];
+          if (restoredContents.has(n.id)) {
+            entriesToWrite.push({ note: n, content: restoredContents.get(n.id) });
+            savedNoteSignatures.set(n.id, { hash: n.hash, size: n.size });
+          }
+        }
+        const BATCH = 50;
+        for (let i = 0; i < entriesToWrite.length; i += BATCH) {
+          await clarityDb.putNotesAndContentsBatch(entriesToWrite.slice(i, i + BATCH));
+        }
+        await clarityDb.putMeta(buildWorkspaceMetaRecord());
+      } else {
+        if (mode === "replace") {
+          for (let i = 0; i < prevIds.length; i++) safeRemoveStorage(NOTE_CONTENT_PREFIX + prevIds[i]);
+        }
+        for (const [id, text] of restoredContents.entries()) {
+          safeSetStorage(NOTE_CONTENT_PREFIX + id, text);
+        }
+        saveWorkspaceIndex();
+      }
+
+      applyWorkspaceUiState();
+      if (workspaceState.activeNoteId) {
+        const activeNote = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null;
+        const activeText = restoredContents.has(workspaceState.activeNoteId)
+          ? restoredContents.get(workspaceState.activeNoteId)
+          : (isIdbActive() ? await getNoteContentAsync(workspaceState.activeNoteId) : getNoteContent(workspaceState.activeNoteId));
+        cacheNoteContent(workspaceState.activeNoteId, activeText);
+        if (input) input.value = activeText;
+        setActiveFileName(activeNote ? activeNote.title : "");
+      } else {
+        if (input) input.value = "";
+        setActiveFileName("");
+      }
+      syncWorkspaceView();
+      await renderPreview();
+      return { restoredNotes: restoredContents.size, mode, totalNotes: workspaceState.notes.length };
+    }
+
+    // ---- Backup Settings, Triggers & Liquid Glass UI Controller ----
+    function saveBackupSettings() {
+      const payload = {
+        activeTarget: backupState.activeTarget,
+        intervalMinutes: backupState.intervalMinutes,
+        retention: { ...backupState.retention },
+        encryptionEnabled: backupState.encryptionEnabled,
+        lastBackupAt: backupState.lastBackupAt,
+        lastBackupSummary: backupState.lastBackupSummary
+      };
+      if (isIdbActive()) {
+        trackIdbOp(clarityDb.putBackupState(BACKUP_SETTINGS_KEY, payload).catch(() => {}));
+      } else {
+        safeSetStorage("clarityPadBackupSettings", JSON.stringify(payload));
+      }
+    }
+
+    async function loadBackupSettingsAndHandles() {
+      let saved = null;
+      if (isIdbActive()) {
+        saved = await clarityDb.getBackupState(BACKUP_SETTINGS_KEY).catch(() => null);
+        const safety = await clarityDb.getBackupState(BACKUP_SAFETY_SNAPSHOT_KEY).catch(() => null);
+        backupState.hasLocalSafetySnapshot = Boolean(safety && safety.manifest);
+      } else {
+        try {
+          const raw = safeGetStorage("clarityPadBackupSettings");
+          if (raw) saved = JSON.parse(raw);
+        } catch (e) {}
+      }
+      if (saved && typeof saved === "object") {
+        if (typeof saved.activeTarget === "string" && backupProviders.has(saved.activeTarget)) {
+          backupState.activeTarget = saved.activeTarget;
+        }
+        if (typeof saved.intervalMinutes === "number" && saved.intervalMinutes >= 0) {
+          backupState.intervalMinutes = saved.intervalMinutes;
+        }
+        if (saved.retention && typeof saved.retention === "object") {
+          backupState.retention = {
+            keepRecent: Math.max(1, Number(saved.retention.keepRecent) || 10),
+            keepDaily: Math.max(0, Number(saved.retention.keepDaily) || 7),
+            keepWeekly: Math.max(0, Number(saved.retention.keepWeekly) || 4)
+          };
+        }
+        backupState.encryptionEnabled = Boolean(saved.encryptionEnabled);
+        backupState.lastBackupAt = saved.lastBackupAt || null;
+        backupState.lastBackupSummary = saved.lastBackupSummary || "";
+      }
+      for (const pid of ["local-fs", "icloud-drive"]) {
+        const p = backupProviders.get(pid);
+        if (p && typeof p.restoreSavedHandle === "function") {
+          await p.restoreSavedHandle();
+        }
+      }
+      restartPeriodicBackupTimer();
+      renderBackupPanelUi();
+    }
+
+    function restartPeriodicBackupTimer() {
+      if (backupState.autoTimer) {
+        clearInterval(backupState.autoTimer);
+        backupState.autoTimer = null;
+      }
+      if (backupState.intervalMinutes > 0 && typeof setInterval === "function") {
+        const ms = backupState.intervalMinutes * 60 * 1000;
+        backupState.autoTimer = setInterval(() => {
+          triggerAutoBackupIfDirty("periodic");
+        }, ms);
+      }
+    }
+
+    async function triggerAutoBackupIfDirty(reason = "periodic") {
+      if (backupState.busy || backupState.encryptionEnabled) return; // Never prompt or encrypt without user passphrase
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (!provider || provider.id === "local-zip" || !provider.isConnected()) return;
+      const fp = computeWorkspaceFingerprint();
+      if (fp === backupState.lastBackupWorkspaceFingerprint) return;
+      try {
+        backupState.busy = true;
+        renderBackupPanelUi();
+        await runIncrementalBackup(provider, { reason, encrypted: false });
+      } catch (e) {
+        // Silent background error surfaced on panel badge
+      } finally {
+        backupState.busy = false;
+        renderBackupPanelUi();
+      }
+    }
+
+    function triggerVisibilityBackupIfDirty() {
+      if (backupState.intervalMinutes <= 0) return;
+      triggerAutoBackupIfDirty("visibility");
+    }
+
+    function setBackupBanner(text, kind = "info") {
+      const el = document.getElementById("backupFeedbackBanner");
+      if (!el) return;
+      if (!text) {
+        el.hidden = true;
+        el.textContent = "";
+        el.className = "backup-banner";
+        return;
+      }
+      el.hidden = false;
+      el.textContent = text;
+      el.className = "backup-banner" + (kind && kind !== "info" ? " " + kind : "");
+    }
+
+    function renderBackupPanelUi() {
+      const provider = backupProviders.get(backupState.activeTarget);
+      const isAvail = Boolean(provider && provider.isAvailable());
+      const isConn = Boolean(provider && provider.isConnected());
+      const needsPerm = Boolean(provider && typeof provider.needsPermission === "function" && provider.needsPermission());
+
+      // Status badge & #moreMenu pill
+      const badge = document.getElementById("backupStatusBadge");
+      const menuVal = document.getElementById("backupMenuStatusValue");
+      let statusText = "Not configured";
+      let statusCls = "";
+      let menuLabel = "Off";
+      if (backupState.busy) {
+        statusText = "Working…";
+        statusCls = "busy";
+        menuLabel = "Syncing";
+      } else if (needsPerm) {
+        statusText = "Permission needed";
+        statusCls = "err";
+        menuLabel = "Reconnect";
+      } else if (backupState.lastBackupAt) {
+        statusText = isConn ? "Ready" : "Saved";
+        statusCls = "ok";
+        menuLabel = backupState.intervalMinutes > 0 ? `Auto (${backupState.intervalMinutes}m)` : "Ready";
+      } else if (isConn && backupState.activeTarget !== "local-zip") {
+        statusText = "Connected";
+        statusCls = "ok";
+        menuLabel = "Ready";
+      }
+      if (badge) {
+        badge.textContent = statusText;
+        badge.className = "backup-status-badge" + (statusCls ? " " + statusCls : "");
+      }
+      if (menuVal) menuVal.textContent = menuLabel;
+
+      // Target tabs
+      const tabsWrap = document.getElementById("backupProviderTabs");
+      if (tabsWrap && tabsWrap.querySelectorAll) {
+        tabsWrap.querySelectorAll("[data-provider]").forEach(btn => {
+          const pid = btn.getAttribute("data-provider");
+          btn.classList.toggle("active", pid === backupState.activeTarget);
+        });
+      }
+
+      // Target-specific guidance (8-State Matrix: Empty / Disabled / Recovery)
+      const hintEl = document.getElementById("backupTargetHint");
+      const connectBtn = document.getElementById("backupConnectBtn");
+      const reconnectBtn = document.getElementById("backupReconnectBtn");
+      const nowBtn = document.getElementById("backupNowBtn");
+      const targetName = provider && typeof provider.getDisplayTarget === "function" ? provider.getDisplayTarget() : "";
+
+      if (hintEl) {
+        if (backupState.activeTarget === "local-fs") {
+          if (!isAvail) {
+            hintEl.textContent = "Direct folder access requires Chrome, Edge, or Arc. On Safari/Firefox, use Download ZIP and Restore from ZIP below.";
+          } else if (needsPerm) {
+            hintEl.textContent = `Folder "${targetName}" was remembered from your last session. Click Grant Permission to resume backups.`;
+          } else if (isConn) {
+            hintEl.textContent = `Connected folder: "${targetName}". Notes are saved as readable Markdown files plus incremental snapshots.`;
+          } else {
+            hintEl.textContent = "Pick any local folder. ClarityPad stores readable notes/<Folder>/<Title>.md files and incremental snapshots.";
+          }
+        } else if (backupState.activeTarget === "icloud-drive") {
+          if (!isAvail) {
+            hintEl.textContent = "Safari/Firefox does not expose direct folder handles. Click Download ZIP and save the archive inside iCloud Drive; macOS syncs it across your devices.";
+          } else if (needsPerm) {
+            hintEl.textContent = `iCloud Drive folder "${targetName}" needs permission re-confirmation for this session.`;
+          } else if (isConn) {
+            hintEl.textContent = `Connected to iCloud Drive subfolder "${targetName}". macOS automatically syncs changes to iCloud.`;
+          } else {
+            hintEl.textContent = "Choose a subfolder inside iCloud Drive (e.g. iCloud Drive/ClarityPad Backups). Note: Chrome blocks selecting the root iCloud Drive directory directly, so pick or create a subfolder inside it.";
+          }
+        } else if (backupState.activeTarget === "local-zip") {
+          hintEl.textContent = "Works in every browser (Safari, Firefox, Chrome, file://). Download a full readable .zip snapshot or restore from any previous ClarityPad .zip archive.";
+        } else if (backupState.activeTarget === "google-drive") {
+          const disabledReason = provider && typeof provider.getDisabledReason === "function" ? provider.getDisabledReason() : "";
+          if (!isAvail) {
+            hintEl.textContent = disabledReason || "Google Drive is opt-in and currently unavailable.";
+          } else if (isConn) {
+            hintEl.textContent = `Connected to Google Drive ("ClarityPad Backups" folder, drive.file scope only).`;
+          } else {
+            hintEl.textContent = "Opt-in cloud backup to your own Google Drive (ClarityPad Backups folder, drive.file scope only). Off by default — zero external requests until you sign in.";
+          }
+        }
+      }
+
+      if (connectBtn) {
+        connectBtn.hidden = backupState.activeTarget === "local-zip";
+        connectBtn.disabled = !isAvail || backupState.busy;
+        connectBtn.textContent = backupState.activeTarget === "google-drive"
+          ? (isConn ? "Reconnect Google Drive" : "Sign in with Google")
+          : (isConn ? "Change Folder" : "Choose Folder");
+      }
+      if (reconnectBtn) {
+        reconnectBtn.hidden = !needsPerm;
+        reconnectBtn.disabled = backupState.busy;
+      }
+      if (nowBtn) {
+        nowBtn.disabled = backupState.busy || (!isConn && backupState.activeTarget !== "local-zip");
+        nowBtn.textContent = backupState.busy ? "Backing up…" : (backupState.activeTarget === "local-zip" ? "Create ZIP Backup" : "Backup Now");
+      }
+
+      // Last backup + storage summary
+      const summaryEl = document.getElementById("backupLastSummary");
+      if (summaryEl) {
+        const lastStr = backupState.lastBackupAt ? new Date(backupState.lastBackupAt).toLocaleString() : "Never";
+        const estStr = storageEstimateCache && storageEstimateCache.available && storageEstimateCache.quota > 0
+          ? `${formatStorageBytes(storageEstimateCache.usage)} / ${formatStorageBytes(storageEstimateCache.quota)}`
+          : (isIdbActive() ? "IndexedDB" : "localStorage");
+        const detail = backupState.lastBackupSummary ? ` (${backupState.lastBackupSummary})` : "";
+        summaryEl.textContent = `Last backup: ${lastStr}${detail} · Storage: ${estStr}`;
+      }
+
+      // Auto-backup interval pills
+      const intWrap = document.getElementById("backupIntervalPills");
+      if (intWrap && intWrap.querySelectorAll) {
+        intWrap.querySelectorAll("[data-interval]").forEach(btn => {
+          const val = Number(btn.getAttribute("data-interval"));
+          btn.classList.toggle("active", val === backupState.intervalMinutes);
+        });
+      }
+
+      // Retention inputs
+      const rEl = document.getElementById("backupKeepRecent");
+      const dEl = document.getElementById("backupKeepDaily");
+      const wEl = document.getElementById("backupKeepWeekly");
+      if (rEl && document.activeElement !== rEl) rEl.value = String(backupState.retention.keepRecent);
+      if (dEl && document.activeElement !== dEl) dEl.value = String(backupState.retention.keepDaily);
+      if (wEl && document.activeElement !== wEl) wEl.value = String(backupState.retention.keepWeekly);
+
+      // Encryption toggle & passphrase field
+      const encBtn = document.getElementById("backupEncryptToggle");
+      const passInput = document.getElementById("backupPassphraseInput");
+      if (encBtn) {
+        encBtn.classList.toggle("active", backupState.encryptionEnabled);
+        encBtn.setAttribute("aria-pressed", String(backupState.encryptionEnabled));
+        encBtn.textContent = backupState.encryptionEnabled ? "Encryption: AES-GCM On" : "Encryption: Off";
+      }
+      if (passInput) {
+        passInput.hidden = !backupState.encryptionEnabled && !(backupState.selectedSnapshot && backupState.selectedSnapshot.encrypted);
+      }
+
+      const safetyBtn = document.getElementById("backupRestoreSafetyBtn");
+      if (safetyBtn) safetyBtn.hidden = !backupState.hasLocalSafetySnapshot;
+
+      renderBackupSnapshotListUi();
+    }
+
+    function renderBackupSnapshotListUi() {
+      const listEl = document.getElementById("backupSnapshotList");
+      if (!listEl) return;
+      listEl.innerHTML = "";
+      if (!backupState.snapshots || backupState.snapshots.length === 0) {
+        const li = document.createElement("li");
+        li.className = "backup-meta-line";
+        li.textContent = "No snapshots found in this destination yet.";
+        listEl.appendChild(li);
+        return;
+      }
+      for (let i = 0; i < backupState.snapshots.length; i++) {
+        const snap = backupState.snapshots[i];
+        const activeCount = (snap.notes || []).filter(n => !n.deleted).length;
+        const folderCount = (snap.workspace && snap.workspace.folders ? snap.workspace.folders.length : 0);
+        const li = document.createElement("li");
+        li.className = "backup-snapshot-row" + (backupState.selectedSnapshot && backupState.selectedSnapshot.snapshotId === snap.snapshotId ? " selected" : "");
+        const info = document.createElement("div");
+        info.className = "backup-snapshot-info";
+        const strong = document.createElement("strong");
+        strong.textContent = `${new Date(snap.timestamp || Date.now()).toLocaleString()}${snap.encrypted ? " 🔒" : ""}`;
+        const meta = document.createElement("span");
+        meta.textContent = `${activeCount} notes · ${folderCount} folders${snap.reason && snap.reason !== "manual" ? ` · ${snap.reason}` : ""}`;
+        info.appendChild(strong);
+        info.appendChild(meta);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "backup-pill";
+        btn.textContent = "Preview Restore";
+        btn.onclick = () => previewBackupSnapshot(snap, backupProviders.get(backupState.activeTarget), null);
+
+        li.appendChild(info);
+        li.appendChild(btn);
+        listEl.appendChild(li);
+      }
+    }
+
+    async function openBackupPanel() {
+      closeMoreMenu();
+      const backdrop = document.getElementById("backupBackdrop");
+      if (backdrop && backdrop.classList) backdrop.classList.add("open");
+      setBackupBanner("");
+      await refreshStorageEstimate(false);
+      renderBackupPanelUi();
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (provider && provider.isConnected() && provider.id !== "local-zip") {
+        await refreshBackupSnapshots();
+      }
+    }
+
+    function closeBackupPanel() {
+      const backdrop = document.getElementById("backupBackdrop");
+      if (backdrop && backdrop.classList) backdrop.classList.remove("open");
+      const passInput = document.getElementById("backupPassphraseInput");
+      if (passInput) passInput.value = "";
+      clearBackupDiffPreview();
+    }
+
+    function selectBackupTarget(targetId) {
+      if (!backupProviders.has(targetId)) return;
+      backupState.activeTarget = targetId;
+      backupState.snapshots = [];
+      clearBackupDiffPreview();
+      setBackupBanner("");
+      saveBackupSettings();
+      renderBackupPanelUi();
+      const provider = backupProviders.get(targetId);
+      if (provider && provider.isConnected() && provider.id !== "local-zip") {
+        refreshBackupSnapshots();
+      }
+    }
+
+    function setBackupIntervalMinutes(minutes) {
+      backupState.intervalMinutes = Math.max(0, Number(minutes) || 0);
+      saveBackupSettings();
+      restartPeriodicBackupTimer();
+      renderBackupPanelUi();
+    }
+
+    function updateBackupRetentionFromUi() {
+      const rEl = document.getElementById("backupKeepRecent");
+      const dEl = document.getElementById("backupKeepDaily");
+      const wEl = document.getElementById("backupKeepWeekly");
+      backupState.retention = {
+        keepRecent: Math.max(1, Math.min(100, Number(rEl && rEl.value) || 10)),
+        keepDaily: Math.max(0, Math.min(60, Number(dEl && dEl.value) || 7)),
+        keepWeekly: Math.max(0, Math.min(52, Number(wEl && wEl.value) || 4))
+      };
+      saveBackupSettings();
+    }
+
+    function toggleBackupEncryption() {
+      backupState.encryptionEnabled = !backupState.encryptionEnabled;
+      saveBackupSettings();
+      renderBackupPanelUi();
+      if (backupState.encryptionEnabled) {
+        const passInput = document.getElementById("backupPassphraseInput");
+        if (passInput && typeof passInput.focus === "function") passInput.focus();
+      }
+    }
+
+    async function connectActiveBackupProvider() {
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (!provider) return;
+      setBackupBanner("");
+      try {
+        backupState.busy = true;
+        renderBackupPanelUi();
+        const res = await provider.connect();
+        if (res && res.ok) {
+          setBackupBanner(`Connected to ${res.label || provider.label}.`, "success");
+          await refreshBackupSnapshots();
+        } else {
+          setBackupBanner("Folder permission was not granted.", "warning");
+        }
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        if (err && err.name === "AbortError") {
+          setBackupBanner("Folder selection cancelled.", "info");
+        } else if (/system files|blocked|security/i.test(msg) && backupState.activeTarget === "icloud-drive") {
+          setBackupBanner("Chrome blocks selecting the root iCloud Drive folder. Create or pick a subfolder inside iCloud Drive (e.g. iCloud Drive/ClarityPad Backups).", "error");
+        } else {
+          setBackupBanner(msg, "error");
+        }
+      } finally {
+        backupState.busy = false;
+        renderBackupPanelUi();
+      }
+    }
+
+    async function reauthorizeActiveBackupProvider() {
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (!provider || typeof provider.reauthorize !== "function") return;
+      try {
+        const ok = await provider.reauthorize();
+        if (ok) {
+          setBackupBanner("Folder permission restored.", "success");
+          await refreshBackupSnapshots();
+        } else {
+          setBackupBanner("Permission denied. Click Choose Folder to pick a folder.", "warning");
+        }
+      } catch (err) {
+        setBackupBanner(err && err.message ? err.message : "Could not restore permission.", "error");
+      }
+      renderBackupPanelUi();
+    }
+
+    async function runBackupNow() {
+      if (backupState.activeTarget === "local-zip") {
+        return exportBackupZipNow();
+      }
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (!provider || !provider.isConnected()) {
+        setBackupBanner("Connect a backup destination first.", "warning");
+        return null;
+      }
+      const passInput = document.getElementById("backupPassphraseInput");
+      const passphrase = passInput ? passInput.value : "";
+      if (backupState.encryptionEnabled && !passphrase) {
+        setBackupBanner("Enter a passphrase to encrypt this backup (passphrase is never stored).", "error");
+        if (passInput && typeof passInput.focus === "function") passInput.focus();
+        return null;
+      }
+      try {
+        backupState.busy = true;
+        setBackupBanner("Running incremental backup…", "info");
+        renderBackupPanelUi();
+        const res = await runIncrementalBackup(provider, {
+          reason: "manual",
+          encrypted: backupState.encryptionEnabled,
+          passphrase,
+          onProgress: (done, total) => setBackupBanner(`Backing up ${done} / ${total} notes…`, "info")
+        });
+        setBackupBanner(`Backup complete: ${res.writtenCount} written, ${res.unchangedCount} unchanged${res.deletedCount ? `, ${res.deletedCount} removed` : ""}.`, "success");
+        await refreshBackupSnapshots();
+        return res;
+      } catch (err) {
+        setBackupBanner(err && err.message ? err.message : "Backup failed.", "error");
+        return null;
+      } finally {
+        backupState.busy = false;
+        renderBackupPanelUi();
+      }
+    }
+
+    async function exportBackupZipNow() {
+      const zipProvider = backupProviders.get("local-zip");
+      const passInput = document.getElementById("backupPassphraseInput");
+      const passphrase = passInput ? passInput.value : "";
+      if (backupState.encryptionEnabled && !passphrase) {
+        setBackupBanner("Enter a passphrase for encrypted ZIP backup.", "error");
+        if (passInput && typeof passInput.focus === "function") passInput.focus();
+        return null;
+      }
+      try {
+        backupState.busy = true;
+        zipProvider.clear();
+        setBackupBanner("Packaging ZIP backup…", "info");
+        renderBackupPanelUi();
+        const res = await runIncrementalBackup(zipProvider, {
+          reason: "zip-export",
+          encrypted: backupState.encryptionEnabled,
+          passphrase,
+          skipRetention: true
+        });
+        const zipBytes = zipProvider.exportZipBytes();
+        const blob = new Blob([zipBytes], { type: "application/zip" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `claritypad-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        setBackupBanner(`ZIP backup downloaded (${res.totalNotes} notes, ${formatStorageBytes(zipBytes.byteLength)}).`, "success");
+        return res;
+      } catch (err) {
+        setBackupBanner(err && err.message ? err.message : "ZIP export failed.", "error");
+        return null;
+      } finally {
+        backupState.busy = false;
+        renderBackupPanelUi();
+      }
+    }
+
+    function triggerZipRestorePicker() {
+      const inp = document.getElementById("backupZipInput");
+      if (inp && typeof inp.click === "function") {
+        inp.value = "";
+        inp.click();
+      }
+    }
+
+    async function loadZipFileForRestore(file) {
+      if (!file) return;
+      const zipProvider = backupProviders.get("local-zip");
+      try {
+        const buf = await file.arrayBuffer();
+        zipProvider.loadZipBytes(new Uint8Array(buf));
+        const snaps = await listBackupSnapshots(zipProvider);
+        if (snaps.length === 0) {
+          setBackupBanner("This ZIP does not contain a valid ClarityPad manifest.json.", "error");
+          return;
+        }
+        backupState.snapshots = snaps;
+        await previewBackupSnapshot(snaps[0], zipProvider, null);
+        setBackupBanner(`Loaded ZIP archive (${snaps[0].notes.filter(n => !n.deleted).length} notes). Review diff below before restoring.`, "info");
+      } catch (err) {
+        setBackupBanner(err && err.message ? err.message : "Failed to read ZIP archive.", "error");
+      }
+      renderBackupPanelUi();
+    }
+
+    async function refreshBackupSnapshots() {
+      const provider = backupProviders.get(backupState.activeTarget);
+      if (!provider || !provider.isConnected() || provider.id === "local-zip") {
+        backupState.snapshots = [];
+        renderBackupSnapshotListUi();
+        return [];
+      }
+      try {
+        backupState.snapshots = await listBackupSnapshots(provider);
+      } catch (err) {
+        backupState.snapshots = [];
+        setBackupBanner(err && err.message ? err.message : "Could not list snapshots.", "error");
+      }
+      renderBackupSnapshotListUi();
+      return backupState.snapshots;
+    }
+
+    async function previewBackupSnapshot(manifest, provider, inlineContents = null) {
+      backupState.selectedSnapshot = manifest;
+      backupState.selectedSnapshotProvider = provider;
+      backupState.selectedSnapshotContents = inlineContents;
+      const diff = await computeSnapshotRestoreDiff(manifest);
+      backupState.selectedDiff = diff;
+
+      const diffPanel = document.getElementById("backupDiffPanel");
+      const diffHeading = document.getElementById("backupDiffHeading");
+      const diffCounts = document.getElementById("backupDiffCounts");
+      const diffSamples = document.getElementById("backupDiffSamples");
+      if (diffPanel) diffPanel.hidden = false;
+      if (diffHeading) {
+        diffHeading.textContent = `Snapshot from ${new Date(manifest.timestamp || Date.now()).toLocaleString()}${manifest.encrypted ? " (Encrypted — passphrase required)" : ""}`;
+      }
+      if (diffCounts) {
+        diffCounts.innerHTML =
+          `<span class="diff-chip add">+${diff.added.length} added</span>` +
+          `<span class="diff-chip mod">~${diff.changed.length} changed</span>` +
+          `<span class="diff-chip del">-${diff.deleted.length} removed (Replace mode)</span>`;
+      }
+      if (diffSamples) {
+        diffSamples.innerHTML = "";
+        const lines = [];
+        diff.added.slice(0, 4).forEach(x => lines.push(`+ ${x.title}`));
+        diff.changed.slice(0, 4).forEach(x => lines.push(`~ ${x.title}`));
+        diff.deleted.slice(0, 4).forEach(x => lines.push(`- ${x.title}`));
+        if (lines.length === 0) lines.push("Workspace already matches this snapshot.");
+        lines.forEach(txt => {
+          const li = document.createElement("li");
+          li.textContent = txt;
+          diffSamples.appendChild(li);
+        });
+      }
+      renderBackupPanelUi();
+    }
+
+    async function previewLocalSafetyBackup() {
+      let safety = window.__lastPreRestoreSafetyBackup || null;
+      if (!safety && isIdbActive()) {
+        safety = await clarityDb.getBackupState(BACKUP_SAFETY_SNAPSHOT_KEY).catch(() => null);
+      }
+      if (!safety || !safety.manifest) {
+        setBackupBanner("No pre-restore safety backup found.", "warning");
+        return;
+      }
+      await previewBackupSnapshot(safety.manifest, null, safety.contents || {});
+      setBackupBanner("Previewing automatic pre-restore safety backup.", "info");
+    }
+
+    function clearBackupDiffPreview() {
+      backupState.selectedSnapshot = null;
+      backupState.selectedSnapshotProvider = null;
+      backupState.selectedSnapshotContents = null;
+      backupState.selectedDiff = null;
+      const diffPanel = document.getElementById("backupDiffPanel");
+      if (diffPanel) diffPanel.hidden = true;
+    }
+
+    async function applySelectedSnapshotRestore(mode) {
+      if (!backupState.selectedSnapshot) return null;
+      const passInput = document.getElementById("backupPassphraseInput");
+      const passphrase = passInput ? passInput.value : "";
+      if (backupState.selectedSnapshot.encrypted && !passphrase) {
+        setBackupBanner("This snapshot is encrypted. Enter its passphrase above before restoring.", "error");
+        if (passInput) {
+          passInput.hidden = false;
+          if (typeof passInput.focus === "function") passInput.focus();
+        }
+        return null;
+      }
+      try {
+        backupState.busy = true;
+        setBackupBanner("Creating automatic safety backup and restoring…", "info");
+        renderBackupPanelUi();
+        const res = await restoreFromBackupSnapshot(
+          backupState.selectedSnapshotProvider,
+          backupState.selectedSnapshot,
+          {
+            mode,
+            passphrase,
+            inlineContents: backupState.selectedSnapshotContents
+          }
+        );
+        clearBackupDiffPreview();
+        setBackupBanner(`Restore complete (${res.mode}): ${res.totalNotes} notes in workspace.`, "success");
+        showToast(`✓ Restored ${res.restoredNotes} notes (${res.mode}).`, 3500);
+        return res;
+      } catch (err) {
+        setBackupBanner(err && err.message ? err.message : "Restore failed.", "error");
+        return null;
+      } finally {
+        backupState.busy = false;
+        renderBackupPanelUi();
+      }
+    }
+
+    const backupZipInputEl = document.getElementById("backupZipInput");
+    if (backupZipInputEl && typeof backupZipInputEl.addEventListener === "function") {
+      backupZipInputEl.addEventListener("change", async function() {
+        const f = this.files && this.files[0];
+        this.value = "";
+        if (f) await loadZipFileForRestore(f);
+      });
+    }
+
+    if (typeof window !== "undefined") {
+      window.__clarityBackup = {
+        providers: backupProviders,
+        state: backupState,
+        createMemoryBackupProvider,
+        runIncrementalBackup,
+        listBackupSnapshots,
+        computeSnapshotRestoreDiff,
+        restoreFromBackupSnapshot,
+        selectSnapshotsToRetain,
+        buildBackupNotePaths,
+        encryptBackupText,
+        decryptBackupText,
+        sha256Hex
+      };
     }
 
     // Initial load (IndexedDB primary in browser; synchronous localStorage fallback if IDB unavailable)
