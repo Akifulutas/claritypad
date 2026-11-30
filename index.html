@@ -171,6 +171,15 @@
         var(--shadow-ambient);
     }
 
+    /* Keep real-time scrolling & editing GPU-light: panes sit over solid canvas and inline cards scroll inside #preview */
+    .pane.liquid-glass,
+    .library-sidebar.liquid-glass,
+    .preview .callout.liquid-glass,
+    .preview .think-card.liquid-glass {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
     /* H/2 Capsule Geometry Rule */
     button {
       appearance: none;
@@ -561,7 +570,7 @@
       flex-direction: column;
       border-radius: 20px;
       overflow: hidden;
-      transition: all 0.25s var(--spring);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
 
     .pane-title {
@@ -775,7 +784,6 @@
       background: var(--accent-gradient);
       z-index: 25;
       pointer-events: none;
-      transition: width 0.08s linear;
     }
 
     .preview-shell {
@@ -4545,10 +4553,81 @@
       return out;
     }
 
+    function decodeBasicHtmlEntitiesForHeading(str) {
+      return String(str || "").replace(/&(?:amp|lt|gt|quot|apos|nbsp|#39|#(\d+)|#x([0-9a-fA-F]+));/gi, function(m, dec, hex) {
+        const lower = m.toLowerCase();
+        if (lower === "&amp;") return "&";
+        if (lower === "&lt;") return "<";
+        if (lower === "&gt;") return ">";
+        if (lower === "&quot;") return '"';
+        if (lower === "&apos;" || lower === "&#39;") return "'";
+        if (lower === "&nbsp;") return " ";
+        if (dec) {
+          const code = Number(dec);
+          return (code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)) ? String.fromCodePoint(code) : m;
+        }
+        if (hex) {
+          const code = parseInt(hex, 16);
+          return (code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF)) ? String.fromCodePoint(code) : m;
+        }
+        return m;
+      });
+    }
+
+    function cleanHeadingTextForOutline(raw, isHtml) {
+      let s = String(raw || "");
+      s = s.replace(/\x3C!--[\s\S]*?--\x3E/g, "");
+      if (!isHtml) {
+        s = stripInlineMarkdownForTitle(s);
+        s = s.replace(/(^|[^\p{L}\p{N}_])_([^_\n]+?)_(?=[^\p{L}\p{N}_]|$)/gu, "$1$2");
+      }
+      s = s.replace(/<[^>]+>/g, "");
+      s = decodeBasicHtmlEntitiesForHeading(s);
+      s = s.replace(/\\\(|\\\)/g, "").replace(/\s+/g, " ").trim();
+      return s;
+    }
+
     function extractHeadingsFromBlocks(blocks, docStructuredMd, reservedAppIdsSet) {
       const headings = [];
       const slugCounts = Object.create(null);
+      const usedSlugs = new Set();
       const reserved = reservedAppIdsSet || new Set();
+      const reservedLower = new Set();
+      if (reserved && typeof reserved.forEach === "function") {
+        reserved.forEach(function(id) {
+          if (id) reservedLower.add(String(id).toLowerCase());
+        });
+      }
+      const isReservedSlug = function(s) {
+        return reserved.has(s) || reservedLower.has(String(s).toLowerCase());
+      };
+
+      const pushExtractedHeading = function(level, rawText, isHtml, bi, sourceLine) {
+        if (!level || !rawText) return;
+        const cleanText = cleanHeadingTextForOutline(rawText, isHtml);
+        if (!cleanText) return;
+        let baseSlug = slugifyHeading(cleanText) || "section";
+        if (isReservedSlug(baseSlug)) baseSlug = "section-" + baseSlug;
+        let slug = baseSlug;
+        if (Object.prototype.hasOwnProperty.call(slugCounts, baseSlug)) {
+          slugCounts[baseSlug] += 1;
+          slug = baseSlug + "-" + slugCounts[baseSlug];
+        } else {
+          slugCounts[baseSlug] = 0;
+        }
+        while (isReservedSlug(slug) || usedSlugs.has(slug)) {
+          slugCounts[baseSlug] += 1;
+          slug = baseSlug + "-" + slugCounts[baseSlug];
+        }
+        usedSlugs.add(slug);
+        headings.push({
+          level,
+          id: slug,
+          text: cleanText,
+          blockIndex: bi,
+          sourceLine
+        });
+      };
 
       for (let bi = 0; bi < blocks.length; bi++) {
         const blk = blocks[bi];
@@ -4556,52 +4635,178 @@
         const lines = blk.raw.split("\n");
         let activeFence = null;
         let inThink = false;
+        let inDollarMath = false;
+        let inBracketMath = false;
+        let inHtmlComment = false;
+        let detailsDepth = 0;
+        let pendingHtmlHeading = null;
+
         for (let li = 0; li < lines.length; li++) {
-          const line = lines[li];
+          const rawLine = lines[li];
           if (activeFence) {
-            if (isFenceClose(line, activeFence)) activeFence = null;
+            if (isFenceClose(rawLine, activeFence)) activeFence = null;
             continue;
           }
-          const openF = parseFenceOpen(line);
-          if (openF) { activeFence = openF; continue; }
-          if (/<think>/i.test(line)) inThink = true;
-          if (/<\/think>/i.test(line)) { inThink = false; continue; }
-          if (inThink) continue;
+          const openF = parseFenceOpen(rawLine);
+          if (openF) {
+            activeFence = openF;
+            pendingHtmlHeading = null;
+            continue;
+          }
 
+          let workLine = rawLine;
+          if (inThink) {
+            const closeIdx = workLine.search(/<\/think>/i);
+            if (closeIdx === -1) continue;
+            workLine = workLine.slice(closeIdx + 8);
+            inThink = false;
+          }
+          if (/<think>/i.test(workLine)) {
+            workLine = workLine.replace(/<think>[\s\S]*?<\/think>/gi, "");
+            const openIdx = workLine.search(/<think>/i);
+            if (openIdx !== -1) {
+              inThink = true;
+              workLine = workLine.slice(0, openIdx);
+            }
+          }
+          if (!workLine.trim()) continue;
+
+          if (inHtmlComment) {
+            const endCom = workLine.indexOf("--\x3E");
+            if (endCom === -1) continue;
+            workLine = workLine.slice(endCom + 3);
+            inHtmlComment = false;
+          }
+          workLine = workLine.replace(/\x3C!--[\s\S]*?--\x3E/g, "");
+          const startCom = workLine.indexOf("\x3C!--");
+          if (startCom !== -1) {
+            inHtmlComment = true;
+            workLine = workLine.slice(0, startCom);
+          }
+          if (!workLine.trim()) continue;
+
+          // Track <details> depth for HTML heading indentation inside <details>
+          const detOpens = (workLine.match(/<details\b[^>]*>/gi) || []).length;
+          const detCloses = (workLine.match(/<\/details>/gi) || []).length;
+          detailsDepth = Math.max(0, detailsDepth + detOpens - detCloses);
+
+          // Skip $$...$$ and \[...\] math blocks
+          const ddCount = countUnescapedDollarPairs(workLine);
+          if (inDollarMath) {
+            if (ddCount % 2 === 1) inDollarMath = false;
+            continue;
+          }
+          if (ddCount % 2 === 1) {
+            inDollarMath = true;
+            continue;
+          }
+          const noCode = workLine.replace(/(`+)[^\n]*?\1/g, "");
+          const brOpens = (noCode.match(/\\\[/g) || []).length;
+          const brCloses = (noCode.match(/\\\]/g) || []).length;
+          if (inBracketMath) {
+            if (brCloses > brOpens) inBracketMath = false;
+            continue;
+          }
+          if (brOpens > brCloses) {
+            inBracketMath = true;
+            continue;
+          }
+
+          // Multi-line HTML <h1..h6> continuation
+          if (pendingHtmlHeading) {
+            const closeRe = new RegExp("<\\/h" + pendingHtmlHeading.level + "\\s*>", "i");
+            const closeMatch = closeRe.exec(workLine);
+            if (!closeMatch) {
+              pendingHtmlHeading.buf += " " + workLine;
+              continue;
+            }
+            pendingHtmlHeading.buf += " " + workLine.slice(0, closeMatch.index);
+            pushExtractedHeading(
+              pendingHtmlHeading.level,
+              pendingHtmlHeading.buf,
+              true,
+              bi,
+              pendingHtmlHeading.startLine
+            );
+            workLine = workLine.slice(closeMatch.index + closeMatch[0].length);
+            pendingHtmlHeading = null;
+            if (!workLine.trim()) continue;
+          }
+
+          // Scan for HTML <h1..h6> tags outside inline backtick spans & 4-space code blocks
+          let matchedHtmlOnLine = false;
+          if (!/^ {4,}|\t/.test(workLine) || detailsDepth > 0 || detOpens > 0) {
+            const scanRe = /(`+)[^\n]*?\1|<h([1-6])(?:\s[^>]*)?>/gi;
+            let pos = 0;
+            while (pos < workLine.length) {
+              scanRe.lastIndex = pos;
+              const m = scanRe.exec(workLine);
+              if (!m) break;
+              if (m[0][0] === "`") {
+                pos = m.index + m[0].length;
+                continue;
+              }
+              const hLevel = Number(m[2]);
+              const bodyStart = m.index + m[0].length;
+              const closeRe = new RegExp("<\\/h" + hLevel + "\\s*>", "i");
+              const rest = workLine.slice(bodyStart);
+              const closeMatch = closeRe.exec(rest);
+              if (closeMatch) {
+                matchedHtmlOnLine = true;
+                pushExtractedHeading(hLevel, rest.slice(0, closeMatch.index), true, bi, blk.startLine + li);
+                pos = bodyStart + closeMatch.index + closeMatch[0].length;
+              } else {
+                matchedHtmlOnLine = true;
+                pendingHtmlHeading = {
+                  level: hLevel,
+                  buf: rest,
+                  startLine: blk.startLine + li
+                };
+                pos = workLine.length;
+                break;
+              }
+            }
+          }
+          if (matchedHtmlOnLine || pendingHtmlHeading) continue;
+
+          // ATX headings (top-level, blockquoted, list-nested)
           let level = 0;
           let rawText = "";
-          const atx = line.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
+          const srcLine = blk.startLine + li;
+          const atx = workLine.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
+          const quotedAtx = !atx && workLine.match(/^(?: {0,3}>[ \t]*)+(?:(?:[-*+]|\d{1,9}[.)])\s+)?(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
+          const listAtx = !atx && !quotedAtx && workLine.match(/^ {0,3}(?:[-*+]|\d{1,9}[.)])\s+(#{1,6})\s+(.+?)(?:\s+#+\s*)?$/);
           if (atx) {
             level = atx[1].length;
             rawText = atx[2].trim();
-          } else if (!docStructuredMd) {
-            const hKind = heading(line);
-            if (hKind === "h1") { level = 1; rawText = line.trim(); }
-            else if (hKind === "h2") { level = 2; rawText = line.trim(); }
-            else if (hKind === "h3") { level = 3; rawText = line.trim(); }
+          } else if (quotedAtx) {
+            level = quotedAtx[1].length;
+            rawText = quotedAtx[2].trim();
+          } else if (listAtx) {
+            level = listAtx[1].length;
+            rawText = listAtx[2].trim();
+          } else if (!docStructuredMd && heading(workLine)) {
+            const hKind = heading(workLine);
+            if (hKind === "h1") { level = 1; rawText = workLine.trim(); }
+            else if (hKind === "h2") { level = 2; rawText = workLine.trim(); }
+            else if (hKind === "h3") { level = 3; rawText = workLine.trim(); }
+          } else if (
+            li + 1 < lines.length &&
+            !/^ {4,}|\t/.test(workLine) &&
+            !/^\s*[<>]/.test(workLine) &&
+            !existing(workLine) &&
+            !sep(workLine) &&
+            !list(workLine) &&
+            !parseFenceOpen(lines[li + 1]) &&
+            /^ {0,3}(=+|-+)\s*$/.test(lines[li + 1])
+          ) {
+            level = lines[li + 1].trim()[0] === "=" ? 1 : 2;
+            rawText = workLine.trim();
+            li++;
           }
+
           if (level > 0 && rawText) {
-            const cleanText = stripInlineMarkdownForTitle(rawText).replace(/\\\(|\\\)/g, "").trim() || rawText;
-            let baseSlug = slugifyHeading(cleanText) || "section";
-            if (reserved.has(baseSlug)) baseSlug = "section-" + baseSlug;
-            let slug = baseSlug;
-            if (Object.prototype.hasOwnProperty.call(slugCounts, baseSlug)) {
-              slugCounts[baseSlug] += 1;
-              slug = baseSlug + "-" + slugCounts[baseSlug];
-            } else {
-              slugCounts[baseSlug] = 0;
-            }
-            while (reserved.has(slug)) {
-              slugCounts[baseSlug] += 1;
-              slug = baseSlug + "-" + slugCounts[baseSlug];
-            }
-            headings.push({
-              level,
-              id: slug,
-              text: cleanText,
-              blockIndex: bi,
-              sourceLine: blk.startLine + li
-            });
+            pushExtractedHeading(level, rawText, false, bi, srcLine);
           }
         }
       }
@@ -4751,7 +4956,7 @@
 
     function sanitizeRenderedSvgContainer(containerEl, reservedAppIdsOverride) {
       if (!containerEl || typeof containerEl.querySelectorAll !== "function") return;
-      const reservedAppIds = reservedAppIdsOverride instanceof Set
+      const reservedAppIds = (reservedAppIdsOverride && typeof reservedAppIdsOverride.has === "function")
         ? reservedAppIdsOverride
         : collectReservedAppIds();
       const containerTag = (containerEl.tagName || "").toLowerCase();
@@ -4862,39 +5067,186 @@
     }
 
     let cachedOutlineEntries = [];
+    let cachedOutlineEntryById = new Map();
     let cachedOutlineActiveEntry = null;
     let lastOutlineSignature = "";
     let outlineBuildSeq = 0;
     let currentDocHeadings = [];
     let currentDocHeadingsByBlock = new Map();
 
+    function getHeadingPlainText(h) {
+      if (!h) return "";
+      if (h.childNodes && h.childNodes.length > 0) {
+        let out = "";
+        for (let i = 0; i < h.childNodes.length; i++) {
+          const ch = h.childNodes[i];
+          if (ch && ch.classList && typeof ch.classList.contains === "function" && ch.classList.contains("heading-anchor")) {
+            continue;
+          }
+          out += ch && typeof ch.textContent === "string" ? ch.textContent : "";
+        }
+        return out.replace(/\s+/g, " ").trim();
+      }
+      return String(h.textContent || "").replace(/#\s*$/, "").replace(/\s+/g, " ").trim();
+    }
+
     function applyHeadingAnchor(h, slug) {
       if (!h) return;
       h.id = slug;
-      if (typeof h.querySelector === "function" && !h.querySelector(".heading-anchor") && typeof document.createElement === "function") {
-        const anchor = document.createElement("a");
-        anchor.className = "heading-anchor";
-        anchor.href = "#" + slug;
-        anchor.textContent = "#";
-        anchor.setAttribute("aria-label", "Link to section");
-        h.appendChild(anchor);
+      if (typeof h.querySelector === "function") {
+        const existingAnchor = h.querySelector(".heading-anchor");
+        if (existingAnchor) {
+          existingAnchor.href = "#" + slug;
+        } else if (typeof document !== "undefined" && typeof document.createElement === "function") {
+          const anchor = document.createElement("a");
+          anchor.className = "heading-anchor";
+          anchor.href = "#" + slug;
+          anchor.textContent = "#";
+          anchor.setAttribute("aria-label", "Link to section");
+          h.appendChild(anchor);
+        }
       }
     }
 
-    function applyPrecomputedHeadingIdsToBlock(blockEl, blockIndex) {
+    function applyPrecomputedHeadingIdsToBlock(blockEl, blockIndex, opts = null) {
       if (!blockEl || typeof blockEl.querySelectorAll !== "function") return;
-      const domHeadings = Array.from(blockEl.querySelectorAll("h1, h2, h3, h4, h5, h6"));
-      if (domHeadings.length === 0) return;
-      const pre = currentDocHeadingsByBlock.get(blockIndex) || [];
-      domHeadings.forEach((h, i) => {
-        const rec = pre[i];
-        const slug = rec ? rec.id : (slugifyHeading((h.textContent || "").trim()) || ("section-" + blockIndex + "-" + i));
-        applyHeadingAnchor(h, slug);
-        if (rec) {
-          const entry = cachedOutlineEntries.find(e => e.id === rec.id);
-          if (entry) entry.headingEl = h;
+      const allHeadings = Array.from(blockEl.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+      if (allHeadings.length === 0) return;
+
+      const updateOutlineRefs = !(opts && opts.updateOutlineRefs === false);
+      const domHeadings = [];
+      let thinkIdx = 0;
+      for (let i = 0; i < allHeadings.length; i++) {
+        const h = allHeadings[i];
+        const inThinkBody = Boolean(h && typeof h.closest === "function" && h.closest(".think-body"));
+        if (inThinkBody) {
+          applyHeadingAnchor(h, "cp-think-h-" + blockIndex + "-" + (thinkIdx++));
+        } else {
+          domHeadings.push(h);
         }
+      }
+      if (domHeadings.length === 0) return;
+
+      const pre = currentDocHeadingsByBlock.get(blockIndex) || [];
+      const domMeta = domHeadings.map(h => {
+        const lvl = Number((h.tagName || "").slice(1)) || 1;
+        const plain = getHeadingPlainText(h).replace(/\\\(|\\\)/g, "");
+        return { level: lvl, slug: slugifyHeading(plain) || "section" };
       });
+      const preMeta = pre.map(rec => ({
+        rec,
+        slug: slugifyHeading(rec && rec.text ? rec.text : "") || "section"
+      }));
+
+      const M = domMeta.length;
+      const N = preMeta.length;
+      const matchedPreForDom = new Array(M).fill(null);
+
+      if (M > 0 && N > 0) {
+        const dp = Array.from({ length: M + 1 }, () => new Array(N + 1).fill(0));
+        for (let i = M - 1; i >= 0; i--) {
+          for (let j = N - 1; j >= 0; j--) {
+            let best = Math.max(dp[i + 1][j], dp[i][j + 1]);
+            if (domMeta[i].slug === preMeta[j].slug) {
+              const score = domMeta[i].level === preMeta[j].rec.level ? 2 : 1;
+              const diag = score + dp[i + 1][j + 1];
+              if (diag > best) best = diag;
+            }
+            dp[i][j] = best;
+          }
+        }
+        let i = 0;
+        let j = 0;
+        while (i < M && j < N) {
+          if (domMeta[i].slug === preMeta[j].slug) {
+            const score = domMeta[i].level === preMeta[j].rec.level ? 2 : 1;
+            if (dp[i][j] === score + dp[i + 1][j + 1]) {
+              matchedPreForDom[i] = preMeta[j].rec;
+              i++;
+              j++;
+              continue;
+            }
+          }
+          if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+          else j++;
+        }
+      }
+
+      const hasUnmatched = matchedPreForDom.some(m => !m);
+      let isReserved = () => false;
+      let usedIds = null;
+      if (hasUnmatched) {
+        const reservedAppIds = (opts && opts.reservedAppIds && typeof opts.reservedAppIds.has === "function")
+          ? opts.reservedAppIds
+          : collectReservedAppIds();
+        const reservedLower = new Set();
+        reservedAppIds.forEach(id => {
+          if (id) reservedLower.add(String(id).toLowerCase());
+        });
+        isReserved = s => reservedAppIds.has(s) || reservedLower.has(String(s).toLowerCase());
+
+        usedIds = new Set();
+        for (let k = 0; k < currentDocHeadings.length; k++) {
+          if (currentDocHeadings[k] && currentDocHeadings[k].id) usedIds.add(currentDocHeadings[k].id);
+        }
+        for (let k = 0; k < pre.length; k++) {
+          if (pre[k] && pre[k].id) usedIds.add(pre[k].id);
+        }
+        const scanRoot = (opts && opts.rootContainer) || preview;
+        if (scanRoot && typeof scanRoot.querySelectorAll === "function") {
+          scanRoot.querySelectorAll("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]").forEach(otherH => {
+            if (!otherH || !otherH.id) return;
+            if (typeof blockEl.contains === "function" && blockEl.contains(otherH)) return;
+            usedIds.add(otherH.id);
+          });
+        }
+      }
+
+      let entryById = null;
+      if (updateOutlineRefs) {
+        if (opts && opts.outlineEntryById instanceof Map) {
+          entryById = opts.outlineEntryById;
+        } else if (cachedOutlineEntryById && cachedOutlineEntryById.size > 0) {
+          entryById = cachedOutlineEntryById;
+        } else if (cachedOutlineEntries.length > 0) {
+          entryById = new Map(cachedOutlineEntries.map(e => [e.id, e]));
+        }
+      }
+      for (let i = 0; i < domHeadings.length; i++) {
+        const h = domHeadings[i];
+        const rec = matchedPreForDom[i];
+        if (rec) {
+          applyHeadingAnchor(h, rec.id);
+          if (usedIds) usedIds.add(rec.id);
+          if (entryById) {
+            const entry = entryById.get(rec.id);
+            if (entry) entry.headingEl = h;
+          }
+        } else {
+          let base = domMeta[i].slug || ("section-" + blockIndex + "-" + i);
+          if (isReserved(base)) base = "section-" + base;
+          let candidate = base;
+          let suffix = 1;
+          while (isReserved(candidate) || usedIds.has(candidate)) {
+            candidate = base + "-" + (suffix++);
+          }
+          usedIds.add(candidate);
+          applyHeadingAnchor(h, candidate);
+        }
+      }
+    }
+
+    function syncPrecomputedHeadingsMap(docHeadings) {
+      if (!Array.isArray(docHeadings)) return;
+      currentDocHeadings = docHeadings;
+      currentDocHeadingsByBlock = new Map();
+      for (let i = 0; i < docHeadings.length; i++) {
+        const h = docHeadings[i];
+        if (!h) continue;
+        let arr = currentDocHeadingsByBlock.get(h.blockIndex);
+        if (!arr) { arr = []; currentDocHeadingsByBlock.set(h.blockIndex, arr); }
+        arr.push(h);
+      }
     }
 
     function assignHeadingAnchorsAndOutline(docHeadings = null, headingsSignature = null) {
@@ -4903,26 +5255,26 @@
 
       // Incremental precomputed full-document headings mode
       if (Array.isArray(docHeadings)) {
-        currentDocHeadings = docHeadings;
-        currentDocHeadingsByBlock = new Map();
-        for (let i = 0; i < docHeadings.length; i++) {
-          const h = docHeadings[i];
-          let arr = currentDocHeadingsByBlock.get(h.blockIndex);
-          if (!arr) { arr = []; currentDocHeadingsByBlock.set(h.blockIndex, arr); }
-          arr.push(h);
-        }
+        syncPrecomputedHeadingsMap(docHeadings);
 
         // Sync hydrated headings in DOM immediately
         if (preview && preview.children) {
-          for (const [bi] of currentDocHeadingsByBlock) {
+          let sharedReservedForSync = null;
+          for (let bi = 0; bi < preview.children.length; bi++) {
             const blkEl = preview.children[bi];
             if (blkEl && blkEl.getAttribute && blkEl.getAttribute("data-hydrated") === "1") {
-              applyPrecomputedHeadingIdsToBlock(blkEl, bi);
+              if (currentDocHeadingsByBlock.has(bi) || (blkEl.querySelector && blkEl.querySelector("h1, h2, h3, h4, h5, h6"))) {
+                if (!sharedReservedForSync) sharedReservedForSync = collectReservedAppIds();
+                applyPrecomputedHeadingIdsToBlock(blkEl, bi, {
+                  reservedAppIds: sharedReservedForSync,
+                  outlineEntryById: cachedOutlineEntryById
+                });
+              }
             }
           }
         }
 
-        // If heading list signature is unchanged and outline DOM is already built, update blockEl refs only (0 DOM rebuild!)
+        // If heading list signature is unchanged and outline DOM is already built, update blockEl/headingEl refs only (0 DOM rebuild!)
         if (headingsSignature && headingsSignature === lastOutlineSignature && cachedOutlineEntries.length > 0 && outlineList && outlineList.children && outlineList.children.length > 0) {
           for (let i = 0; i < cachedOutlineEntries.length; i++) {
             const entry = cachedOutlineEntries[i];
@@ -4931,7 +5283,9 @@
               entry.blockEl = blkEl;
               if (blkEl && blkEl.getAttribute && blkEl.getAttribute("data-hydrated") === "1") {
                 const found = blkEl.querySelector ? blkEl.querySelector(`#${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(entry.id) : entry.id}`) : null;
-                if (found) entry.headingEl = found;
+                entry.headingEl = found || blkEl;
+              } else {
+                entry.headingEl = blkEl;
               }
             }
           }
@@ -4941,6 +5295,7 @@
         lastOutlineSignature = headingsSignature || "";
         const curOutlineSeq = ++outlineBuildSeq;
         cachedOutlineEntries = [];
+        cachedOutlineEntryById = new Map();
         cachedOutlineActiveEntry = null;
         const outlineItems = docHeadings.filter(h => h.level <= 4);
 
@@ -4977,13 +5332,15 @@
                     if (hs[hi].id === item.id) { hEl = hs[hi]; break; }
                   }
                 }
-                cachedOutlineEntries.push({
+                const entry = {
                   id: item.id,
                   blockIndex: item.blockIndex,
                   headingEl: hEl || blkEl,
                   blockEl: blkEl,
                   linkEl: link
-                });
+                };
+                cachedOutlineEntries.push(entry);
+                cachedOutlineEntryById.set(entry.id, entry);
               }
               if (useFrag) outlineList.appendChild(targetContainer);
             };
@@ -5012,6 +5369,7 @@
       currentDocHeadings = [];
       currentDocHeadingsByBlock = new Map();
       cachedOutlineEntries = [];
+      cachedOutlineEntryById = new Map();
       cachedOutlineActiveEntry = null;
       const slugCounts = Object.create(null);
       const outlineItems = [];
@@ -5065,7 +5423,9 @@
               scrollToPreviewAnchor(item.id);
             };
             targetContainer.appendChild(link);
-            cachedOutlineEntries.push({ id: item.id, headingEl: item.el, linkEl: link });
+            const entry = { id: item.id, headingEl: item.el, linkEl: link };
+            cachedOutlineEntries.push(entry);
+            cachedOutlineEntryById.set(entry.id, entry);
           });
           if (useFrag) outlineList.appendChild(targetContainer);
         }
@@ -6330,9 +6690,24 @@
       return extractTitleFromFirstLine(text);
     }
 
+    function isSafeWorkspaceId(rawId) {
+      if (typeof rawId !== "string") return false;
+      const s = rawId.trim();
+      if (!s || s === "__proto__" || s === "constructor" || s === "prototype") return false;
+      return /^[A-Za-z0-9_.:-]+$/.test(s);
+    }
+
+    function escapeCssAttrSelector(val) {
+      const s = String(val == null ? "" : val);
+      if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+        return CSS.escape(s);
+      }
+      return s.replace(/["\\]/g, "\\$&");
+    }
+
     function updateNoteRowTitleInDom(noteId, title, contentOverride) {
       if (typeof document === "undefined" || typeof document.querySelector !== "function") return;
-      const row = document.querySelector(`#noteList [data-note-id="${noteId}"]`);
+      const row = document.querySelector(`#noteList [data-note-id="${escapeCssAttrSelector(noteId)}"]`);
       if (!row || typeof row.querySelector !== "function") return;
       const isEditing = Boolean(activeInlineRename && activeInlineRename.type === "note" && activeInlineRename.id === noteId);
       const titleEl = row.querySelector('[data-role="note-title"]');
@@ -6432,20 +6807,26 @@
       };
 
       const seenFolderIds = new Set();
+      const folderIdRemap = new Map();
       const rawFolders = Array.isArray(src.folders) ? src.folders : [];
       const folders = rawFolders
         .filter(f => f && typeof f === "object" && !Array.isArray(f))
         .map((f, idx) => {
-          let id = (typeof f.id === "string" && f.id.trim()) ? f.id.trim() : generateId("fld");
+          const rawId = typeof f.id === "string" ? f.id.trim() : "";
+          let id = (isSafeWorkspaceId(rawId) && !seenFolderIds.has(rawId)) ? rawId : generateId("fld");
           while (seenFolderIds.has(id)) id = generateId("fld");
           seenFolderIds.add(id);
+          if (rawId && rawId !== id && !folderIdRemap.has(rawId)) {
+            folderIdRemap.set(rawId, id);
+          }
+          const rawParentId = (typeof f.parentId === "string" && f.parentId.trim()) ? f.parentId.trim() : null;
           const createdAt = Number.isFinite(f.createdAt) ? f.createdAt : now;
           const updatedAt = Number.isFinite(f.updatedAt) ? f.updatedAt : createdAt;
           return {
             id,
             name: (typeof f.name === "string" && f.name.trim()) ? f.name.trim() : "Untitled Folder",
             order: Number.isFinite(f.order) ? f.order : idx,
-            parentId: null,
+            parentId: rawParentId,
             createdAt,
             updatedAt,
             _idx: idx
@@ -6456,21 +6837,52 @@
           id: f.id,
           name: f.name,
           order: orderIdx,
-          parentId: null,
+          parentId: f.parentId ? (folderIdRemap.get(f.parentId) || f.parentId) : null,
           createdAt: f.createdAt,
           updatedAt: f.updatedAt
         }));
 
       const folderMap = new Map(folders.map(f => [f.id, f]));
+      folders.forEach(f => {
+        if (!f.parentId || f.parentId === f.id || !folderMap.has(f.parentId)) {
+          f.parentId = null;
+          return;
+        }
+        const visited = new Set([f.id]);
+        let cur = f.parentId;
+        let hasCycle = false;
+        while (cur) {
+          if (visited.has(cur)) {
+            hasCycle = true;
+            break;
+          }
+          visited.add(cur);
+          const parent = folderMap.get(cur);
+          if (!parent || !parent.parentId || !folderMap.has(parent.parentId)) {
+            break;
+          }
+          cur = parent.parentId;
+        }
+        if (hasCycle) {
+          f.parentId = null;
+        }
+      });
+
       const seenNoteIds = new Set();
+      const noteIdRemap = new Map();
       const rawNotes = Array.isArray(src.notes) ? src.notes : [];
       const parsedNotes = rawNotes
         .filter(n => n && typeof n === "object" && !Array.isArray(n))
         .map((n, idx) => {
-          let id = (typeof n.id === "string" && n.id.trim()) ? n.id.trim() : generateId("nte");
+          const rawId = typeof n.id === "string" ? n.id.trim() : "";
+          let id = (isSafeWorkspaceId(rawId) && !seenNoteIds.has(rawId)) ? rawId : generateId("nte");
           while (seenNoteIds.has(id)) id = generateId("nte");
           seenNoteIds.add(id);
+          if (rawId && rawId !== id && !noteIdRemap.has(rawId)) {
+            noteIdRemap.set(rawId, id);
+          }
           let folderId = typeof n.folderId === "string" ? n.folderId.trim() : "";
+          if (folderIdRemap.has(folderId)) folderId = folderIdRemap.get(folderId);
           if (!folderMap.has(folderId)) {
             if (folders.length === 0) {
               const recovered = { id: generateId("fld"), name: "General", order: 0, parentId: null, createdAt: now, updatedAt: now };
@@ -6534,8 +6946,10 @@
       });
 
       const noteMap = new Map(notes.map(n => [n.id, n]));
-      let activeFolderId = (typeof src.activeFolderId === "string" && folderMap.has(src.activeFolderId)) ? src.activeFolderId : null;
-      let activeNoteId = (typeof src.activeNoteId === "string" && noteMap.has(src.activeNoteId)) ? src.activeNoteId : null;
+      const rawActiveFolder = typeof src.activeFolderId === "string" ? (folderIdRemap.get(src.activeFolderId) || src.activeFolderId) : null;
+      const rawActiveNote = typeof src.activeNoteId === "string" ? (noteIdRemap.get(src.activeNoteId) || src.activeNoteId) : null;
+      let activeFolderId = (rawActiveFolder && folderMap.has(rawActiveFolder)) ? rawActiveFolder : null;
+      let activeNoteId = (rawActiveNote && noteMap.has(rawActiveNote)) ? rawActiveNote : null;
 
       if (folders.length === 0) {
         activeFolderId = null;
@@ -6651,6 +7065,7 @@
     const savedNoteSignatures = new Map();
     let activeEditVersion = 0;
     let activeSavedVersion = 0;
+    let pendingMetaSaveVersion = 0;
 
     function clearSaveTimers(clearRenderTimer = false) {
       if (typeof window !== "undefined") {
@@ -6670,13 +7085,14 @@
     }
 
     function persistActiveEditorContent(allowAsyncWorkerMeta = false) {
-      hasPendingInputSave = false;
-      activeSavedVersion = activeEditVersion;
       if (typeof window !== "undefined" && window.__saveTimer) {
         clearTimeout(window.__saveTimer);
         window.__saveTimer = null;
       }
       if (!input) {
+        hasPendingInputSave = false;
+        activeSavedVersion = activeEditVersion;
+        pendingMetaSaveVersion = 0;
         if (saveDot && saveDot.classList) saveDot.classList.remove("saving");
         return true;
       }
@@ -6686,6 +7102,7 @@
         const worker = getRenderWorkerClient();
         if (worker) {
           const saveVersion = activeEditVersion;
+          pendingMetaSaveVersion = saveVersion;
           const note = workspaceState.notes.find(n => n.id === activeId) || null;
           cacheNoteContent(activeId, content);
           const asyncOp = (async () => {
@@ -6694,11 +7111,25 @@
               if (saveVersion !== activeEditVersion || workspaceState.activeNoteId !== activeId) {
                 return true;
               }
-              return saveNoteContent(activeId, content, meta);
+              const ok = saveNoteContent(activeId, content, meta);
+              if (saveVersion === activeEditVersion && activeSavedVersion < saveVersion) {
+                activeSavedVersion = saveVersion;
+              }
+              return ok;
             } catch (e) {
-              return saveNoteContent(activeId, content);
+              if (saveVersion !== activeEditVersion || workspaceState.activeNoteId !== activeId) {
+                return true;
+              }
+              const ok = saveNoteContent(activeId, content);
+              if (saveVersion === activeEditVersion && activeSavedVersion < saveVersion) {
+                activeSavedVersion = saveVersion;
+              }
+              return ok;
             } finally {
-              if (saveDot && saveDot.classList && !hasPendingInputSave && !(typeof window !== "undefined" && window.__saveTimer)) {
+              if (pendingMetaSaveVersion === saveVersion) {
+                pendingMetaSaveVersion = 0;
+              }
+              if (saveDot && saveDot.classList && !hasPendingInputSave && !pendingMetaSaveVersion && !(typeof window !== "undefined" && window.__saveTimer)) {
                 saveDot.classList.remove("saving");
               }
             }
@@ -6708,6 +7139,9 @@
         }
       }
 
+      hasPendingInputSave = false;
+      activeSavedVersion = activeEditVersion;
+      pendingMetaSaveVersion = 0;
       let savedOk = true;
       if (activeId) {
         savedOk = saveNoteContent(activeId, content);
@@ -6721,7 +7155,7 @@
         storageWarned = true;
         showToast("⚠️ Document exceeds browser autosave quota; export changes before closing.", 4500);
       }
-      if (saveDot && saveDot.classList && !hasPendingInputSave && !(typeof window !== "undefined" && window.__saveTimer)) {
+      if (saveDot && saveDot.classList && !hasPendingInputSave && !pendingMetaSaveVersion && !(typeof window !== "undefined" && window.__saveTimer)) {
         saveDot.classList.remove("saving");
       }
       return savedOk;
@@ -6866,6 +7300,7 @@
       hasPendingInputSave = false;
       activeEditVersion = 0;
       activeSavedVersion = 0;
+      pendingMetaSaveVersion = 0;
       volatileNoteContents.clear();
       savedNoteSignatures.clear();
       clearNoteContentCache();
@@ -7163,6 +7598,7 @@
       hasPendingInputSave = false;
       activeEditVersion = 0;
       activeSavedVersion = 0;
+      pendingMetaSaveVersion = 0;
       volatileNoteContents.clear();
       savedNoteSignatures.clear();
       clearNoteContentCache();
@@ -7292,11 +7728,13 @@
     }
 
     function flushActiveNoteSave(onlyIfDirty = false) {
-      if (onlyIfDirty && !hasPendingInputSave && activeEditVersion === activeSavedVersion && !(typeof window !== "undefined" && (window.__saveTimer || window.__inputTimer || window.__titleSyncTimer))) {
+      if (onlyIfDirty && !hasPendingInputSave && !pendingMetaSaveVersion && activeEditVersion === activeSavedVersion && !(typeof window !== "undefined" && (window.__saveTimer || window.__inputTimer || window.__titleSyncTimer))) {
         return;
       }
       hasPendingInputSave = false;
+      activeEditVersion++;
       activeSavedVersion = activeEditVersion;
+      pendingMetaSaveVersion = 0;
       clearSaveTimers(true);
       if (saveDot && saveDot.classList) {
         saveDot.classList.remove("saving");
@@ -8213,7 +8651,7 @@
       const moveToBtn = makeItem("move-to", "Move to folder…", '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 16 15 12 19"/><line x1="8" y1="15" x2="16" y2="15"/>');
       moveToBtn.addEventListener("click", e => {
         e.stopPropagation();
-        const rowAnchor = document.querySelector(`#noteList [data-note-id="${note.id}"]`) || anchorEl;
+        const rowAnchor = document.querySelector(`#noteList [data-note-id="${escapeCssAttrSelector(note.id)}"]`) || anchorEl;
         closeRowActionMenu();
         openMoveNotePopover(note.id, rowAnchor);
       });
@@ -8377,9 +8815,10 @@
       closeRowActionMenu();
       closeMoveNotePopover();
 
+      const escapedId = escapeCssAttrSelector(id);
       const selector = type === "folder"
-        ? `#folderList [data-folder-id="${id}"]`
-        : `#noteList [data-note-id="${id}"]`;
+        ? `#folderList [data-folder-id="${escapedId}"]`
+        : `#noteList [data-note-id="${escapedId}"]`;
       const row = typeof document.querySelector === "function" ? document.querySelector(selector) : null;
       if (!row || typeof row.querySelector !== "function") return;
 
@@ -9227,7 +9666,8 @@
     const BLOCK_HEIGHT_CACHE_LIMIT = 4000;
     const EAGER_BLOCK_THRESHOLD = 40;
     const INITIAL_VIEWPORT_BLOCKS = 12;
-    const LAZY_MATH_CHUNK_SIZE = 16;
+    const LAZY_MATH_CHUNK_SIZE = 6;
+    const LAZY_HYDRATE_BATCH_BLOCKS = 4;
 
     const sanitizedBlockCache = new Map();
     const blockHeightCache = new Map();
@@ -9238,12 +9678,15 @@
     let currentDocRefDefs = "";
     let currentDocContent = "";
     let currentDocMacroSignature = "";
+    let lastRenderedMacroSig = "";
     let docMacrosAppliedForSequence = -1;
     let docMacrosAppliedSignature = "";
     let workerSyncedDocKey = "";
+    let committedWorkerDocSeq = 0;
     let previewBlockObserver = null;
     let pendingObserveIndices = new Set();
     let observeFlushRaf = null;
+    let lazyHydrationInFlight = false;
     let renderWorkerSingleton = null;
     let renderWorkerDisabled = false;
 
@@ -9407,6 +9850,8 @@
           splitMarkdownBlocks.toString(),
           coalesceLargeDocBlocks.toString(),
           slugifyHeading.toString(),
+          decodeBasicHtmlEntitiesForHeading.toString(),
+          cleanHeadingTextForOutline.toString(),
           extractHeadingsFromBlocks.toString(),
           `
           const workerHtmlCache = new Map();
@@ -9431,6 +9876,7 @@
           let curDocStructuredMd = false;
           let curRefDefs = "";
           let curDocKey = "";
+          let curStateSeq = 0;
           let curHeadingsSig = "";
 
           function renderBlockAt(idx) {
@@ -9516,10 +9962,17 @@
 
               const reservedSet = new Set(Array.isArray(msg.reservedIds) ? msg.reservedIds : []);
               const headings = extractHeadingsFromBlocks(blocks, docStructuredMd, reservedSet);
-              const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.blockIndex).join("|"));
+              const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.text + ":" + h.blockIndex).join("|"));
               const macroSig = macroHashes.join(",");
 
-              const canDiff = Boolean(msg.docKey && msg.docKey === curDocKey && curMeta.length > 0 && blocks.length > 0);
+              const baseSeqMatches = msg.expectedBaseSeq === undefined
+                ? true
+                : (Number(msg.expectedBaseSeq) > 0 && Number(msg.expectedBaseSeq) === curStateSeq);
+              const canDiff = Boolean(msg.docKey && msg.docKey === curDocKey && baseSeqMatches && curMeta.length > 0 && blocks.length > 0);
+              const baseSeq = curStateSeq;
+              const nextStateSeq = (typeof msg.seq === "number" && Number.isFinite(msg.seq) && msg.seq > 0)
+                ? msg.seq
+                : (curStateSeq + 1);
               let diff = null;
               let rendered = [];
 
@@ -9527,6 +9980,7 @@
               curDocStructuredMd = docStructuredMd;
               curRefDefs = refDefs;
               curDocKey = msg.docKey || "";
+              curStateSeq = nextStateSeq;
 
               const prevMeta = curMeta;
               curMeta = nextMeta;
@@ -9594,6 +10048,8 @@
                 headingsSig,
                 headingsChanged,
                 headings: headingsChanged ? headings : null,
+                baseSeq,
+                stateSeq: nextStateSeq,
                 diff,
                 blocksMeta: diff ? null : nextMeta,
                 rendered
@@ -9708,7 +10164,7 @@
         };
       }
       const headings = extractHeadingsFromBlocks(blocks, docStructuredMd, reservedIds);
-      const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.blockIndex).join("|"));
+      const headingsSig = computeFastHash(headings.map(h => h.level + ":" + h.id + ":" + h.text + ":" + h.blockIndex).join("|"));
       return {
         docStructuredMd,
         refDefs,
@@ -9717,6 +10173,8 @@
         headingsSig,
         headingsChanged: true,
         headings,
+        baseSeq: 0,
+        stateSeq: 0,
         diff: null,
         rendered: []
       };
@@ -9757,7 +10215,25 @@
       }
     }
 
-    async function typesetMathInElements(blockElements, expectedSequence, reservedAppIds) {
+    function yieldFrameBudget() {
+      return new Promise(resolve => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        const t = setTimeout(finish, 32);
+        if (typeof requestAnimationFrame === "function" && (typeof document === "undefined" || !document.hidden)) {
+          requestAnimationFrame(() => {
+            clearTimeout(t);
+            finish();
+          });
+        }
+      });
+    }
+
+    async function typesetMathInElements(blockElements, expectedSequence, reservedAppIds, options = null) {
       if (!window.MathJax || typeof window.MathJax.typesetPromise !== "function") return;
       const mathHosts = [];
       for (let bi = 0; bi < blockElements.length; bi++) {
@@ -9780,9 +10256,12 @@
         return;
       }
 
+      const lazyInteractive = Boolean(options && options.lazyInteractive);
       const untypesetNodes = [];
       const resIds = reservedAppIds || collectReservedAppIds();
-      const chunkSize = mathHosts.length <= 24 ? mathHosts.length : LAZY_MATH_CHUNK_SIZE;
+      const chunkSize = lazyInteractive
+        ? LAZY_MATH_CHUNK_SIZE
+        : (mathHosts.length <= 24 ? mathHosts.length : LAZY_MATH_CHUNK_SIZE);
 
       for (let i = 0; i < mathHosts.length; i += chunkSize) {
         if (expectedSequence !== renderSequence) return;
@@ -9803,7 +10282,11 @@
           }
         }
         if (i + chunkSize < mathHosts.length) {
-          await new Promise(resolve => setTimeout(resolve, 0));
+          if (lazyInteractive) {
+            await yieldFrameBudget();
+          } else {
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
         }
       }
 
@@ -9884,20 +10367,23 @@
       return el;
     }
 
-    function hydrateBlockElementWithSafeHtml(blkEl, blockIndex, safeHtml, expectedSequence) {
+    function hydrateBlockElementWithSafeHtml(blkEl, blockIndex, safeHtml, expectedSequence, sharedReservedIds = null) {
       if (!blkEl) return false;
       blkEl.innerHTML = safeHtml;
       blkEl.setAttribute("data-hydrated", "1");
       blkEl.removeAttribute("data-math-done");
       enhancePreview(expectedSequence, blkEl, true);
-      applyPrecomputedHeadingIdsToBlock(blkEl, blockIndex);
+      applyPrecomputedHeadingIdsToBlock(blkEl, blockIndex, {
+        reservedAppIds: sharedReservedIds,
+        outlineEntryById: cachedOutlineEntryById
+      });
       if (previewBlockObserver) {
         try { previewBlockObserver.unobserve(blkEl); } catch (e) {}
       }
       return true;
     }
 
-    function ensureBlockHydratedSync(blockIndex) {
+    function ensureBlockHydratedSync(blockIndex, skipAsyncEnhance = false) {
       if (blockIndex < 0 || blockIndex >= currentDocBlocks.length || !preview || !preview.children) return null;
       const blkEl = preview.children[blockIndex];
       const meta = currentDocBlocks[blockIndex];
@@ -9905,14 +10391,25 @@
       if (blkEl.getAttribute("data-hydrated") === "1") return blkEl;
       const safe = getOrBuildSanitizedBlockHtmlSync(meta, blockIndex);
       hydrateBlockElementWithSafeHtml(blkEl, blockIndex, safe, renderSequence);
-      // Queue async MathJax / Mermaid enhancement for newly materialized block without blocking navigation
-      const seq = renderSequence;
-      Promise.resolve().then(async () => {
-        if (seq !== renderSequence) return;
-        await renderMermaidDiagrams(seq, blkEl);
-        await typesetMathInElements([blkEl], seq, collectReservedAppIds());
-      });
+      if (!skipAsyncEnhance) {
+        // Queue async MathJax / Mermaid enhancement for newly materialized block without blocking navigation
+        const seq = renderSequence;
+        Promise.resolve().then(async () => {
+          if (seq !== renderSequence) return;
+          await renderMermaidDiagrams(seq, blkEl);
+          await typesetMathInElements([blkEl], seq, collectReservedAppIds(), { lazyInteractive: true });
+        });
+      }
       return blkEl;
+    }
+
+    function scheduleLazyBlockFlush() {
+      if (pendingObserveIndices.size === 0 || observeFlushRaf || lazyHydrationInFlight) return;
+      const sched = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+      observeFlushRaf = sched(() => {
+        observeFlushRaf = null;
+        flushObservedLazyBlocks(renderSequence);
+      });
     }
 
     function resetPreviewBlockObserver() {
@@ -9920,6 +10417,7 @@
         try { previewBlockObserver.disconnect(); } catch (e) {}
       }
       pendingObserveIndices.clear();
+      lazyHydrationInFlight = false;
       if (observeFlushRaf && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(observeFlushRaf);
         observeFlushRaf = null;
@@ -9939,77 +10437,121 @@
             pendingObserveIndices.add(idx);
           }
         }
-        if (pendingObserveIndices.size > 0 && !observeFlushRaf) {
-          const sched = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
-          observeFlushRaf = sched(() => {
-            observeFlushRaf = null;
-            flushObservedLazyBlocks(renderSequence);
-          });
-        }
-      }, { root: previewShell, rootMargin: "700px 0px", threshold: 0 });
+        scheduleLazyBlockFlush();
+      }, { root: previewShell, rootMargin: "450px 0px", threshold: 0 });
     }
 
     async function flushObservedLazyBlocks(expectedSequence) {
-      if (expectedSequence !== renderSequence || pendingObserveIndices.size === 0) return;
-      const indices = Array.from(pendingObserveIndices).sort((a, b) => a - b);
-      pendingObserveIndices.clear();
+      if (lazyHydrationInFlight || expectedSequence !== renderSequence || pendingObserveIndices.size === 0) return;
+      lazyHydrationInFlight = true;
+      try {
+        const rawIndices = Array.from(pendingObserveIndices);
+        pendingObserveIndices.clear();
 
-      const needWorker = [];
-      const hydratedNow = [];
-
-      for (let i = 0; i < indices.length; i++) {
-        const idx = indices[i];
-        const meta = currentDocBlocks[idx];
-        const blkEl = preview && preview.children ? preview.children[idx] : null;
-        if (!meta || !blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
-        const cached = lruGet(sanitizedBlockCache, meta.hash);
-        if (cached !== undefined) {
-          hydrateBlockElementWithSafeHtml(blkEl, idx, cached, expectedSequence);
-          hydratedNow.push(blkEl);
-        } else {
-          needWorker.push(idx);
-        }
-      }
-
-      if (needWorker.length > 0) {
-        const worker = getRenderWorkerClient();
-        if (worker) {
-          try {
-            const res = await worker.renderBlocks(needWorker);
-            if (expectedSequence !== renderSequence) return;
-            const list = Array.isArray(res && res.rendered) ? res.rendered : [];
-            for (let i = 0; i < list.length; i++) {
-              const item = list[i];
-              const blkEl = preview && preview.children ? preview.children[item.index] : null;
+        // Prioritize blocks closest to the live viewport; skip blocks already scrolled completely offscreen
+        let selectedIndices = rawIndices.sort((a, b) => a - b);
+        if (previewShell && typeof previewShell.getBoundingClientRect === "function" && preview && preview.children) {
+          const shellRect = previewShell.getBoundingClientRect();
+          if (shellRect && shellRect.height > 0) {
+            const minY = shellRect.top - 500;
+            const maxY = shellRect.bottom + 700;
+            const vpCenter = (shellRect.top + shellRect.bottom) * 0.5;
+            const near = [];
+            for (let i = 0; i < rawIndices.length; i++) {
+              const idx = rawIndices[i];
+              const blkEl = preview.children[idx];
               if (!blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
-              const safe = sanitizeBlockHtml(item.rawHtml);
-              lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
-              hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, expectedSequence);
-              hydratedNow.push(blkEl);
+              if (typeof blkEl.getBoundingClientRect === "function") {
+                const r = blkEl.getBoundingClientRect();
+                if (r.height > 0 && (r.bottom < minY || r.top > maxY)) {
+                  // Still observed by IntersectionObserver at data-hydrated="0"; skip burning CPU on flew-past blocks
+                  continue;
+                }
+                const dist = Math.abs((r.top + r.bottom) * 0.5 - vpCenter);
+                near.push({ idx, dist });
+              } else {
+                near.push({ idx, dist: idx });
+              }
             }
-          } catch (e) {
-            for (let i = 0; i < needWorker.length; i++) {
-              const idx = needWorker[i];
-              const blkEl = ensureBlockHydratedSync(idx);
-              if (blkEl) hydratedNow.push(blkEl);
+            near.sort((a, b) => (a.dist - b.dist) || (a.idx - b.idx));
+            if (near.length > LAZY_HYDRATE_BATCH_BLOCKS) {
+              for (let i = LAZY_HYDRATE_BATCH_BLOCKS; i < near.length; i++) {
+                pendingObserveIndices.add(near[i].idx);
+              }
+              selectedIndices = near.slice(0, LAZY_HYDRATE_BATCH_BLOCKS).map(x => x.idx).sort((a, b) => a - b);
+            } else {
+              selectedIndices = near.map(x => x.idx).sort((a, b) => a - b);
             }
           }
-        } else {
+        } else if (selectedIndices.length > LAZY_HYDRATE_BATCH_BLOCKS) {
+          for (let i = LAZY_HYDRATE_BATCH_BLOCKS; i < selectedIndices.length; i++) {
+            pendingObserveIndices.add(selectedIndices[i]);
+          }
+          selectedIndices = selectedIndices.slice(0, LAZY_HYDRATE_BATCH_BLOCKS);
+        }
+
+        if (selectedIndices.length === 0) return;
+
+        const resIds = collectReservedAppIds();
+        const needWorker = [];
+        const hydratedNow = [];
+
+        for (let i = 0; i < selectedIndices.length; i++) {
+          const idx = selectedIndices[i];
+          const meta = currentDocBlocks[idx];
+          const blkEl = preview && preview.children ? preview.children[idx] : null;
+          if (!meta || !blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
+          const cached = lruGet(sanitizedBlockCache, meta.hash);
+          if (cached !== undefined) {
+            hydrateBlockElementWithSafeHtml(blkEl, idx, cached, expectedSequence, resIds);
+            hydratedNow.push(blkEl);
+          } else {
+            needWorker.push(idx);
+          }
+        }
+
+        if (needWorker.length > 0) {
+          const worker = (workerSyncedDocKey && committedWorkerDocSeq > 0) ? getRenderWorkerClient() : null;
+          const hydratedSet = new Set();
+          if (worker) {
+            try {
+              const res = await worker.renderBlocks(needWorker);
+              if (expectedSequence !== renderSequence) return;
+              const list = Array.isArray(res && res.rendered) ? res.rendered : [];
+              for (let i = 0; i < list.length; i++) {
+                const item = list[i];
+                const meta = currentDocBlocks[item.index];
+                const blkEl = preview && preview.children ? preview.children[item.index] : null;
+                if (!meta || !blkEl || item.hash !== meta.hash) continue;
+                hydratedSet.add(item.index);
+                if (blkEl.getAttribute("data-hydrated") === "1") continue;
+                const safe = sanitizeBlockHtml(item.rawHtml);
+                lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+                hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, expectedSequence, resIds);
+                hydratedNow.push(blkEl);
+              }
+            } catch (e) {}
+          }
           for (let i = 0; i < needWorker.length; i++) {
             const idx = needWorker[i];
-            const blkEl = ensureBlockHydratedSync(idx);
+            if (hydratedSet.has(idx)) continue;
+            const blkEl = ensureBlockHydratedSync(idx, true);
             if (blkEl) hydratedNow.push(blkEl);
           }
         }
-      }
 
-      if (hydratedNow.length === 0 || expectedSequence !== renderSequence) return;
-      const resIds = collectReservedAppIds();
-      for (let i = 0; i < hydratedNow.length; i++) {
-        if (expectedSequence !== renderSequence) return;
-        await renderMermaidDiagrams(expectedSequence, hydratedNow[i]);
+        if (hydratedNow.length === 0 || expectedSequence !== renderSequence) return;
+        for (let i = 0; i < hydratedNow.length; i++) {
+          if (expectedSequence !== renderSequence) return;
+          await renderMermaidDiagrams(expectedSequence, hydratedNow[i]);
+        }
+        await typesetMathInElements(hydratedNow, expectedSequence, resIds, { lazyInteractive: true });
+      } finally {
+        lazyHydrationInFlight = false;
+        if (expectedSequence === renderSequence && pendingObserveIndices.size > 0) {
+          scheduleLazyBlockFlush();
+        }
       }
-      await typesetMathInElements(hydratedNow, expectedSequence, resIds);
     }
 
     function canUseIncrementalBlockDom() {
@@ -10034,8 +10576,10 @@
         currentDocBlocks = [];
         currentDocContent = "";
         currentDocMacroSignature = "";
+        lastRenderedMacroSig = "";
         docMacrosAppliedSignature = "";
         workerSyncedDocKey = "";
+        committedWorkerDocSeq = 0;
         lastOutlineSignature = "";
         blockErrorCounts.clear();
         resetPreviewBlockObserver();
@@ -10216,6 +10760,8 @@
           try {
             plan = await worker.syncDoc({
               docKey: workerSyncedDocKey,
+              seq: sequence,
+              expectedBaseSeq: committedWorkerDocSeq,
               content,
               strictMarkdownMode,
               mathAlignMode,
@@ -10227,16 +10773,22 @@
           }
         } else {
           workerSyncedDocKey = "";
+          committedWorkerDocSeq = 0;
         }
         if (sequence !== renderSequence) return;
 
-        if (!plan) {
+        if (!plan || (plan.diff && plan.baseSeq !== committedWorkerDocSeq && !Array.isArray(plan.blocksMeta))) {
+          workerSyncedDocKey = "";
+          committedWorkerDocSeq = 0;
           plan = computeBlocksPlanMainThread(content, reservedAppIds);
         }
 
         currentDocStructuredMd = Boolean(plan.docStructuredMd);
         currentDocRefDefs = plan.refDefs || "";
         currentDocContent = content;
+        if (plan.headingsChanged && Array.isArray(plan.headings)) {
+          syncPrecomputedHeadingsMap(plan.headings);
+        }
 
         // Index worker-provided raw HTML (sanitized on main thread only for dirty/uncached blocks!)
         const renderedRawByIndex = new Map();
@@ -10252,7 +10804,14 @@
         const macroBlockElements = [];
         let fullDomReset = false;
 
-        if (plan.diff && prevHadBlocks && preview.children.length === currentDocBlocks.length) {
+        const canApplyWorkerDiff = Boolean(
+          plan.diff &&
+          plan.baseSeq === committedWorkerDocSeq &&
+          prevHadBlocks &&
+          preview.children.length === currentDocBlocks.length
+        );
+
+        if (canApplyWorkerDiff) {
           // Fast O(changed) prefix/suffix DOM reconciliation — untouched blocks & compiled MathJax SVGs stay intact!
           const { start, deleteCount, inserted, lineShifts } = plan.diff;
           currentDocBlocks.splice(start, deleteCount, ...inserted);
@@ -10411,6 +10970,8 @@
           }
         }
 
+        committedWorkerDocSeq = plan.stateSeq || 0;
+
         // Sync full-document Outline (skips DOM rebuild if headings signature didn't change!)
         if (plan.headingsChanged && Array.isArray(plan.headings)) {
           assignHeadingAnchorsAndOutline(plan.headings, plan.headingsSig);
@@ -10424,6 +10985,9 @@
 
         // Macro ordering guarantee: if doc changed or macro definitions changed, reset TeX & process macro blocks in order first!
         const nextMacroSig = String(plan.macroSig || "");
+        if (fullDomReset || !prevHadBlocks) {
+          lastRenderedMacroSig = "";
+        }
         const macrosChanged = fullDomReset || !prevHadBlocks || nextMacroSig !== currentDocMacroSignature;
         currentDocMacroSignature = nextMacroSig;
 
@@ -10432,33 +10996,41 @@
           docMacrosAppliedSignature = "";
         }
 
-        if (nextMacroSig && (macrosChanged || docMacrosAppliedSignature !== nextMacroSig)) {
-          for (let i = 0; i < currentDocBlocks.length; i++) {
-            if (currentDocBlocks[i].hasMacros) {
-              const mEl = preview.children[i];
-              if (mEl) {
-                if (mEl.getAttribute("data-hydrated") !== "1") {
-                  ensureBlockHydratedSync(i);
+        const hasMacrosToApply = Boolean(nextMacroSig && (macrosChanged || docMacrosAppliedSignature !== nextMacroSig));
+        const macroSetChangedFromLastRender = Boolean(!fullDomReset && prevHadBlocks && lastRenderedMacroSig !== nextMacroSig);
+
+        if (hasMacrosToApply || macroSetChangedFromLastRender) {
+          if (hasMacrosToApply) {
+            for (let i = 0; i < currentDocBlocks.length; i++) {
+              if (currentDocBlocks[i].hasMacros) {
+                const mEl = preview.children[i];
+                if (mEl) {
+                  if (mEl.getAttribute("data-hydrated") !== "1") {
+                    ensureBlockHydratedSync(i);
+                  }
+                  mEl.removeAttribute("data-math-done");
+                  macroBlockElements.push(mEl);
                 }
-                mEl.removeAttribute("data-math-done");
-                macroBlockElements.push(mEl);
               }
             }
           }
-          // If macros changed on an existing doc, also re-typeset hydrated math blocks so updated macros apply everywhere
+          // If macros changed (including deleting the last macro) on an existing doc, re-typeset hydrated math blocks
           if (!fullDomReset && prevHadBlocks) {
             for (let i = 0; i < preview.children.length; i++) {
               const el = preview.children[i];
               if (el.getAttribute("data-hydrated") === "1" && !macroBlockElements.includes(el)) {
-                el.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]").forEach(host => {
-                  const tex = host.getAttribute("data-tex") || "";
-                  const isDisp = host.classList.contains("math-display");
-                  const copyBtn = host.querySelector(".math-copy-btn");
-                  Array.from(host.childNodes).forEach(ch => { if (ch !== copyBtn) host.removeChild(ch); });
-                  host.insertBefore(document.createTextNode(isDisp ? `\\[${tex}\\]` : `\\(${tex}\\)`), copyBtn || null);
-                });
-                el.removeAttribute("data-math-done");
-                if (!dirtyBlockElements.includes(el)) dirtyBlockElements.push(el);
+                const mathNodes = el.querySelectorAll(".math-display[data-tex], .math-inline[data-tex]");
+                if (mathNodes.length > 0) {
+                  mathNodes.forEach(host => {
+                    const tex = host.getAttribute("data-tex") || "";
+                    const isDisp = host.classList.contains("math-display");
+                    const copyBtn = host.querySelector(".math-copy-btn");
+                    Array.from(host.childNodes).forEach(ch => { if (ch !== copyBtn) host.removeChild(ch); });
+                    host.insertBefore(document.createTextNode(isDisp ? `\\[${tex}\\]` : `\\(${tex}\\)`), copyBtn || null);
+                  });
+                  el.removeAttribute("data-math-done");
+                  if (!dirtyBlockElements.includes(el)) dirtyBlockElements.push(el);
+                }
               }
             }
           }
@@ -10502,6 +11074,7 @@
 
         await Promise.all(tasks);
         if (sequence !== renderSequence) return;
+        lastRenderedMacroSig = nextMacroSig;
 
         suppressScrollSync("preview", 250);
         if (previewShell && pendingRenderScrollTop !== null && pendingRenderScrollTop > 0) {
@@ -10634,36 +11207,57 @@
           unhydratedIndices.push(i);
         }
       }
-      if (unhydratedIndices.length === 0) return;
-      const worker = getRenderWorkerClient();
       const seq = renderSequence;
       const hydrated = [];
-      const BATCH = 100;
-      for (let offset = 0; offset < unhydratedIndices.length; offset += BATCH) {
-        const slice = unhydratedIndices.slice(offset, offset + BATCH);
-        if (worker) {
-          try {
-            const res = await worker.renderBlocks(slice);
-            const list = Array.isArray(res && res.rendered) ? res.rendered : [];
-            for (let i = 0; i < list.length; i++) {
-              const item = list[i];
-              const blkEl = preview.children[item.index];
-              if (!blkEl || blkEl.getAttribute("data-hydrated") === "1") continue;
-              const safe = sanitizeBlockHtml(item.rawHtml);
-              lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
-              hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, seq);
-              hydrated.push(blkEl);
-            }
-            continue;
-          } catch (e) {}
-        }
-        for (let i = 0; i < slice.length; i++) {
-          const blkEl = ensureBlockHydratedSync(slice[i]);
-          if (blkEl) hydrated.push(blkEl);
+      if (unhydratedIndices.length > 0) {
+        const worker = (workerSyncedDocKey && committedWorkerDocSeq > 0) ? getRenderWorkerClient() : null;
+        const BATCH = 100;
+        for (let offset = 0; offset < unhydratedIndices.length; offset += BATCH) {
+          if (seq !== renderSequence) return;
+          const slice = unhydratedIndices.slice(offset, offset + BATCH);
+          const hydratedSet = new Set();
+          if (worker) {
+            try {
+              const res = await worker.renderBlocks(slice);
+              if (seq !== renderSequence) return;
+              const list = Array.isArray(res && res.rendered) ? res.rendered : [];
+              for (let i = 0; i < list.length; i++) {
+                const item = list[i];
+                const meta = currentDocBlocks[item.index];
+                const blkEl = preview.children[item.index];
+                if (!meta || !blkEl || item.hash !== meta.hash) continue;
+                hydratedSet.add(item.index);
+                if (blkEl.getAttribute("data-hydrated") === "1") continue;
+                const safe = sanitizeBlockHtml(item.rawHtml);
+                lruSet(sanitizedBlockCache, item.hash, safe, SANITIZED_BLOCK_CACHE_LIMIT);
+                hydrateBlockElementWithSafeHtml(blkEl, item.index, safe, seq);
+                hydrated.push(blkEl);
+              }
+            } catch (e) {}
+          }
+          for (let i = 0; i < slice.length; i++) {
+            const idx = slice[i];
+            if (hydratedSet.has(idx)) continue;
+            const blkEl = ensureBlockHydratedSync(idx, true);
+            if (blkEl) hydrated.push(blkEl);
+          }
         }
       }
+      if (seq !== renderSequence) return;
+      const resIds = collectReservedAppIds();
       for (let i = 0; i < hydrated.length; i++) {
+        if (seq !== renderSequence) return;
         await renderMermaidDiagrams(seq, hydrated[i]);
+      }
+      const needMath = [];
+      for (let i = 0; i < currentDocBlocks.length; i++) {
+        const blk = preview.children[i];
+        if (blk && blk.getAttribute && blk.getAttribute("data-hydrated") === "1" && blk.getAttribute("data-math-done") !== "1") {
+          needMath.push(blk);
+        }
+      }
+      if (needMath.length > 0) {
+        await typesetMathInElements(needMath, seq, resIds);
       }
     }
 
@@ -10682,6 +11276,7 @@
       clearFindMarks();
       if (!preview.cloneNode) return preview.innerHTML || "";
       const clone = preview.cloneNode(true);
+      const exportReservedAppIds = collectReservedAppIds();
       // Materialize any lazy offscreen blocks directly inside the export clone so exports are ALWAYS 100% complete
       if (typeof clone.querySelectorAll === "function" && currentDocBlocks.length > 0) {
         const lazyShells = clone.querySelectorAll('.preview-block[data-hydrated="0"]');
@@ -10694,7 +11289,11 @@
             shell.innerHTML = safe;
             shell.setAttribute("data-hydrated", "1");
             enhancePreview(renderSequence, shell, true);
-            applyPrecomputedHeadingIdsToBlock(shell, idx);
+            applyPrecomputedHeadingIdsToBlock(shell, idx, {
+              updateOutlineRefs: false,
+              reservedAppIds: exportReservedAppIds,
+              rootContainer: clone
+            });
           });
         }
       }
@@ -10711,7 +11310,6 @@
             try { window.hljs.highlightElement(codeEl); } catch (e) {}
           });
         }
-        const exportReservedAppIds = collectReservedAppIds();
         clone.querySelectorAll(".mermaid-viewport, mjx-container").forEach(function(container) {
           sanitizeRenderedSvgContainer(container, exportReservedAppIds);
         });
@@ -11076,6 +11674,10 @@ ${bodyTex}
         return;
       }
       flushActiveNoteSave();
+      activeEditVersion++;
+      activeSavedVersion = activeEditVersion;
+      pendingMetaSaveVersion = 0;
+      hasPendingInputSave = false;
       lastWorkspaceUndo = null;
       const activeNote = workspaceState.activeNoteId
         ? (workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null)
@@ -11110,6 +11712,10 @@ ${bodyTex}
         const undoPayload = lastWorkspaceUndo;
         lastWorkspaceUndo = null;
         flushActiveNoteSave();
+        activeEditVersion++;
+        activeSavedVersion = activeEditVersion;
+        pendingMetaSaveVersion = 0;
+        hasPendingInputSave = false;
         activeSelectionSequence++;
         if (isIdbActive()) {
           const restoreSeq = activeSelectionSequence;
@@ -11117,6 +11723,10 @@ ${bodyTex}
             if (undoPayload.__snapshotReady) {
               try { await undoPayload.__snapshotReady; } catch (e) {}
             }
+            activeEditVersion++;
+            activeSavedVersion = activeEditVersion;
+            pendingMetaSaveVersion = 0;
+            hasPendingInputSave = false;
             workspaceState = normalizeWorkspaceState(undoPayload.workspaceSnapshot);
             noteSummaryCache.clear();
             const contents = undoPayload.deletedNoteContents || {};
@@ -11273,6 +11883,10 @@ ${bodyTex}
           return;
         }
         flushActiveNoteSave();
+        activeEditVersion++;
+        activeSavedVersion = activeEditVersion;
+        pendingMetaSaveVersion = 0;
+        hasPendingInputSave = false;
         activeSelectionSequence++;
         const restored = lastClearedContent;
         const restoredFileName = lastClearedFileName;
@@ -12267,8 +12881,7 @@ ${bodyTex}
         }
         if (hasLazy) {
           const docLines = norm(currentDocContent).split("\n");
-          let hydratedBudget = 40;
-          for (let i = 0; i < currentDocBlocks.length && hydratedBudget > 0; i++) {
+          for (let i = 0; i < currentDocBlocks.length; i++) {
             const el = preview.children[i];
             if (!el || !el.getAttribute || el.getAttribute("data-hydrated") !== "0") continue;
             const meta = currentDocBlocks[i];
@@ -12278,7 +12891,6 @@ ${bodyTex}
             if (raw.toLowerCase().includes(lowerQ)) {
               meta.raw = raw;
               ensureBlockHydratedSync(i);
-              hydratedBudget--;
             }
           }
         }
@@ -13626,7 +14238,8 @@ ${bodyTex}
       const salt = base64ToBytes(env.salt);
       const iv = base64ToBytes(env.iv);
       const ct = base64ToBytes(env.ct);
-      const iter = Number(env.iter) || 210000;
+      const rawIter = (env.iter === undefined || env.iter === null || env.iter === "") ? NaN : Number(env.iter);
+      const iter = Number.isFinite(rawIter) ? Math.min(2000000, Math.max(10000, Math.floor(rawIter))) : 210000;
       const key = await deriveAesGcmKey(passphrase, salt, iter);
       try {
         const plainBuf = await wc.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
@@ -13964,11 +14577,73 @@ ${bodyTex}
           if (typeof fflate === "undefined" || !fflate || typeof fflate.unzipSync !== "function") {
             throw new Error("ZIP engine (fflate) is not loaded yet.");
           }
-          stagedFiles.clear();
-          const unpacked = fflate.unzipSync(u8 instanceof Uint8Array ? u8 : new Uint8Array(u8));
+          const ZIP_MAX_ENTRIES = 10000;
+          const ZIP_MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+          const ZIP_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+          const UNSAFE_SEGMENTS = new Set(["..", "__proto__", "constructor", "prototype"]);
+          const rawBytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+
+          const validateEntryPath = (rawName) => {
+            const rawStr = String(rawName || "").replace(/\\/g, "/");
+            const isDir = rawStr.endsWith("/");
+            const normalized = rawStr.replace(/^\/+/, "");
+            const checkPart = isDir ? normalized.slice(0, -1) : normalized;
+            if (!checkPart && isDir) return null;
+            if (!checkPart) {
+              throw new Error(`Unsafe ZIP entry path rejected: "${rawName}"`);
+            }
+            const segs = checkPart.split("/");
+            for (let i = 0; i < segs.length; i++) {
+              const seg = segs[i];
+              if (!seg || seg === "." || UNSAFE_SEGMENTS.has(seg)) {
+                throw new Error(`Unsafe ZIP entry path rejected: "${rawName}"`);
+              }
+            }
+            return isDir ? null : normalized;
+          };
+
+          let seenFiles = 0;
+          let declaredTotalBytes = 0;
+          const unpacked = fflate.unzipSync(rawBytes, {
+            filter(file) {
+              const rawName = file && file.name ? String(file.name) : "";
+              if (!rawName) return false;
+              const cleanPath = validateEntryPath(rawName);
+              if (!cleanPath) return false;
+              seenFiles++;
+              if (seenFiles > ZIP_MAX_ENTRIES) {
+                throw new Error(`ZIP archive exceeds maximum entry limit (${ZIP_MAX_ENTRIES}).`);
+              }
+              const estSize = Number(file && file.originalSize) || 0;
+              if (estSize > ZIP_MAX_ENTRY_BYTES) {
+                throw new Error(`ZIP entry "${rawName}" exceeds 64 MB limit.`);
+              }
+              declaredTotalBytes += estSize;
+              if (declaredTotalBytes > ZIP_MAX_TOTAL_BYTES) {
+                throw new Error("ZIP archive exceeds 256 MB uncompressed size limit.");
+              }
+              return true;
+            }
+          });
+
+          const nextFiles = new Map();
+          let actualTotalBytes = 0;
+          let actualEntries = 0;
           for (const [k, bytes] of Object.entries(unpacked)) {
-            if (!k || k.endsWith("/")) continue;
-            stagedFiles.set(k.replace(/^\/+/, ""), decodeUtf8Bytes(bytes));
+            if (!k) continue;
+            const cleanPath = validateEntryPath(k);
+            if (!cleanPath) continue;
+            actualEntries++;
+            const len = bytes ? bytes.byteLength : 0;
+            if (actualEntries > ZIP_MAX_ENTRIES || len > ZIP_MAX_ENTRY_BYTES || (actualTotalBytes + len) > ZIP_MAX_TOTAL_BYTES) {
+              throw new Error("ZIP archive exceeds uncompressed safety limits.");
+            }
+            actualTotalBytes += len;
+            nextFiles.set(cleanPath, decodeUtf8Bytes(bytes));
+          }
+          stagedFiles.clear();
+          for (const [k, v] of nextFiles.entries()) {
+            stagedFiles.set(k, v);
           }
           return Array.from(stagedFiles.keys());
         }
@@ -14370,6 +15045,18 @@ ${bodyTex}
             ? (initResp.headers.get("Location") || initResp.headers.get("location"))
             : null;
           if (!uploadUri) throw new Error("Google Drive resumable upload missing Location URI.");
+          const trimmedUploadUri = String(uploadUri).trim();
+          let isHttpsUpload = /^https:\/\//i.test(trimmedUploadUri) && !/\s/.test(trimmedUploadUri);
+          if (isHttpsUpload && typeof URL === "function") {
+            try {
+              isHttpsUpload = new URL(trimmedUploadUri).protocol === "https:";
+            } catch (e) {
+              isHttpsUpload = false;
+            }
+          }
+          if (!isHttpsUpload) {
+            throw new Error("Google Drive resumable upload rejected non-HTTPS Location URI.");
+          }
 
           const totalLen = bodyBytes.byteLength;
           let offset = 0;
@@ -14377,7 +15064,7 @@ ${bodyTex}
           while (offset < totalLen) {
             const end = Math.min(totalLen, offset + resumableChunkBytes);
             const slice = bodyBytes.subarray(offset, end);
-            lastResp = await driveFetchWithRetry(uploadUri, {
+            lastResp = await driveFetchWithRetry(trimmedUploadUri, {
               method: "PUT",
               headers: {
                 "Content-Type": mimeType,
@@ -14456,6 +15143,8 @@ ${bodyTex}
 
       const newActivePaths = new Set();
       const totalNotes = ws.notes.length;
+      const plannedNotes = [];
+      const plannedById = new Map();
 
       for (let i = 0; i < totalNotes; i++) {
         const n = ws.notes[i];
@@ -14467,22 +15156,37 @@ ${bodyTex}
         const prev = prevNotesById.get(n.id);
         const sameContent = Boolean(prev && prev.sha256 === sha && Boolean(prevManifest && prevManifest.encrypted) === encrypted);
         const samePath = Boolean(prev && prev.path === targetPath);
+        const planItem = { n, content, sha, targetPath, prev, sameContent, samePath };
+        plannedNotes.push(planItem);
+        plannedById.set(n.id, planItem);
+      }
 
+      // Phase 1: Archive every modified, moved/renamed, encryption-changed, or deleted prev.path into history/ BEFORE any write or delete
+      const prevHistExt = (prevManifest && prevManifest.encrypted) ? ".md.enc" : ".md";
+      const archivedHistPaths = new Set();
+      for (const [oldId, prev] of prevNotesById.entries()) {
+        if (!prev || !prev.sha256 || !prev.path) continue;
+        const curPlan = plannedById.get(oldId);
+        const needsArchive = !curPlan || !curPlan.sameContent || !curPlan.samePath;
+        if (!needsArchive) continue;
+        const histPath = `history/${prev.sha256}${prevHistExt}`;
+        if (archivedHistPaths.has(histPath)) continue;
+        archivedHistPaths.add(histPath);
+        const existingHist = await provider.readFile(histPath);
+        if (existingHist === null) {
+          const oldData = await provider.readFile(prev.path);
+          if (oldData !== null) {
+            await provider.writeFile(histPath, oldData);
+          }
+        }
+      }
+
+      // Phase 2: Write new/updated/moved files, then delete stale prev.path entries not in newActivePaths
+      for (let i = 0; i < plannedNotes.length; i++) {
+        const { n, content, sha, targetPath, sameContent, samePath } = plannedNotes[i];
         if (sameContent && samePath) {
           unchangedCount++;
         } else {
-          // Archive previous version into content-addressed history/ before overwriting so historical snapshots stay restorable
-          if (prev && prev.sha256 && prev.sha256 !== sha && prev.path) {
-            const histExt = prevManifest && prevManifest.encrypted ? ".md.enc" : ".md";
-            const histPath = `history/${prev.sha256}${histExt}`;
-            const existingHist = await provider.readFile(histPath);
-            if (existingHist === null) {
-              const oldData = await provider.readFile(prev.path);
-              if (oldData !== null) {
-                await provider.writeFile(histPath, oldData);
-              }
-            }
-          }
           const payload = encrypted ? await encryptBackupText(content, passphrase) : content;
           await provider.writeFile(targetPath, payload);
           writtenCount++;
@@ -14509,22 +15213,12 @@ ${bodyTex}
         }
       }
 
-      // Mark deleted notes in manifest & archive their last version into history/ for older snapshots
       const currentIds = new Set(ws.notes.map(n => n.id));
       for (const [oldId, prev] of prevNotesById.entries()) {
         if (!currentIds.has(oldId)) {
           deletedCount++;
-          if (prev.sha256 && prev.path) {
-            const histExt = prevManifest && prevManifest.encrypted ? ".md.enc" : ".md";
-            const histPath = `history/${prev.sha256}${histExt}`;
-            const existingHist = await provider.readFile(histPath);
-            if (existingHist === null) {
-              const oldData = await provider.readFile(prev.path);
-              if (oldData !== null) await provider.writeFile(histPath, oldData);
-            }
-            if (!newActivePaths.has(prev.path)) {
-              await provider.deleteFile(prev.path);
-            }
+          if (prev.path && !newActivePaths.has(prev.path)) {
+            await provider.deleteFile(prev.path);
           }
           manifestNotes.push({
             ...prev,
@@ -14682,7 +15376,7 @@ ${bodyTex}
 
     async function captureLocalPreRestoreSafetyBackup() {
       const contentsMap = await readAllWorkspaceNoteContents();
-      const contentsObj = {};
+      const contentsObj = Object.create(null);
       for (const [id, text] of contentsMap.entries()) contentsObj[id] = text;
       const now = Date.now();
       const ws = cloneWorkspaceData(workspaceState);
@@ -14858,6 +15552,26 @@ ${bodyTex}
 
       // Step 4: Persist restored state cleanly to IndexedDB (or localStorage fallback)
       const prevIds = (workspaceState.notes || []).map(n => n.id);
+      activeEditVersion++;
+      activeSavedVersion = activeEditVersion;
+      pendingMetaSaveVersion = 0;
+      hasPendingInputSave = false;
+      const unsafeNoteRemap = new Map();
+      for (let i = 0; i < nextNotes.length; i++) {
+        const n = nextNotes[i];
+        if (!isSafeWorkspaceId(n.id)) {
+          const safeId = generateId("nte");
+          unsafeNoteRemap.set(n.id, safeId);
+          if (restoredContents.has(n.id)) {
+            restoredContents.set(safeId, restoredContents.get(n.id));
+            restoredContents.delete(n.id);
+          }
+          n.id = safeId;
+        }
+      }
+      if (nextActiveNoteId && unsafeNoteRemap.has(nextActiveNoteId)) {
+        nextActiveNoteId = unsafeNoteRemap.get(nextActiveNoteId);
+      }
       workspaceState = normalizeWorkspaceState({
         version: 2,
         activeFolderId: nextActiveFolderId,
@@ -14955,10 +15669,14 @@ ${bodyTex}
           backupState.intervalMinutes = saved.intervalMinutes;
         }
         if (saved.retention && typeof saved.retention === "object") {
+          const parseRet = (val, def, min, max) => {
+            const n = (val === undefined || val === null || val === "") ? NaN : Number(val);
+            return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : def;
+          };
           backupState.retention = {
-            keepRecent: Math.max(1, Number(saved.retention.keepRecent) || 10),
-            keepDaily: Math.max(0, Number(saved.retention.keepDaily) || 7),
-            keepWeekly: Math.max(0, Number(saved.retention.keepWeekly) || 4)
+            keepRecent: parseRet(saved.retention.keepRecent, 10, 1, 100),
+            keepDaily: parseRet(saved.retention.keepDaily, 7, 0, 60),
+            keepWeekly: parseRet(saved.retention.keepWeekly, 4, 0, 52)
           };
         }
         backupState.encryptionEnabled = Boolean(saved.encryptionEnabled);
@@ -15257,10 +15975,14 @@ ${bodyTex}
       const rEl = document.getElementById("backupKeepRecent");
       const dEl = document.getElementById("backupKeepDaily");
       const wEl = document.getElementById("backupKeepWeekly");
+      const parseNum = (el, def, min, max) => {
+        const raw = el && el.value !== "" && el.value !== null && el.value !== undefined ? Number(el.value) : NaN;
+        return Number.isFinite(raw) ? Math.max(min, Math.min(max, Math.floor(raw))) : def;
+      };
       backupState.retention = {
-        keepRecent: Math.max(1, Math.min(100, Number(rEl && rEl.value) || 10)),
-        keepDaily: Math.max(0, Math.min(60, Number(dEl && dEl.value) || 7)),
-        keepWeekly: Math.max(0, Math.min(52, Number(wEl && wEl.value) || 4))
+        keepRecent: parseNum(rEl, 10, 1, 100),
+        keepDaily: parseNum(dEl, 7, 0, 60),
+        keepWeekly: parseNum(wEl, 4, 0, 52)
       };
       saveBackupSettings();
     }

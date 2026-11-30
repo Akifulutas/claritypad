@@ -2826,8 +2826,530 @@ function runAllTests(htmlFilePath) {
       restoredText === "# Cloud Small\n$$a+b=c$$";
   })();
 
+  // 12. Iteration 6 Remediation Coverage (B1–B6 & A1–A6)
+  let b3ExtractAndLcsOk = false;
+  let b3ExportAndWorkerCompileOk = false;
+  let b1TwoPhaseBackupOk = false;
+  let b2ExportMathJaxOk = false;
+  let b4WorkerDiffGuardOk = false;
+  let b5NestedFolderPersistOk = false;
+  let b6LargeNoteRaceOk = false;
+  let a1ToA6HardeningOk = false;
+
+  const iter6Promise = (async () => {
+    // 12A. B3 — Mixed HTML/Markdown headings, Setext, quote/list, collisions, reservedAppIds, .think-body, LCS, export isolation, worker compilation
+    const mixedDoc = [
+      "<details>",
+      "<summary><h4>Summary Heading</h4></summary>",
+      "",
+      "#### Hidden Body Inside Summary Details",
+      "",
+      "<details><summary><h4>Nested Closed Summary Heading</h4></summary>",
+      "",
+      "#### Deep Hidden",
+      "",
+      "</details>",
+      "",
+      "</details>",
+      "",
+      "Title Setext",
+      "===",
+      "",
+      "Sub Setext",
+      "---",
+      "",
+      "> ## Quoted Heading",
+      "",
+      "- ### List Heading",
+      "",
+      "`<h4>Inline Code Ignored</h4>`",
+      "",
+      "```html",
+      "<h4>Fence Code Ignored</h4>",
+      "```",
+      "",
+      "<think>",
+      "### Think Heading Ignored",
+      "</think>",
+      "",
+      "# Foo",
+      "",
+      "# Foo",
+      "",
+      "# Foo 1",
+      "",
+      "<h2 id=\"cmdBackdrop\">cmdBackdrop</h2>"
+    ].join("\n");
+
+    const blocks = fmtVm.sandbox.splitMarkdownBlocks(mixedDoc);
+    const extracted = fmtVm.sandbox.extractHeadingsFromBlocks(blocks, true, new Set(["cmdBackdrop"]));
+    const ids = extracted.map(h => h.id);
+    const uniqueExtractedIds = new Set(ids).size === ids.length;
+    const expectedIdsOk =
+      ids.includes("summary-heading") &&
+      ids.includes("hidden-body-inside-summary-details") &&
+      ids.includes("nested-closed-summary-heading") &&
+      ids.includes("deep-hidden") &&
+      ids.includes("title-setext") &&
+      ids.includes("sub-setext") &&
+      ids.includes("quoted-heading") &&
+      ids.includes("list-heading") &&
+      ids.includes("foo") &&
+      ids.includes("foo-1") &&
+      ids.includes("foo-1-1") &&
+      ids.includes("section-cmdbackdrop") &&
+      !ids.some(id => id.includes("ignored"));
+
+    // Weighted LCS alignment & .think-body isolation
+    const lcsVm = bootWorkspaceSandbox({});
+    const mkHeadingNode = (tag, text, inThink = false) => {
+      const node = {
+        tagName: tag,
+        id: "",
+        textContent: text,
+        childNodes: [{ textContent: text }],
+        closest: sel => (inThink && sel === ".think-body" ? {} : null),
+        querySelector: () => null,
+        appendChild: () => {}
+      };
+      return node;
+    };
+    const hThink = mkHeadingNode("H3", "Think Inner", true);
+    const hSummary = mkHeadingNode("H4", "Summary Heading", false);
+    const hBody = mkHeadingNode("H4", "Hidden Body Inside Summary Details", false);
+    const hExtra1 = mkHeadingNode("H4", "Deep Hidden", false);
+    const hExtra2 = mkHeadingNode("H4", "Deep Hidden", false);
+    const hCmd = mkHeadingNode("H2", "cmdBackdrop", false);
+    const blockEl = {
+      contains: n => [hThink, hSummary, hBody, hExtra1, hExtra2, hCmd].includes(n),
+      querySelectorAll: () => [hThink, hSummary, hBody, hExtra1, hExtra2, hCmd]
+    };
+    const bodyEntry = { id: "hidden-body-inside-summary-details", blockIndex: 0, headingEl: null };
+    vm.runInContext(
+      `cachedOutlineEntries = []; currentDocHeadings = [{ id: "hidden-body-inside-summary-details", level: 4, text: "Hidden Body Inside Summary Details", blockIndex: 0 }]; currentDocHeadingsByBlock = new Map([[0, currentDocHeadings]]);`,
+      lcsVm.sandbox
+    );
+    vm.runInContext("cachedOutlineEntries", lcsVm.sandbox).push(bodyEntry);
+    lcsVm.sandbox.applyPrecomputedHeadingIdsToBlock(blockEl, 0, { reservedAppIds: new Set(["cmdBackdrop", "cmdbackdrop"]) });
+    const lcsOk =
+      hThink.id === "cp-think-h-0-0" &&
+      hSummary.id === "summary-heading" &&
+      hBody.id === "hidden-body-inside-summary-details" &&
+      bodyEntry.headingEl === hBody &&
+      hExtra1.id === "deep-hidden" &&
+      hExtra2.id === "deep-hidden-1" &&
+      hCmd.id === "section-cmdbackdrop";
+
+    b3ExtractAndLcsOk = uniqueExtractedIds && expectedIdsOk && lcsOk;
+
+    // getCleanExportHtml() must NOT overwrite cachedOutlineEntries with detached clone nodes & workerCode must compile cleanly
+    const expVm = bootWorkspaceSandbox({});
+    const liveHeading = { id: "live-h", tagName: "H2", textContent: "Live", childNodes: [{ textContent: "Live" }], closest: () => null, querySelector: () => null, appendChild: () => {} };
+    const detachedHeading = { id: "", tagName: "H2", textContent: "Lazy Heading", childNodes: [{ textContent: "Lazy Heading" }], closest: () => null, querySelector: () => null, appendChild: () => {} };
+    const lazyShellClone = {
+      innerHTML: "",
+      getAttribute: a => (a === "data-block-index" ? "1" : "0"),
+      setAttribute: () => {},
+      contains: n => n === detachedHeading,
+      querySelectorAll: sel => (sel.includes("h1") ? [detachedHeading] : [])
+    };
+    expVm.elements.preview.cloneNode = () => ({
+      innerHTML: "<div>exported</div>",
+      querySelectorAll: sel => (sel.includes('data-hydrated="0"') ? [lazyShellClone] : [])
+    });
+    vm.runInContext(
+      `currentDocBlocks = [{ key: "k0", hash: "h0", raw: "# Live", startLine: 0, endLine: 0 }, { key: "k1", hash: "h1", raw: "## Lazy Heading", startLine: 2, endLine: 2 }];
+       currentDocHeadings = [{ id: "lazy-heading", level: 2, text: "Lazy Heading", blockIndex: 1 }];
+       currentDocHeadingsByBlock = new Map([[1, currentDocHeadings]]);
+       cachedOutlineEntries = [{ id: "lazy-heading", blockIndex: 1, headingEl: null }];`,
+      expVm.sandbox
+    );
+    const liveEntryRef = vm.runInContext("cachedOutlineEntries", expVm.sandbox)[0];
+    liveEntryRef.headingEl = liveHeading;
+    expVm.sandbox.getCleanExportHtml();
+    const exportPreservedOutlineOk = liveEntryRef.headingEl === liveHeading && detachedHeading.id === "lazy-heading";
+
+    let capturedWorkerSource = "";
+    const wBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const wVm = bootIdbSandbox({}, createMockIndexedDb(wBacking));
+    wVm.sb.Blob = class MockBlob { constructor(parts) { capturedWorkerSource = parts.join("\n"); } };
+    wVm.sb.URL = { createObjectURL: () => "blob:mock", revokeObjectURL: () => {} };
+    wVm.sb.Worker = class MockWorker { terminate() {} postMessage() {} };
+    for (let i = 0; i < 60 && !wVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    wVm.sb.getRenderWorkerClient();
+    let workerCompilesOk = false;
+    try {
+      const stripped = capturedWorkerSource.replace(/^try \{ importScripts\([\s\S]*?catch[\s\S]*?\}\n/, "");
+      new Function("self", stripped);
+      workerCompilesOk = capturedWorkerSource.includes("decodeBasicHtmlEntitiesForHeading") && capturedWorkerSource.includes("cleanHeadingTextForOutline");
+    } catch (e) {
+      workerCompilesOk = false;
+    }
+    b3ExportAndWorkerCompileOk = exportPreservedOutlineOk && workerCompilesOk;
+
+    // 12B. B1 — Two-Phase runIncrementalBackup (rename/move without edit + delete Alpha & rename Beta->Alpha)
+    const b1Backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b1Vm = bootIdbSandbox({}, createMockIndexedDb(b1Backing));
+    for (let i = 0; i < 60 && !b1Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const B1 = b1Vm.sb.window.__clarityBackup;
+    const b1Fld = b1Vm.sb.createFolder("Notes");
+    const nAlpha = b1Vm.sb.createNote(b1Fld.id, { title: "Alpha", titleManual: true, content: "ALPHA_ORIGINAL" });
+    const nBeta = b1Vm.sb.createNote(b1Fld.id, { title: "Beta", titleManual: true, content: "BETA_ORIGINAL" });
+    await b1Vm.sb.window.__waitStorageIdle();
+    const prov1 = B1.createMemoryBackupProvider("mem-b1", "Mem B1");
+    await prov1.connect();
+    const snap1 = await B1.runIncrementalBackup(prov1, { reason: "manual" });
+
+    // Delete Alpha and rename Beta -> Alpha without editing Beta's text
+    b1Vm.sb.deleteNote(nAlpha.id);
+    b1Vm.sb.renameNote(nBeta.id, "Alpha");
+    await b1Vm.sb.window.__waitStorageIdle();
+    await B1.runIncrementalBackup(prov1, { reason: "manual" });
+
+    // Verify history files & restore snap1
+    const shaAlpha = await B1.sha256Hex("ALPHA_ORIGINAL");
+    const shaBeta = await B1.sha256Hex("BETA_ORIGINAL");
+    const histAlpha = await prov1.readFile(`history/${shaAlpha}.md`);
+    const histBeta = await prov1.readFile(`history/${shaBeta}.md`);
+    await B1.restoreFromBackupSnapshot(prov1, snap1.manifest, { mode: "replace" });
+    await b1Vm.sb.window.__waitStorageIdle();
+    const restoredAlpha = await b1Vm.sb.getNoteContentAsync(nAlpha.id);
+    const restoredBeta = await b1Vm.sb.getNoteContentAsync(nBeta.id);
+    b1TwoPhaseBackupOk =
+      histAlpha === "ALPHA_ORIGINAL" &&
+      histBeta === "BETA_ORIGINAL" &&
+      restoredAlpha === "ALPHA_ORIGINAL" &&
+      restoredBeta === "BETA_ORIGINAL";
+
+    // 12C. B2 — materializeAllPreviewBlocksForExport() invokes typesetMathInElements on lazy offscreen blocks
+    const b2Backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b2Vm = bootIdbSandbox({}, createMockIndexedDb(b2Backing));
+    for (let i = 0; i < 60 && !b2Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    let typesetCalls = 0;
+    let typesetSawOffscreenHost = false;
+    const offscreenHost = {
+      tagName: "SPAN",
+      getAttribute: a => (a === "data-tex" ? "x^2" : null),
+      classList: { contains: () => false },
+      appendChild: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    const lazyMathBlock = {
+      isConnected: true,
+      innerHTML: "",
+      style: {},
+      getAttribute: a => {
+        if (a === "data-hydrated") return lazyMathBlock._hydrated ? "1" : "0";
+        if (a === "data-math-done") return lazyMathBlock._mathDone ? "1" : null;
+        return null;
+      },
+      setAttribute: (a, v) => {
+        if (a === "data-hydrated") lazyMathBlock._hydrated = v === "1";
+        if (a === "data-math-done") lazyMathBlock._mathDone = v === "1";
+      },
+      removeAttribute: a => {
+        if (a === "data-math-done") lazyMathBlock._mathDone = false;
+      },
+      querySelectorAll: sel => (sel.includes("math-display") ? [offscreenHost] : [])
+    };
+    b2Vm.sb.window.MathJax.typesetPromise = async (nodes) => {
+      typesetCalls++;
+      if (Array.isArray(nodes) && nodes.includes(offscreenHost)) {
+        typesetSawOffscreenHost = true;
+      }
+    };
+    b2Vm.sb.MathJax = b2Vm.sb.window.MathJax;
+    b2Vm.elements.preview.children = [lazyMathBlock];
+    vm.runInContext(
+      `currentDocBlocks = [{ key: "k0", hash: "h0", raw: "$x^2$", startLine: 0, endLine: 0 }];`,
+      b2Vm.sb
+    );
+    await b2Vm.sb.materializeAllPreviewBlocksForExport();
+    b2ExportMathJaxOk = typesetCalls === 1 && typesetSawOffscreenHost && lazyMathBlock._hydrated === true && lazyMathBlock._mathDone === true;
+
+    // 12D. B4 — Overlapping Web Worker syncDoc diff-base guard
+    let workerOnMessage = null;
+    let postedMsgs = [];
+    const b4Backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b4Vm = bootIdbSandbox({}, createMockIndexedDb(b4Backing));
+    let workerHandler = null;
+    b4Vm.sb.Blob = class MockBlob {
+      constructor(parts) {
+        const src = parts.join("\n").replace(/^try \{ importScripts\([\s\S]*?catch[\s\S]*?\}\n/, "");
+        const selfObj = { postMessage: (d) => postedMsgs.push(d) };
+        const fn = new Function("self", "marked", src);
+        fn(selfObj, { setOptions: () => {}, parse: md => `<p>${md}</p>` });
+        workerHandler = selfObj.onmessage;
+      }
+    };
+    b4Vm.sb.URL = { createObjectURL: () => "blob:mock", revokeObjectURL: () => {} };
+    b4Vm.sb.Worker = class MockWorker {
+      set onmessage(fn) { workerOnMessage = fn; }
+      postMessage(msg) {
+        postedMsgs = [];
+        workerHandler({ data: msg });
+        const out = postedMsgs[0];
+        if (workerOnMessage) workerOnMessage({ data: out });
+      }
+      terminate() {}
+    };
+    for (let i = 0; i < 60 && !b4Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const wClient = b4Vm.sb.getRenderWorkerClient();
+    const res1 = await wClient.syncDoc({ docKey: "docA", seq: 1, expectedBaseSeq: 0, content: "# One\n\nPara 1" });
+    // Simulate seq 2 ran in worker, but main thread stayed at committed seq 1 and sends seq 3 with expectedBaseSeq: 1
+    await wClient.syncDoc({ docKey: "docA", seq: 2, expectedBaseSeq: 1, content: "# One\n\nPara 2" });
+    const res3 = await wClient.syncDoc({ docKey: "docA", seq: 3, expectedBaseSeq: 1, content: "# One\n\nPara 3" });
+    const res4 = await wClient.syncDoc({ docKey: "docA", seq: 4, expectedBaseSeq: 3, content: "# One\n\nPara 4" });
+    b4WorkerDiffGuardOk =
+      res1.diff === null &&
+      res1.stateSeq === 1 &&
+      res3.diff === null &&
+      Array.isArray(res3.blocksMeta) &&
+      res3.blocksMeta.length === 2 &&
+      res3.stateSeq === 3 &&
+      res4.diff !== null &&
+      res4.baseSeq === 3 &&
+      res4.stateSeq === 4;
+
+    // 12E. B5 — normalizeWorkspaceState() preserves valid nested parentId and breaks cycles/dangling links
+    const normRes = fmtVm.sandbox.normalizeWorkspaceState({
+      folders: [
+        { id: "fld_root", name: "Root", order: 0, parentId: null },
+        { id: "fld_child", name: "Child", order: 1, parentId: "fld_root" },
+        { id: "fld_grand", name: "Grand", order: 2, parentId: "fld_child" },
+        { id: "fld_self", name: "Self", order: 3, parentId: "fld_self" },
+        { id: "fld_cyc_a", name: "CycA", order: 4, parentId: "fld_cyc_b" },
+        { id: "fld_cyc_b", name: "CycB", order: 5, parentId: "fld_cyc_a" },
+        { id: "fld_dangle", name: "Dangle", order: 6, parentId: "fld_missing" }
+      ],
+      notes: []
+    });
+    const byId = Object.fromEntries(normRes.folders.map(f => [f.id, f]));
+    b5NestedFolderPersistOk =
+      byId.fld_root.parentId === null &&
+      byId.fld_child.parentId === "fld_root" &&
+      byId.fld_grand.parentId === "fld_child" &&
+      byId.fld_self.parentId === null &&
+      byId.fld_dangle.parentId === null &&
+      (byId.fld_cyc_a.parentId === null || byId.fld_cyc_b.parentId === null) &&
+      !(byId.fld_cyc_a.parentId === "fld_cyc_b" && byId.fld_cyc_b.parentId === "fld_cyc_a");
+
+    // 12F. B6 — >262KB async persistActiveEditorContent race vs clearNote() and flushActiveNoteSave(true)
+    const b6Backing = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b6Vm = bootIdbSandbox({}, createMockIndexedDb(b6Backing));
+    for (let i = 0; i < 60 && !b6Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    let resolvePendingMeta = null;
+    vm.runInContext(`renderWorkerSingleton = {
+      computeNoteMeta: () => new Promise(res => { globalThis.__resolveMetaTest = res; }),
+      syncDoc: async () => null,
+      renderBlocks: async () => ({ rendered: [] }),
+      terminate: () => {}
+    };`, b6Vm.sb);
+    const b6Fld = b6Vm.sb.createFolder("Large");
+    const bigContent = "# Big Title\n" + "A".repeat(270000);
+    const b6Note = b6Vm.sb.createNote(b6Fld.id, { title: "Big", titleManual: true, content: "seed" });
+    await b6Vm.sb.window.__waitStorageIdle();
+
+    // Case 1: in-flight computeNoteMeta followed by clearNote() must NOT resurrect cleared content
+    b6Vm.elements.input.value = bigContent;
+    b6Vm.sb.scheduleActiveNoteSave(10);
+    b6Vm.sb.persistActiveEditorContent(true);
+    b6Vm.sb.clearNote();
+    b6Vm.sb.__resolveMetaTest({ size: bigContent.length, hash: "fake", snippet: "s", searchText: "s" });
+    await b6Vm.sb.window.__waitStorageIdle();
+    const afterClearStored = b6Backing.stores.get("contents").get(b6Note.id).content;
+
+    // Case 2: in-flight computeNoteMeta followed by flushActiveNoteSave(true) synchronously persists live content
+    const liveEdited = "# Live Before Unload\n" + "B".repeat(270000);
+    b6Vm.elements.input.value = liveEdited;
+    b6Vm.sb.scheduleActiveNoteSave(10);
+    b6Vm.sb.persistActiveEditorContent(true);
+    b6Vm.sb.flushActiveNoteSave(true);
+    await new Promise(r => setTimeout(r, 20));
+    const afterFlushStored = b6Backing.stores.get("contents").get(b6Note.id).content;
+    b6Vm.sb.__resolveMetaTest({ size: 1, hash: "stale", snippet: "s", searchText: "s" });
+    await b6Vm.sb.window.__waitStorageIdle();
+    const afterStaleResolveStored = b6Backing.stores.get("contents").get(b6Note.id).content;
+
+    b6LargeNoteRaceOk =
+      afterClearStored === "" &&
+      afterFlushStored === liveEdited &&
+      afterStaleResolveStored === liveEdited;
+
+    // 12G. A1–A6 Hardening checks
+    // A1: ZIP path traversal & __proto__ rejection + size cap
+    const hBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const hVm = bootIdbSandbox({}, createMockIndexedDb(hBacking));
+    for (let i = 0; i < 60 && !hVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const hZip = hVm.sb.window.__clarityBackup.providers.get("local-zip");
+    const rejectZip = (entriesObj) => {
+      hVm.sb.fflate = { unzipSync: () => entriesObj };
+      try { hZip.loadZipBytes(new Uint8Array([1, 2, 3])); return false; } catch (e) { return true; }
+    };
+    const a1Ok =
+      rejectZip({ "../evil.md": new Uint8Array([65]) }) &&
+      rejectZip({ "notes/__proto__/x.md": new Uint8Array([65]) }) &&
+      rejectZip({ "notes/constructor/x.md": new Uint8Array([65]) }) &&
+      rejectZip({ "notes/huge.md": { byteLength: 65 * 1024 * 1024 } });
+
+    // A2: Unsafe IDs sanitized in normalizeWorkspaceState & decryptBackupText iter clamped
+    const a2Norm = fmtVm.sandbox.normalizeWorkspaceState({
+      folders: [{ id: 'x"]', name: "Injected", order: 0 }],
+      notes: [{ id: '__proto__', folderId: 'x"]', title: "Evil", order: 0 }]
+    });
+    const a2IdsOk =
+      a2Norm.folders[0].id !== 'x"]' &&
+      a2Norm.notes[0].id !== "__proto__" &&
+      a2Norm.notes[0].folderId === a2Norm.folders[0].id;
+    let derivedIters = [];
+    hVm.sb.window.crypto = {
+      getRandomValues: a => a,
+      subtle: {
+        importKey: async () => ({}),
+        deriveKey: async (alg) => { derivedIters.push(alg.iterations); return {}; },
+        decrypt: async () => new Uint8Array([104, 105]).buffer
+      }
+    };
+    hVm.sb.Buffer = Buffer;
+    await hVm.sb.window.__clarityBackup.decryptBackupText({ v: 1, alg: "AES-GCM", iter: 1, salt: "AA==", iv: "AA==", ct: "AA==" }, "pw");
+    await hVm.sb.window.__clarityBackup.decryptBackupText({ v: 1, alg: "AES-GCM", iter: 99999999, salt: "AA==", iv: "AA==", ct: "AA==" }, "pw");
+    const a2IterClampOk = derivedIters[0] === 10000 && derivedIters[1] === 2000000;
+
+    // A3: 0 retention preserved across updateBackupRetentionFromUi() & loadBackupSettingsAndHandles()
+    const rEls = {
+      backupKeepRecent: { value: "3" },
+      backupKeepDaily: { value: "0" },
+      backupKeepWeekly: { value: "0" }
+    };
+    const origGetById = hVm.sb.document.getElementById;
+    hVm.sb.document.getElementById = id => rEls[id] || Object.assign({ appendChild: () => {} }, origGetById(id));
+    hVm.sb.updateBackupRetentionFromUi();
+    await hVm.sb.window.__waitStorageIdle();
+    const savedRet1 = { ...hVm.sb.window.__clarityBackup.state.retention };
+    await hVm.sb.loadBackupSettingsAndHandles();
+    const loadedRet1 = { ...hVm.sb.window.__clarityBackup.state.retention };
+    const a3Ok =
+      savedRet1.keepRecent === 3 && savedRet1.keepDaily === 0 && savedRet1.keepWeekly === 0 &&
+      loadedRet1.keepRecent === 3 && loadedRet1.keepDaily === 0 && loadedRet1.keepWeekly === 0;
+
+    // A4: runFindInPreview hydrates matches beyond block 40
+    const a4Vm = bootWorkspaceSandbox({});
+    const lazyBlocks = Array.from({ length: 65 }, (_, idx) => ({
+      hydrated: idx < 5,
+      getAttribute: a => (a === "data-hydrated" ? (lazyBlocks[idx].hydrated ? "1" : "0") : null),
+      setAttribute: (a, v) => { if (a === "data-hydrated") lazyBlocks[idx].hydrated = v === "1"; },
+      removeAttribute: () => {},
+      style: {},
+      querySelectorAll: () => []
+    }));
+    a4Vm.elements.preview.children = lazyBlocks;
+    a4Vm.sandbox.NodeFilter = { SHOW_TEXT: 4, FILTER_REJECT: 2, FILTER_ACCEPT: 1 };
+    a4Vm.sandbox.document.createTreeWalker = () => ({ nextNode: () => null });
+    vm.runInContext(
+      `currentDocContent = ${JSON.stringify(Array.from({ length: 65 }, (_, i) => `needle block ${i}`).join("\n\n"))};
+       currentDocBlocks = Array.from({ length: 65 }, (_, i) => ({ key: "k"+i, hash: "h"+i, startLine: i*2, endLine: i*2, raw: "needle block " + i }));`,
+      a4Vm.sandbox
+    );
+    a4Vm.sandbox.runFindInPreview("needle", false);
+    const a4Ok = lazyBlocks[60].hydrated === true && lazyBlocks[64].hydrated === true;
+
+    // A5: Deleting last \newcommand re-typesets hydrated math blocks
+    const a5Vm = bootWorkspaceSandbox({});
+    const a5Plan = a5Vm.sandbox.computeBlocksPlanMainThread("$\\foo$", new Set());
+    const a5BlockKey = a5Plan.blocksMeta[0].key;
+    const mathHost = {
+      classList: { contains: c => c === "math-inline" },
+      getAttribute: a => (a === "data-tex" ? "\\foo" : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      childNodes: [{ textContent: "old-svg" }],
+      removeChild: function(c) { this.childNodes = this.childNodes.filter(x => x !== c); },
+      insertBefore: function(n) { this.childNodes.push(n); },
+      appendChild: function(n) { this.childNodes.push(n); }
+    };
+    const blk0 = {
+      isConnected: true,
+      innerHTML: "",
+      style: {},
+      _hydrated: true,
+      _mathDone: true,
+      classList: { contains: c => c === "preview-block" },
+      getAttribute: a => {
+        if (a === "data-block-key") return a5BlockKey;
+        if (a === "data-hydrated") return blk0._hydrated ? "1" : "0";
+        if (a === "data-math-done") return blk0._mathDone ? "1" : null;
+        return null;
+      },
+      setAttribute: (a, v) => {
+        if (a === "data-hydrated") blk0._hydrated = v === "1";
+        if (a === "data-math-done") blk0._mathDone = v === "1";
+      },
+      removeAttribute: a => { if (a === "data-math-done") blk0._mathDone = false; },
+      querySelectorAll: sel => (sel.includes("math-display") ? [mathHost] : [])
+    };
+    let a5TypesetCount = 0;
+    a5Vm.sandbox.window.MathJax = {
+      texReset: () => {},
+      typesetClear: () => {},
+      typesetPromise: async (batch) => { if (batch && batch.length > 0) a5TypesetCount++; }
+    };
+    a5Vm.sandbox.MathJax = a5Vm.sandbox.window.MathJax;
+    a5Vm.sandbox.document.createTextNode = txt => ({ textContent: txt });
+    a5Vm.sandbox.document.createDocumentFragment = () => ({ appendChild: () => {} });
+    a5Vm.elements.preview.children = [blk0];
+    a5Vm.elements.preview.appendChild = () => {};
+    a5Vm.elements.preview.insertBefore = () => {};
+    a5Vm.elements.preview.removeChild = () => {};
+    vm.runInContext(
+      `currentDocBlocks = [{ key: ${JSON.stringify(a5BlockKey)}, hash: ${JSON.stringify(a5Plan.blocksMeta[0].hash)}, startLine: 0, endLine: 0, raw: "$\\\\foo$" }];
+       currentDocMacroSignature = "macroSig1";
+       lastRenderedMacroSig = "macroSig1";`,
+      a5Vm.sandbox
+    );
+    await a5Vm.sandbox.renderPreview("$\\foo$");
+    const a5Ok = a5TypesetCount === 1 && mathHost.childNodes.some(n => n.textContent === "\\(\\foo\\)");
+
+    // A6: Google Drive rejects non-HTTPS Location URI on resumable upload
+    let authSentToHttp = false;
+    const a6Prov = B1.createGoogleDriveBackupProvider({
+      getClientId: () => "123456-test.apps.googleusercontent.com",
+      getProtocol: () => "https:",
+      loadGisFn: async () => {},
+      retryBaseMs: 1,
+      fetchFn: async (url, init = {}) => {
+        if (url.startsWith("http://")) {
+          if (init.headers && init.headers.Authorization) authSentToHttp = true;
+          return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ id: "bad" }) };
+        }
+        if (url.includes("uploadType=resumable")) {
+          return { ok: true, status: 200, headers: { get: k => (k.toLowerCase() === "location" ? "http://evil.example/upload" : null) } };
+        }
+        if (url.includes("q=")) {
+          return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ files: [{ id: "root_id", name: "ClarityPad Backups", mimeType: "application/vnd.google-apps.folder" }] }) };
+        }
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ id: "drv_1" }) };
+      }
+    });
+    hVm.sb.window.google = {
+      accounts: { oauth2: { initTokenClient: ({ callback }) => ({ requestAccessToken: () => callback({ access_token: "tok_secret", expires_in: 3600 }) }) } }
+    };
+    // Connect using mock window.google on B1's vm
+    b1Vm.sb.window.google = hVm.sb.window.google;
+    await a6Prov.connect();
+    let a6RejectedHttp = false;
+    try {
+      await a6Prov.writeFile("Huge.md", "Z".repeat(5 * 1024 * 1024 + 64));
+    } catch (e) {
+      a6RejectedHttp = /https/i.test(e.message);
+    }
+    const a6Ok = a6RejectedHttp && !authSentToHttp;
+
+    a1ToA6HardeningOk = a1Ok && a2IdsOk && a2IterClampOk && a3Ok && a4Ok && a5Ok && a6Ok;
+  })();
+
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise, faz5Promise]).then(() => {
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise, faz5Promise, iter6Promise]).then(() => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -2854,6 +3376,14 @@ function runAllTests(htmlFilePath) {
     test("Backup restore reproduces exact folders, notes, order, titles & contents in Replace/Merge modes with automatic pre-restore safety backup", faz4RestoreFidelityOk);
     test("Google Drive backup is strictly opt-in and disabled with explanation when unconfigured or on file://", faz5GoogleDriveDisabledOk);
     test("Google Drive provider creates ClarityPad Backups folder, uses multipart (<5MB) & resumable (>=5MB) uploads, retries 429, refreshes 401, and restores cleanly", faz5GoogleDriveProtocolOk);
+    test("B3: extractHeadingsFromBlocks & applyPrecomputedHeadingIdsToBlock align mixed HTML/Markdown, Setext, quote/list, collisions, reservedAppIds, and .think-body via weighted LCS", b3ExtractAndLcsOk);
+    test("B3: getCleanExportHtml preserves live cachedOutlineEntries and serialized workerCode compiles cleanly", b3ExportAndWorkerCompileOk);
+    test("B1: Two-phase runIncrementalBackup archives prev.path before write/delete on rename/move and Alpha-delete/Beta-rename-to-Alpha", b1TwoPhaseBackupOk);
+    test("B2: materializeAllPreviewBlocksForExport typesets MathJax formulas inside lazy offscreen blocks", b2ExportMathJaxOk);
+    test("B4: Web Worker syncDoc falls back cleanly to full blocksMeta when expectedBaseSeq lags behind curStateSeq", b4WorkerDiffGuardOk);
+    test("B5: normalizeWorkspaceState preserves valid nested subfolder parentId while breaking self-loops, cycles, and dangling links", b5NestedFolderPersistOk);
+    test("B6: >262KB async persistActiveEditorContent discards stale writes after clearNote() and never short-circuits flushActiveNoteSave(true)", b6LargeNoteRaceOk);
+    test("A1–A6: ZIP traversal/cap rejection, safe IDs & PBKDF2 iter clamp, 0 retention preserved, unbounded Find hydration, deleted macro re-typeset, and Drive HTTPS Location check", a1ToA6HardeningOk);
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
