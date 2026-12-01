@@ -4120,6 +4120,8 @@ function runAllTests(htmlFilePath) {
       html.includes("--folder-blue: #3584F2;") &&
       html.includes("--folder-blue: #60A5FA;") &&
       !html.includes('id="viewModeMenu"') &&
+      !html.includes('id="stageImportBtn"') &&
+      !html.includes('id="stageAddContentBtn"') &&
       !html.includes('id="settingsAiRepairBtn"') &&
       !html.includes('id="emptyNoteOpenEditorBtn"') &&
       html.includes("background: transparent;") &&

@@ -400,13 +400,8 @@ struct LibraryWorkspaceView: View {
                     }
                     .frame(width: 232, height: 36)
                 case .collapsed:
-                    HStack(spacing: 8) {
-                        toggleSidebarToolbarButton(help: l10n[.showSidebarShortcutHelp], label: l10n[.showSidebar])
-                        importToolbarButton
-                        newNoteToolbarButton
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: 124, height: 36)
+                    toggleSidebarToolbarButton(help: l10n[.showSidebarShortcutHelp], label: l10n[.showSidebar])
+                        .frame(width: 36, height: 36)
                 }
             }
             .hideSharedBackgroundIfAvailable()

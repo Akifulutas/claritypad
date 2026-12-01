@@ -984,6 +984,15 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.equal(await app.getSidebarMode(), 'collapsed');
         await app.requireHidden('#librarySidebar', 'Library sidebar after collapse');
         await app.requireVisible('#stageTopLeftControls', 'Floating top-left stage controls when sidebar collapsed');
+        await app.requireVisible('#stageSidebarToggleBtn', 'Show sidebar button when collapsed');
+        assert.deepEqual(
+          await app.page.evaluate(() => ({
+            stageImportExists: Boolean(document.getElementById('stageImportBtn')),
+            stageAddExists: Boolean(document.getElementById('stageAddContentBtn')),
+          })),
+          { stageImportExists: false, stageAddExists: false },
+          'Stage Import and New Note buttons must stay attached strictly to Notes sidebar'
+        );
         await app.pressShortcut('Ctrl+\\');
         assert.equal(await app.getSidebarMode(), 'all-open');
         await app.requireVisible('#librarySidebar', 'Library sidebar after Ctrl+\\ expand');

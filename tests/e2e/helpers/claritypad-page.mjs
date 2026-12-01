@@ -316,9 +316,11 @@ export class ClarityPadPage {
       if (prevMode !== 'all-open' && (newFolderName !== null || folderName)) {
         await this.setSidebarMode(prevMode);
       }
-      const composeBtn = (await this.isVisible('#headerAddContentBtn')) ? '#headerAddContentBtn' : '#stageAddContentBtn';
-      await this.requireVisible(composeBtn, 'Compose note button');
-      await this.click(composeBtn, 'Compose note button');
+      if (await this.isVisible('#headerAddContentBtn')) {
+        await this.click('#headerAddContentBtn', 'Compose note button');
+      } else {
+        await this.runCommandPaletteQuery('New Note (First Line = Title)');
+      }
       await this.waitForSaveIdle();
     } else {
       throw new Error(`Unsupported createTextNote "from" option: ${from}`);
@@ -416,13 +418,18 @@ export class ClarityPadPage {
         throw new ContractMissingError('File input lacks multiple attribute for batch import', '#fileInput[multiple]');
       }
     }
-    const importBtnSel = (await this.isVisible('#headerImportBtn')) ? '#headerImportBtn' : '#stageImportBtn';
-    await this.requireVisible(importBtnSel, 'Header Open .md button');
     const prevSeq = await this.page.evaluate(() => Number(document.body.getAttribute('data-import-seq') || '0'));
-    await this.page.triggerFileChooser(
-      () => this.page.clickSelector(importBtnSel),
-      paths
-    );
+    if (await this.isVisible('#headerImportBtn')) {
+      await this.page.triggerFileChooser(
+        () => this.page.clickSelector('#headerImportBtn'),
+        paths
+      );
+    } else {
+      await this.page.triggerFileChooser(
+        () => this.pressShortcut('Ctrl+O'),
+        paths
+      );
+    }
     await this._waitForImportSeq(prevSeq);
   }
 
