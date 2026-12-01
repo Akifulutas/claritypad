@@ -13,12 +13,8 @@ struct LibraryNotesColumnView: View {
     let isAllView: Bool
     let activeNoteId: String?
     @Binding var searchQuery: String
-    let showsFoldersColumn: Bool
     let isFullScreen: Bool
     let palette: ClarityGlassPalette
-    let onToggleSidebar: () -> Void
-    let onImportFiles: () -> Void
-    let onNewNote: () -> Void
     let onSelectNote: (String) -> Void
     let onRenameNote: (String, String) -> Void
     let onMoveNoteToFolder: (String, String) -> Void
@@ -37,53 +33,8 @@ struct LibraryNotesColumnView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                if !showsFoldersColumn {
-                    Spacer()
-                        .frame(width: isFullScreen ? 8 : 80)
-
-                    Button(action: onToggleSidebar) {
-                        Image(systemName: "sidebar.leading")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                    .help(l10n[.hideNotesListShortcutHelp])
-                    .accessibilityLabel(l10n[.hideNotesList])
-                }
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(isAllView ? l10n[.allNotes] : headingTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Text(l10n.notesCount(visibleCount))
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(palette.textMuted)
-                        .lineLimit(1)
-                }
-
-                LibraryWindowDragHandle()
-                    .frame(minWidth: 4, maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(-1)
-
-                Button(action: onImportFiles) {
-                    Image(systemName: "square.and.arrow.down")
-                }
-                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                .help(l10n[.importMdFilesShortcutHelp])
-                .accessibilityLabel(l10n[.importMd])
-
-                Button(action: onNewNote) {
-                    Image(systemName: "square.and.pencil")
-                }
-                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                .help(l10n[.newNoteShortcutHelp])
-                .accessibilityLabel(l10n[.newNote])
-            }
-            .padding(.leading, showsFoldersColumn ? 12 : 0)
-            .padding(.trailing, 12)
-            .frame(height: 52)
+            Color.clear
+                .frame(height: isFullScreen ? 4 : 52)
 
             searchBar
                 .padding(.horizontal, 10)

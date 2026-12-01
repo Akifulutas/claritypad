@@ -42,11 +42,10 @@ struct LibraryEditorStageView: View {
     let onCreateNote: () -> Void
     let onImportFiles: () -> Void
     var isImporting: Bool = false
-    let onToggleSidebar: () -> Void
-    let onSelectLayout: (LibraryEditorLayout) -> Void
     let onSwitchToSplit: () -> Void
     let onShowToast: (String) -> Void
     let onHeadingsChanged: ([ToCEntry]) -> Void
+    var onGraphicPreviewActiveChanged: (Bool) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = ClarityL10n.shared
@@ -102,10 +101,6 @@ struct LibraryEditorStageView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if graphicPreview == nil {
-                stageFloatingHeader
-            }
-
             if let preview = graphicPreview {
                 GraphicPreviewOverlay(
                     preview: preview,
@@ -129,6 +124,7 @@ struct LibraryEditorStageView: View {
             stageActions?.insertSnippet = { snippet, backOffset in
                 insertSnippet(snippet, cursorBackOffset: backOffset)
             }
+            onGraphicPreviewActiveChanged(graphicPreview != nil)
             if let note {
                 syncEditorBuffer(noteId: note.id, text: rawText, forceReload: true)
                 scheduleParse(rawText: rawText, noteChanged: true)
@@ -138,6 +134,10 @@ struct LibraryEditorStageView: View {
             parseTask?.cancel()
             editorHolder.controller.onChange = nil
             editorHolder.controller.onUserScrollFraction = nil
+            onGraphicPreviewActiveChanged(false)
+        }
+        .onChange(of: graphicPreview != nil) { active in
+            onGraphicPreviewActiveChanged(active)
         }
         .onChange(of: note?.id) { newId in
             showBackToTop = false
@@ -228,97 +228,6 @@ struct LibraryEditorStageView: View {
         }
     }
 
-    private var stageFloatingHeader: some View {
-        HStack(spacing: 8) {
-            if !sidebarOpen {
-                HStack(spacing: 8) {
-                    Button(action: onToggleSidebar) {
-                        Image(systemName: "sidebar.leading")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                    .help(l10n[.showSidebarShortcutHelp])
-                    .accessibilityLabel(l10n[.showSidebar])
-
-                    Button(action: onImportFiles) {
-                        Image(systemName: "square.and.arrow.down")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                    .help(l10n[.importMdFilesShortcutHelp])
-                    .accessibilityLabel(l10n[.importMd])
-
-                    Button(action: onCreateNote) {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                    .help(l10n[.newNoteShortcutHelp])
-                    .accessibilityLabel(l10n[.newNote])
-                }
-                .padding(.leading, isFullScreen ? 12 : 88)
-            }
-
-            LibraryWindowDragHandle()
-                .frame(minWidth: 16, maxWidth: .infinity, maxHeight: .infinity)
-
-            if note != nil {
-                HStack(spacing: 8) {
-                    headerSaveStatus
-
-                    LibraryViewModeButton(
-                        layout: layout,
-                        palette: palette,
-                        onSelectLayout: onSelectLayout
-                    )
-
-                    Button {
-                        showSearch.toggle()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showSearch, size: 36))
-                    .help(l10n[.findShortcutHelp])
-                    .accessibilityLabel(l10n[.find])
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            showOutline.toggle()
-                        }
-                    } label: {
-                        Image(systemName: "list.bullet")
-                    }
-                    .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showOutline, size: 36))
-                    .help(l10n[.contentsOutlineHelp])
-                    .accessibilityLabel(l10n[.toggleOutline])
-                }
-                .padding(.trailing, 14)
-            }
-        }
-        .frame(height: 52)
-    }
-
-    @ViewBuilder
-    private var headerSaveStatus: some View {
-        switch saveState {
-        case .saving:
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(l10n[.saving])
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, 6)
-        case .error(let msg):
-            Text(msg)
-                .font(.system(size: 11))
-                .foregroundStyle(palette.destructive)
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-        default:
-            EmptyView()
-        }
-    }
-
     // MARK: Active Note Stage
 
     private func activeStage(for note: LibraryNote) -> some View {
@@ -332,7 +241,7 @@ struct LibraryEditorStageView: View {
             .opacity(showBackToTop ? 0.9 : 0)
 
             stageContent(noteId: note.id)
-                .padding(.top, layout == .readerOnly ? 0 : 52)
+                .padding(.top, layout == .readerOnly ? 0 : (isFullScreen ? 4 : 52))
         }
         .overlay(alignment: .topTrailing) {
             Group {
@@ -345,7 +254,7 @@ struct LibraryEditorStageView: View {
                         onNext: { stepSearchMatch(delta: 1) },
                         onPrevious: { stepSearchMatch(delta: -1) }
                     )
-                    .padding(.top, 58)
+                    .padding(.top, isFullScreen ? 8 : 58)
                     .padding(.trailing, 14)
                     .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
                 }
@@ -364,7 +273,7 @@ struct LibraryEditorStageView: View {
                 if showOutline {
                     Divider().overlay(palette.border)
                     outlineDrawer
-                        .padding(.top, 52)
+                        .padding(.top, isFullScreen ? 4 : 52)
                 }
             }
 
@@ -404,7 +313,7 @@ struct LibraryEditorStageView: View {
                 focusedBlockId: focusedBlockId,
                 focusedOccInBlock: focusedOccInBlock,
                 scrollRequest: scrollRequest,
-                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: 56) : .standard,
+                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: isFullScreen ? 8 : 56) : .standard,
                 contentWidth: $contentWidth,
                 onHeightReport: { blockId, row, height in
                     guard row >= 0, row < blocks.count, blocks[row].id == blockId else { return }

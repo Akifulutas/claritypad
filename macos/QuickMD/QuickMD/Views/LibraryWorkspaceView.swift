@@ -11,6 +11,7 @@ struct LibraryWorkspaceView: View {
     @ObservedObject private var store = LibraryStore.shared
     @ObservedObject private var l10n = ClarityL10n.shared
     @StateObject private var editorHolder = LibraryEditorControllerHolder()
+    @StateObject private var toolbarModel = LibraryToolbarModel()
 
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultZoom.defaultsKey) private var defaultZoomSetting: Double = 1.0
@@ -21,8 +22,7 @@ struct LibraryWorkspaceView: View {
     @State private var showSearch: Bool = false
     @State private var isFullScreen: Bool = false
     @State private var showCommandPalette: Bool = false
-    @State private var showNewFolderPrompt: Bool = false
-    @State private var newFolderDraft: String = ""
+    @State private var isGraphicPreviewActive: Bool = false
     @State private var toastMessage: String?
     @State private var toastDismissTask: Task<Void, Never>?
     @State private var headings: [ToCEntry] = []
@@ -52,6 +52,23 @@ struct LibraryWorkspaceView: View {
 
     private var foldersById: [String: LibraryFolder] {
         Dictionary(uniqueKeysWithValues: store.index.folders.map { ($0.id, $0) })
+    }
+
+    private var toolbarSnapshot: ToolbarSnapshot {
+        ToolbarSnapshot(
+            sidebarMode: store.index.ui.sidebarMode,
+            isEmptyWorkspace: store.isEmptyWorkspace,
+            isGraphicPreviewActive: isGraphicPreviewActive,
+            hasActiveNote: store.activeNote != nil,
+            notesTitle: store.notesHeadingTitle,
+            isAllView: store.index.ui.sidebarView == .all,
+            visibleNotesCount: visibleNotesCount,
+            editorLayout: store.index.ui.editorLayout,
+            saveState: store.saveState,
+            showSearch: showSearch,
+            showOutline: showOutline,
+            colorScheme: colorScheme
+        )
     }
 
     var body: some View {
@@ -109,9 +126,20 @@ struct LibraryWorkspaceView: View {
             palette.canvas
                 .ignoresSafeArea(.container, edges: .top)
         }
-        .background(LibraryWindowConfigurator(isFullScreen: $isFullScreen, palette: palette))
+        .background(
+            LibraryWindowConfigurator(
+                isFullScreen: $isFullScreen,
+                palette: palette,
+                toolbarModel: toolbarModel,
+                toolbarSnapshot: toolbarSnapshot
+            )
+        )
         .onAppear {
             wireSaveDestinationHandler()
+            syncToolbarModel()
+        }
+        .onChange(of: toolbarSnapshot) { _ in
+            syncToolbarModel()
         }
         .onChange(of: defaultZoomSetting) { newValue in
             let normalized = DefaultZoom.normalized(newValue)
@@ -152,15 +180,6 @@ struct LibraryWorkspaceView: View {
                                 canDeleteFolder: { store.canDeleteFolder($0) },
                                 isFullScreen: isFullScreen,
                                 palette: palette,
-                                showNewFolderPrompt: $showNewFolderPrompt,
-                                newFolderDraft: $newFolderDraft,
-                                onToggleSidebar: {
-                                    withAnimation(.easeInOut(duration: 0.18)) {
-                                        store.toggleSidebar()
-                                    }
-                                },
-                                onNewFolder: { promptNewFolder() },
-                                onCommitNewFolder: { commitNewFolder() },
                                 onSelectAllNotes: { store.selectAllNotes() },
                                 onSelectFolder: { store.selectFolder($0) },
                                 onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
@@ -180,16 +199,8 @@ struct LibraryWorkspaceView: View {
                                 isAllView: store.index.ui.sidebarView == .all,
                                 activeNoteId: store.index.activeNoteId,
                                 searchQuery: $store.searchQuery,
-                                showsFoldersColumn: store.showsFoldersColumn,
                                 isFullScreen: isFullScreen,
                                 palette: palette,
-                                onToggleSidebar: {
-                                    withAnimation(.easeInOut(duration: 0.18)) {
-                                        store.toggleSidebar()
-                                    }
-                                },
-                                onImportFiles: { runImportPanel(chooseDirectories: false) },
-                                onNewNote: { createNewNote() },
                                 onSelectNote: { noteId in
                                     store.selectNote(noteId, preserveAllView: store.index.ui.sidebarView == .all)
                                 },
@@ -238,17 +249,12 @@ struct LibraryWorkspaceView: View {
                             onCreateNote: { createNewNote() },
                             onImportFiles: { runImportPanel(chooseDirectories: false) },
                             isImporting: store.importProgress != nil,
-                            onToggleSidebar: {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    store.toggleSidebar()
-                                }
-                            },
-                            onSelectLayout: { nextLayout in
-                                store.setEditorLayout(nextLayout)
-                            },
                             onSwitchToSplit: { store.setEditorLayout(.split) },
                             onShowToast: { msg in showToast(msg) },
-                            onHeadingsChanged: { toc in headings = toc }
+                            onHeadingsChanged: { toc in headings = toc },
+                            onGraphicPreviewActiveChanged: { active in
+                                isGraphicPreviewActive = active
+                            }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -377,21 +383,63 @@ struct LibraryWorkspaceView: View {
         }
     }
 
+    private func syncToolbarModel() {
+        toolbarModel.sidebarMode = store.index.ui.sidebarMode
+        toolbarModel.isEmptyWorkspace = store.isEmptyWorkspace
+        toolbarModel.isGraphicPreviewActive = isGraphicPreviewActive
+        toolbarModel.hasActiveNote = store.activeNote != nil
+        toolbarModel.notesTitle = store.notesHeadingTitle
+        toolbarModel.isAllView = store.index.ui.sidebarView == .all
+        toolbarModel.notesCount = visibleNotesCount
+        toolbarModel.editorLayout = store.index.ui.editorLayout
+        toolbarModel.saveState = store.saveState
+        toolbarModel.showSearch = showSearch
+        toolbarModel.showOutline = showOutline
+        toolbarModel.palette = palette
+        toolbarModel.colorScheme = colorScheme
+
+        toolbarModel.onNewFolder = { promptNewFolder() }
+        toolbarModel.onCommitNewFolder = { commitNewFolder() }
+        toolbarModel.onToggleSidebar = {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                store.toggleSidebar()
+            }
+        }
+        toolbarModel.onImportFiles = { runImportPanel(chooseDirectories: false) }
+        toolbarModel.onNewNote = { createNewNote() }
+        toolbarModel.onSelectLayout = { nextLayout in
+            store.setEditorLayout(nextLayout)
+        }
+        toolbarModel.onToggleSearch = { showSearch.toggle() }
+        toolbarModel.onToggleOutline = {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                showOutline.toggle()
+            }
+        }
+        if !store.showsFoldersColumn && toolbarModel.showNewFolderPrompt {
+            toolbarModel.showNewFolderPrompt = false
+        }
+    }
+
     private func promptNewFolder() {
+        toolbarModel.newFolderDraft = ""
         if !store.showsFoldersColumn {
             withAnimation(.easeInOut(duration: 0.18)) {
                 store.setSidebarOpen(true)
             }
+            DispatchQueue.main.async {
+                toolbarModel.showNewFolderPrompt = true
+            }
+        } else {
+            toolbarModel.showNewFolderPrompt = true
         }
-        newFolderDraft = ""
-        showNewFolderPrompt = true
     }
 
     private func commitNewFolder() {
-        let trimmed = newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = toolbarModel.newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         _ = store.createFolder(name: trimmed, select: true)
-        showNewFolderPrompt = false
+        toolbarModel.showNewFolderPrompt = false
     }
 
     private func runImportPanel(chooseDirectories: Bool) {
@@ -645,19 +693,450 @@ extension FocusedValues {
     }
 }
 
+private struct ToolbarSnapshot: Equatable {
+    let sidebarMode: LibrarySidebarMode
+    let isEmptyWorkspace: Bool
+    let isGraphicPreviewActive: Bool
+    let hasActiveNote: Bool
+    let notesTitle: String
+    let isAllView: Bool
+    let visibleNotesCount: Int
+    let editorLayout: LibraryEditorLayout
+    let saveState: LibrarySaveState
+    let showSearch: Bool
+    let showOutline: Bool
+    let colorScheme: ColorScheme
+}
+
+/// Hosting view subclass preventing AppKit window drags when interacting with toolbar buttons.
+final class NonDraggableToolbarHostingView<Content: View>: NSHostingView<Content> {
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class LibraryToolbarModel: ObservableObject {
+    @Published var sidebarMode: LibrarySidebarMode = .allOpen
+    @Published var isEmptyWorkspace: Bool = false
+    @Published var isGraphicPreviewActive: Bool = false
+    @Published var hasActiveNote: Bool = false
+    @Published var notesTitle: String = ""
+    @Published var isAllView: Bool = true
+    @Published var notesCount: Int = 0
+    @Published var editorLayout: LibraryEditorLayout = .readerOnly
+    @Published var saveState: LibrarySaveState = .idle
+    @Published var showSearch: Bool = false
+    @Published var showOutline: Bool = false
+    @Published var palette: ClarityGlassPalette = .light
+    @Published var colorScheme: ColorScheme = .light
+    @Published var showNewFolderPrompt: Bool = false
+    @Published var newFolderDraft: String = ""
+
+    var onNewFolder: () -> Void = {}
+    var onCommitNewFolder: () -> Void = {}
+    var onToggleSidebar: () -> Void = {}
+    var onImportFiles: () -> Void = {}
+    var onNewNote: () -> Void = {}
+    var onSelectLayout: (LibraryEditorLayout) -> Void = { _ in }
+    var onToggleSearch: () -> Void = {}
+    var onToggleOutline: () -> Void = {}
+}
+
+private struct LibraryToolbarNotesTitle: View {
+    @ObservedObject var model: LibraryToolbarModel
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(model.isAllView ? l10n[.allNotes] : model.notesTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(model.palette.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Text(l10n.notesCount(model.notesCount))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(model.palette.textMuted)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct LibraryNewFolderPopover: View {
+    @ObservedObject var model: LibraryToolbarModel
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(l10n[.newFolder])
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(model.palette.textPrimary)
+
+            TextField(l10n[.folderNamePlaceholder], text: $model.newFolderDraft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(model.palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(model.palette.border, lineWidth: 0.75)
+                }
+                .focused($isFocused)
+                .onAppear {
+                    DispatchQueue.main.async {
+                        isFocused = true
+                    }
+                }
+                .onSubmit {
+                    model.onCommitNewFolder()
+                }
+
+            HStack {
+                Button(l10n[.cancel]) {
+                    model.showNewFolderPrompt = false
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: model.palette, height: 26))
+
+                Spacer()
+
+                Button(l10n[.create]) {
+                    model.onCommitNewFolder()
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: model.palette, isProminent: true, height: 26))
+                .disabled(model.newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(14)
+        .frame(width: 240)
+        .background(model.palette.canvas)
+        .colorScheme(model.colorScheme)
+    }
+}
+
+private struct LibraryLeftToolbarView: View {
+    @ObservedObject var model: LibraryToolbarModel
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Group {
+            if model.isEmptyWorkspace || model.isGraphicPreviewActive {
+                Color.clear
+                    .frame(width: 1, height: 36)
+            } else if model.sidebarMode == .allOpen {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+
+                    Button(action: model.onNewFolder) {
+                        Image(systemName: "folder.badge.plus")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.newFolderShortcutHelp])
+                    .accessibilityLabel(l10n[.newFolder])
+                    .popover(isPresented: $model.showNewFolderPrompt, arrowEdge: .bottom) {
+                        LibraryNewFolderPopover(model: model)
+                    }
+
+                    Button(action: model.onToggleSidebar) {
+                        Image(systemName: "sidebar.leading")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.hideSidebarHelp])
+                    .accessibilityLabel(l10n[.toggleSidebar])
+                }
+                .frame(width: 114, height: 36)
+            } else if model.sidebarMode == .notesOnly {
+                HStack(spacing: 8) {
+                    Button(action: model.onToggleSidebar) {
+                        Image(systemName: "sidebar.leading")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.hideNotesListShortcutHelp])
+                    .accessibilityLabel(l10n[.hideNotesList])
+
+                    LibraryToolbarNotesTitle(model: model)
+
+                    Spacer(minLength: 4)
+
+                    Button(action: model.onImportFiles) {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.importMdFilesShortcutHelp])
+                    .accessibilityLabel(l10n[.importMd])
+
+                    Button(action: model.onNewNote) {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.newNoteShortcutHelp])
+                    .accessibilityLabel(l10n[.newNote])
+                }
+                .frame(width: 232, height: 36)
+            } else {
+                HStack(spacing: 8) {
+                    Button(action: model.onToggleSidebar) {
+                        Image(systemName: "sidebar.leading")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.showSidebarShortcutHelp])
+                    .accessibilityLabel(l10n[.showSidebar])
+
+                    Button(action: model.onImportFiles) {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.importMdFilesShortcutHelp])
+                    .accessibilityLabel(l10n[.importMd])
+
+                    Button(action: model.onNewNote) {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+                    .help(l10n[.newNoteShortcutHelp])
+                    .accessibilityLabel(l10n[.newNote])
+
+                    Spacer(minLength: 0)
+                }
+                .frame(width: 124, height: 36)
+            }
+        }
+        .colorScheme(model.colorScheme)
+    }
+}
+
+private struct LibraryNotesToolbarView: View {
+    @ObservedObject var model: LibraryToolbarModel
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            LibraryToolbarNotesTitle(model: model)
+
+            Spacer(minLength: 4)
+
+            Button(action: model.onImportFiles) {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+            .help(l10n[.importMdFilesShortcutHelp])
+            .accessibilityLabel(l10n[.importMd])
+
+            Button(action: model.onNewNote) {
+                Image(systemName: "square.and.pencil")
+            }
+            .buttonStyle(ClarityIconButtonStyle(palette: model.palette, size: 36))
+            .help(l10n[.newNoteShortcutHelp])
+            .accessibilityLabel(l10n[.newNote])
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 4)
+        .frame(width: 272, height: 36)
+        .colorScheme(model.colorScheme)
+    }
+}
+
+private struct LibraryStageToolbarView: View {
+    @ObservedObject var model: LibraryToolbarModel
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            saveStatusView
+
+            LibraryViewModeButton(
+                layout: model.editorLayout,
+                palette: model.palette,
+                onSelectLayout: model.onSelectLayout
+            )
+
+            Button(action: model.onToggleSearch) {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(ClarityIconButtonStyle(palette: model.palette, isActive: model.showSearch, size: 36))
+            .help(l10n[.findShortcutHelp])
+            .accessibilityLabel(l10n[.find])
+
+            Button(action: model.onToggleOutline) {
+                Image(systemName: "list.bullet")
+            }
+            .buttonStyle(ClarityIconButtonStyle(palette: model.palette, isActive: model.showOutline, size: 36))
+            .help(l10n[.contentsOutlineHelp])
+            .accessibilityLabel(l10n[.toggleOutline])
+        }
+        .fixedSize()
+        .frame(height: 36)
+        .colorScheme(model.colorScheme)
+    }
+
+    @ViewBuilder
+    private var saveStatusView: some View {
+        switch model.saveState {
+        case .saving:
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 6, height: 6)
+                Text(l10n[.saving])
+                    .font(.system(size: 11))
+                    .foregroundStyle(model.palette.textMuted)
+            }
+            .padding(.horizontal, 6)
+        case .error(let msg):
+            Text(msg)
+                .font(.system(size: 11))
+                .foregroundStyle(model.palette.destructive)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+@MainActor
+final class LibraryToolbarController: NSObject, NSToolbarDelegate {
+    nonisolated private static let toolbarIdentifier = NSToolbar.Identifier("ClarityPadLibraryToolbar")
+    nonisolated private static let leftItemIdentifier = NSToolbarItem.Identifier("ClarityPad.LeftControls")
+    nonisolated private static let notesItemIdentifier = NSToolbarItem.Identifier("ClarityPad.NotesControls")
+    nonisolated private static let stageItemIdentifier = NSToolbarItem.Identifier("ClarityPad.StageControls")
+
+    private let model: LibraryToolbarModel
+    private lazy var leftHost: NonDraggableToolbarHostingView<LibraryLeftToolbarView> = {
+        let host = NonDraggableToolbarHostingView(rootView: LibraryLeftToolbarView(model: model))
+        host.sizingOptions = [.intrinsicContentSize]
+        return host
+    }()
+    private lazy var notesHost: NonDraggableToolbarHostingView<LibraryNotesToolbarView> = {
+        let host = NonDraggableToolbarHostingView(rootView: LibraryNotesToolbarView(model: model))
+        host.sizingOptions = [.intrinsicContentSize]
+        return host
+    }()
+    private lazy var stageHost: NonDraggableToolbarHostingView<LibraryStageToolbarView> = {
+        let host = NonDraggableToolbarHostingView(rootView: LibraryStageToolbarView(model: model))
+        host.sizingOptions = [.intrinsicContentSize]
+        return host
+    }()
+
+    nonisolated init(model: LibraryToolbarModel) {
+        self.model = model
+    }
+
+    fileprivate func attach(to window: NSWindow, snapshot: ToolbarSnapshot? = nil) {
+        let toolbar: NSToolbar
+        if let existing = window.toolbar, existing.identifier == Self.toolbarIdentifier {
+            toolbar = existing
+        } else {
+            toolbar = NSToolbar(identifier: Self.toolbarIdentifier)
+            toolbar.displayMode = .iconOnly
+            toolbar.allowsUserCustomization = false
+            toolbar.autosavesConfiguration = false
+            toolbar.delegate = self
+            window.toolbar = toolbar
+        }
+        if toolbar.delegate !== self {
+            toolbar.delegate = self
+        }
+        if window.toolbarStyle != .unified {
+            window.toolbarStyle = .unified
+        }
+        syncToolbarItems(on: toolbar, snapshot: snapshot)
+    }
+
+    fileprivate func syncToolbarItems(on toolbar: NSToolbar?, snapshot: ToolbarSnapshot? = nil) {
+        guard let toolbar else { return }
+        let isEmpty = snapshot?.isEmptyWorkspace ?? model.isEmptyWorkspace
+        let isGraphic = snapshot?.isGraphicPreviewActive ?? model.isGraphicPreviewActive
+        let mode = snapshot?.sidebarMode ?? model.sidebarMode
+        let hasNote = snapshot?.hasActiveNote ?? model.hasActiveNote
+
+        let showsControls = !isEmpty && !isGraphic
+        let showsCenterNotes = showsControls && mode == .allOpen
+        let showsStageControls = showsControls && hasNote
+
+        var desired: [NSToolbarItem.Identifier] = [Self.leftItemIdentifier]
+        if showsCenterNotes {
+            desired.append(Self.notesItemIdentifier)
+        }
+        desired.append(.flexibleSpace)
+        if showsStageControls {
+            desired.append(Self.stageItemIdentifier)
+        }
+
+        let current = toolbar.items.map(\.itemIdentifier)
+        guard current != desired else { return }
+
+        for index in toolbar.items.indices.reversed() {
+            let id = toolbar.items[index].itemIdentifier
+            if id != Self.leftItemIdentifier && !desired.contains(id) {
+                toolbar.removeItem(at: index)
+            }
+        }
+
+        for (targetIndex, id) in desired.enumerated() {
+            let now = toolbar.items.map(\.itemIdentifier)
+            if now.indices.contains(targetIndex), now[targetIndex] == id {
+                continue
+            }
+            if let existingIndex = now.firstIndex(of: id) {
+                if existingIndex != targetIndex {
+                    toolbar.removeItem(at: existingIndex)
+                    toolbar.insertItem(withItemIdentifier: id, at: min(targetIndex, toolbar.items.count))
+                }
+            } else {
+                toolbar.insertItem(withItemIdentifier: id, at: min(targetIndex, toolbar.items.count))
+            }
+        }
+    }
+
+    nonisolated func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.leftItemIdentifier, Self.notesItemIdentifier, .flexibleSpace, Self.stageItemIdentifier]
+    }
+
+    nonisolated func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.leftItemIdentifier, Self.notesItemIdentifier, .flexibleSpace, Self.stageItemIdentifier]
+    }
+
+    nonisolated func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        MainActor.assumeIsolated {
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            switch itemIdentifier {
+            case Self.leftItemIdentifier:
+                item.view = leftHost
+            case Self.notesItemIdentifier:
+                item.view = notesHost
+            case Self.stageItemIdentifier:
+                item.view = stageHost
+            default:
+                return nil
+            }
+            return item
+        }
+    }
+}
+
 /// Ensures the Library window stays an independent workspace (`tabbingMode = .disallowed`)
 /// while Finder `.md` documents continue tabbing among themselves via `WindowTabbing`.
 private struct LibraryWindowConfigurator: NSViewRepresentable {
     @Binding var isFullScreen: Bool
     let palette: ClarityGlassPalette
+    let toolbarModel: LibraryToolbarModel
+    let toolbarSnapshot: ToolbarSnapshot
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(isFullScreen: $isFullScreen)
+        Coordinator(isFullScreen: $isFullScreen, toolbarModel: toolbarModel)
     }
 
     func makeNSView(context: Context) -> WindowObserverView {
         let view = WindowObserverView()
         context.coordinator.isDark = palette.isDark
+        context.coordinator.latestSnapshot = toolbarSnapshot
         view.onWindowAttached = { [weak coordinator = context.coordinator] window in
             coordinator?.configure(window: window)
         }
@@ -670,8 +1149,9 @@ private struct LibraryWindowConfigurator: NSViewRepresentable {
 
     func updateNSView(_ nsView: WindowObserverView, context: Context) {
         context.coordinator.isDark = palette.isDark
+        context.coordinator.latestSnapshot = toolbarSnapshot
         if let window = nsView.window {
-            context.coordinator.ensureUnifiedToolbar(on: window)
+            context.coordinator.toolbarController.attach(to: window, snapshot: toolbarSnapshot)
             context.coordinator.applyBackgroundColor(to: window)
         }
     }
@@ -690,18 +1170,22 @@ private struct LibraryWindowConfigurator: NSViewRepresentable {
     final class Coordinator {
         @Binding var isFullScreen: Bool
         var isDark: Bool = false
+        var latestSnapshot: ToolbarSnapshot?
+        let toolbarController: LibraryToolbarController
         private var appliedIsDark: Bool?
         private var observers: [NSObjectProtocol] = []
         private weak var observedWindow: NSWindow?
 
-        init(isFullScreen: Binding<Bool>) {
+        init(isFullScreen: Binding<Bool>, toolbarModel: LibraryToolbarModel) {
             _isFullScreen = isFullScreen
+            self.toolbarController = LibraryToolbarController(model: toolbarModel)
         }
 
         deinit {
             observers.forEach { NotificationCenter.default.removeObserver($0) }
         }
 
+        @MainActor
         func configure(window: NSWindow) {
             window.tabbingMode = .disallowed
             window.isRestorable = true
@@ -709,22 +1193,9 @@ private struct LibraryWindowConfigurator: NSViewRepresentable {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
-            ensureUnifiedToolbar(on: window)
+            toolbarController.attach(to: window, snapshot: latestSnapshot)
             applyBackgroundColor(to: window)
             attach(to: window)
-        }
-
-        func ensureUnifiedToolbar(on window: NSWindow) {
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: NSToolbar.Identifier("ClarityPadLibraryToolbar"))
-                toolbar.displayMode = .iconOnly
-                toolbar.allowsUserCustomization = false
-                toolbar.autosavesConfiguration = false
-                window.toolbar = toolbar
-            }
-            if window.toolbarStyle != .unified {
-                window.toolbarStyle = .unified
-            }
         }
 
         func applyBackgroundColor(to window: NSWindow) {
@@ -751,7 +1222,11 @@ private struct LibraryWindowConfigurator: NSViewRepresentable {
             observers.append(nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
                 self?.isFullScreen = false
                 if let window {
-                    self?.ensureUnifiedToolbar(on: window)
+                    Task { @MainActor [weak self, weak window] in
+                        if let window {
+                            self?.toolbarController.attach(to: window, snapshot: self?.latestSnapshot)
+                        }
+                    }
                 }
             })
         }

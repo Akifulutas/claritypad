@@ -13,11 +13,6 @@ struct LibraryFoldersColumnView: View {
     let canDeleteFolder: (String) -> Bool
     let isFullScreen: Bool
     let palette: ClarityGlassPalette
-    @Binding var showNewFolderPrompt: Bool
-    @Binding var newFolderDraft: String
-    let onToggleSidebar: () -> Void
-    let onNewFolder: () -> Void
-    let onCommitNewFolder: () -> Void
     let onSelectAllNotes: () -> Void
     let onSelectFolder: (String) -> Void
     let onRenameFolder: (String, String) -> Void
@@ -27,33 +22,11 @@ struct LibraryFoldersColumnView: View {
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingFolderId: String?
     @State private var renameDraft: String = ""
-    @FocusState private var isNewFolderFieldFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                LibraryWindowDragHandle()
-                    .frame(minWidth: isFullScreen ? 8 : 80, maxWidth: .infinity, maxHeight: .infinity)
-
-                Button(action: onNewFolder) {
-                    Image(systemName: "folder.badge.plus")
-                }
-                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                .help(l10n[.newFolderShortcutHelp])
-                .accessibilityLabel(l10n[.newFolder])
-                .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
-                    newFolderPopover
-                }
-
-                Button(action: onToggleSidebar) {
-                    Image(systemName: "sidebar.leading")
-                }
-                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-                .help(l10n[.hideSidebarHelp])
-                .accessibilityLabel(l10n[.toggleSidebar])
-            }
-            .padding(.trailing, 10)
-            .frame(height: 52)
+            Color.clear
+                .frame(height: isFullScreen ? 4 : 52)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 3) {
@@ -121,50 +94,6 @@ struct LibraryFoldersColumnView: View {
                 .ignoresSafeArea(.container, edges: .top)
         }
         .accessibilityIdentifier("library-folders-column")
-    }
-
-    private var newFolderPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(l10n[.newFolder])
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.textPrimary)
-
-            TextField(l10n[.folderNamePlaceholder], text: $newFolderDraft)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.border, lineWidth: 0.75)
-                }
-                .focused($isNewFolderFieldFocused)
-                .onAppear {
-                    DispatchQueue.main.async {
-                        isNewFolderFieldFocused = true
-                    }
-                }
-                .onSubmit(onCommitNewFolder)
-
-            HStack {
-                Button(l10n[.cancel]) {
-                    showNewFolderPrompt = false
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-
-                Spacer()
-
-                Button(l10n[.create]) {
-                    onCommitNewFolder()
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
-                .disabled(newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(14)
-        .frame(width: 240)
-        .background(palette.canvas)
     }
 }
 
