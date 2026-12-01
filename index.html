@@ -1240,13 +1240,14 @@
     #findCount[hidden],
     #librarySearchClearBtn[hidden],
     #notesSidebarToggleBtn[hidden],
-    #libraryToggleBtn[hidden] {
+    #libraryToggleBtn[hidden],
+    #emptySettingsBtn[hidden] {
       display: none !important;
     }
 
     .workspace-empty-state,
     .folder-empty-state {
-      min-height: 100vh;
+      min-height: 0;
       min-width: 0;
       max-width: 100%;
       margin: 0;
@@ -1292,6 +1293,7 @@
       padding-top: var(--col-top-h);
     }
 
+    .workspace-stage .workspace-empty-state,
     .workspace-stage .folder-empty-state {
       min-height: 0;
       min-width: 0;
@@ -3028,6 +3030,7 @@
       }
       .workspace-stage .wrap,
       .wrap { grid-template-columns: 1fr; height: auto; min-height: 100vh; padding: 0; gap: 0; }
+      .workspace-stage .workspace-empty-state,
       .workspace-stage .folder-empty-state { min-height: 100vh; padding: 24px 12px; }
       .pane.input-pane { border-right: 0; border-bottom: 1px solid var(--glass-border); }
       textarea { min-height: 45vh; padding: 52px 16px 24px; }
@@ -3077,25 +3080,10 @@
 
 <body>
   <!-- ========================================================================
-       MINIMAL EMPTY WELCOME STATE (0 notes & 0 folders)
-       ======================================================================== -->
-  <section class="empty-state workspace-empty-state" id="workspaceEmptyState" hidden>
-    <button type="button" class="tahoe-circle-btn" id="emptySettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings" style="position:fixed;top:12px;right:14px;">
-      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    </button>
-    <img id="emptyStateIcon" class="empty-state-icon" src="Minimal%20Fraction%20Document%20Icon.png" width="44" height="44" alt="" onerror="this.onerror=null;this.src='favicon.svg';" />
-    <h2 class="empty-state-title">ClarityPad</h2>
-    <div class="empty-state-actions">
-      <button type="button" class="btn-primary" id="emptyAddContentBtn" data-i18n="addContent" onclick="createNewNoteDirectly()">Add content</button>
-      <button type="button" id="emptyImportBtn" data-i18n="importMd" onclick="triggerDirectFileImport()">Import .md</button>
-    </div>
-  </section>
-
-  <!-- ========================================================================
        APP SHELL: 3-COLUMN MACOS TAHOE HARMONY SIDEBAR + EDGE-TO-TOP STAGE
        ======================================================================== -->
   <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleLibrarySidebar(false)" hidden></div>
-  <div class="app-shell" id="appShell" hidden>
+  <div class="app-shell" id="appShell">
     <aside class="library-sidebar" id="librarySidebar" aria-label="Library" hidden>
       <!-- Column 1: Smoky Frosted Folders Rail -->
       <section class="sidebar-folders-pane" aria-label="Folders">
@@ -3184,6 +3172,18 @@
           </button>
         </div>
       </div>
+
+      <section class="empty-state workspace-empty-state" id="workspaceEmptyState" hidden>
+        <button type="button" class="tahoe-circle-btn" id="emptySettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings" style="position:absolute;top:11px;right:14px;z-index:46;">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <img id="emptyStateIcon" class="empty-state-icon" src="Minimal%20Fraction%20Document%20Icon.png" width="44" height="44" alt="" onerror="this.onerror=null;this.src='favicon.svg';" />
+        <h2 class="empty-state-title">ClarityPad</h2>
+        <div class="empty-state-actions">
+          <button type="button" class="btn-primary" id="emptyAddContentBtn" data-i18n="addContent" onclick="createNewNoteDirectly()">Add content</button>
+          <button type="button" id="emptyImportBtn" data-i18n="importMd" onclick="triggerDirectFileImport()">Import .md</button>
+        </div>
+      </section>
 
       <section class="empty-state folder-empty-state" id="folderEmptyState" hidden>
         <h2 class="empty-state-title" id="folderEmptyStateTitle" data-i18n="noNoteSelected">No note selected</h2>
@@ -8597,7 +8597,7 @@
     }
 
     function updateSidebarToggleUi(isWorkspaceEmpty, sidebarOpen) {
-      const mode = isWorkspaceEmpty ? "collapsed" : getSidebarMode();
+      const mode = getSidebarMode();
       const hasActiveNote = Boolean(workspaceState && workspaceState.activeNoteId);
 
       const sidebarEl = document.getElementById("librarySidebar");
@@ -8607,14 +8607,14 @@
 
       const newFldBtn = document.getElementById("newFolderBtn");
       if (newFldBtn && newFldBtn.style && typeof newFldBtn.hidden === "boolean") {
-        const hideNewFld = Boolean(isWorkspaceEmpty || mode !== "all-open");
+        const hideNewFld = Boolean(mode !== "all-open");
         newFldBtn.hidden = hideNewFld;
         newFldBtn.style.display = hideNewFld ? "none" : "";
       }
 
       const btn = document.getElementById("libraryToggleBtn");
       if (btn && btn.style && typeof btn.hidden === "boolean") {
-        const hideBtn = Boolean(isWorkspaceEmpty || mode !== "all-open");
+        const hideBtn = Boolean(mode !== "all-open");
         btn.hidden = hideBtn;
         btn.style.display = hideBtn ? "none" : "";
         const active = mode === "all-open";
@@ -8628,14 +8628,14 @@
 
       const notesToggleBtn = document.getElementById("notesSidebarToggleBtn");
       if (notesToggleBtn && notesToggleBtn.style && typeof notesToggleBtn.hidden === "boolean") {
-        const showNotesToggle = Boolean(!isWorkspaceEmpty && mode === "notes-only");
+        const showNotesToggle = Boolean(mode === "notes-only");
         notesToggleBtn.hidden = !showNotesToggle;
         notesToggleBtn.style.display = showNotesToggle ? "" : "none";
       }
 
       const stageLeft = document.getElementById("stageTopLeftControls");
       if (stageLeft && stageLeft.style && typeof stageLeft.hidden === "boolean") {
-        const showStageLeft = Boolean(!isWorkspaceEmpty && mode === "collapsed");
+        const showStageLeft = Boolean(mode === "collapsed");
         stageLeft.hidden = !showStageLeft;
         stageLeft.style.display = showStageLeft ? "" : "none";
       }
@@ -8646,10 +8646,17 @@
         stageRight.hidden = !showStageRight;
         stageRight.style.display = showStageRight ? "" : "none";
       }
+
+      const emptySettingsBtn = document.getElementById("emptySettingsBtn");
+      if (emptySettingsBtn && emptySettingsBtn.style && typeof emptySettingsBtn.hidden === "boolean") {
+        const hideEmptySettings = Boolean(sidebarOpen);
+        emptySettingsBtn.hidden = hideEmptySettings;
+        emptySettingsBtn.style.display = hideEmptySettings ? "none" : "";
+      }
     }
 
     function toggleLibrarySidebar(force) {
-      if (!workspaceState || (workspaceState.folders.length === 0 && workspaceState.notes.length === 0)) {
+      if (!workspaceState) {
         return;
       }
       closeRowActionMenu();
@@ -8704,13 +8711,13 @@
               ? workspaceState.notes.filter(n => n.folderId === workspaceState.activeFolderId)
               : []);
         const isFolderEmpty = !isWorkspaceEmpty && activeNotes.length === 0;
-        const sidebarOpen = !isWorkspaceEmpty && isSidebarCurrentlyOpen();
+        const sidebarOpen = isSidebarCurrentlyOpen();
 
         wsEmpty.hidden = !isWorkspaceEmpty;
         wsEmpty.style.display = isWorkspaceEmpty ? "" : "none";
         if (appShellEl && appShellEl.style && typeof appShellEl.hidden === "boolean") {
-          appShellEl.hidden = isWorkspaceEmpty;
-          appShellEl.style.display = isWorkspaceEmpty ? "none" : "";
+          appShellEl.hidden = false;
+          appShellEl.style.display = "";
         }
         fldEmpty.hidden = !isFolderEmpty;
         fldEmpty.style.display = isFolderEmpty ? "" : "none";
@@ -10737,7 +10744,7 @@
             const val = (newFolderInput.value || "").trim();
             closeNewFolderInline();
             if (val) {
-              createFolder(val, { select: false });
+              createFolder(val, { select: workspaceState.folders.length === 0 });
             }
           } else if (e.key === "Escape") {
             e.preventDefault();
@@ -15158,9 +15165,6 @@ ${bodyTex}
         return;
       }
       if (cmd === 'new-folder') {
-        if (!workspaceState || workspaceState.folders.length === 0) {
-          createFolder("Notes", { select: true });
-        }
         if (!isSidebarCurrentlyOpen()) toggleLibrarySidebar(true);
         openNewFolderInline();
         return;

@@ -13,15 +13,20 @@ export function buildTier2Tests({ fixturesDir }) {
       id: 'T2-F1-01',
       tier: 2,
       feature: 'F1',
-      title: 'Repeated reloads while empty never seed phantom folders or notes',
+      title: 'Repeated reloads while empty keep 3-column empty state and never seed phantom folders or notes',
       async run({ app }) {
         await app.open('/');
         for (let i = 0; i < 3; i++) {
-          await app.requireVisible('#workspaceEmptyState', `Empty state on reload ${i}`);
-          await app.requireHidden('#librarySidebar', `Sidebar hidden on reload ${i}`);
+          await app.requireVisible('#appShell', `App shell visible on reload ${i}`);
+          await app.requireVisible('#librarySidebar', `Sidebar visible on reload ${i}`);
+          await app.requireVisible('#workspaceEmptyState', `Empty state in stage on reload ${i}`);
+          await app.requireHidden('#wrap', `Wrap hidden on reload ${i}`);
+          assert.equal((await app.getFolders()).length, 0, `Zero phantom folders on reload ${i}`);
+          assert.equal((await app.getNotes()).length, 0, `Zero phantom notes on reload ${i}`);
           await app.reload();
         }
         await app.requireVisible('#workspaceEmptyState', 'Empty state after 3 reloads');
+        await app.requireVisible('#librarySidebar', 'Sidebar visible after 3 reloads');
       },
     },
     {
@@ -71,8 +76,12 @@ export function buildTier2Tests({ fixturesDir }) {
         });
         try {
           await app.open(baseUrl);
-          await app.requireVisible('#workspaceEmptyState', 'Workspace empty state');
-          await app.requireHidden('#librarySidebar', 'Sidebar hidden');
+          await app.requireVisible('#appShell', 'App shell visible');
+          await app.requireVisible('#librarySidebar', 'Sidebar visible');
+          await app.requireVisible('#workspaceEmptyState', 'Workspace empty state in stage');
+          await app.requireHidden('#wrap', 'Wrap hidden');
+          assert.equal((await app.getFolders()).length, 0, 'Zero folders for whitespace-only legacy text');
+          assert.equal((await app.getNotes()).length, 0, 'Zero notes for whitespace-only legacy text');
           app.assertZeroPageErrors();
         } finally {
           await close();

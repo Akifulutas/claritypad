@@ -12,19 +12,25 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F1-01',
       tier: 1,
       feature: 'F1',
-      title: 'Fresh load displays clean empty state with zero sample content',
+      title: 'Fresh load opens directly into 3-column layout with zero sample content',
       async run({ app }) {
         await app.open('/');
-        await app.requireVisible('#workspaceEmptyState', 'Workspace empty state');
+        await app.requireVisible('#appShell', 'App shell on fresh empty state');
+        await app.requireVisible('#librarySidebar', 'Library sidebar on fresh empty state');
+        await app.requireVisible('#settingsBtn', 'Column 1 settings button on fresh empty state');
+        await app.requireVisible('#newFolderBtn', 'New Folder button on fresh empty state');
+        await app.requireVisible('#libraryToggleBtn', 'Library toggle button on fresh empty state');
+        await app.requireVisible('#allNotesBtn', 'All Notes view button on fresh empty state');
+        await app.requireVisible('#workspaceEmptyState', 'Workspace empty state inside stage');
         await app.requireVisible('#emptyAddContentBtn', 'Empty state Add content button');
         await app.requireVisible('#emptyImportBtn', 'Empty state Import .md button');
+        await app.requireHidden('#emptySettingsBtn', 'Duplicate empty settings button hidden while sidebar open');
+        await app.requireHidden('#stageTopRightControls', 'Note stage controls hidden when no note selected');
+        await app.requireHidden('#wrap', 'Editor/Preview workspace');
         const btnText = await app.page.evaluate(() => document.querySelector('#emptyAddContentBtn')?.textContent?.trim() || '');
         assert.match(btnText, /add content/i, `Expected Add content label, got "${btnText}"`);
-        await app.requireHidden('#appShell', 'App shell on fresh empty state');
-        await app.requireHidden('#newFolderBtn', 'New Folder button on fresh empty state');
-        await app.requireHidden('#libraryToggleBtn', 'Library toggle button on fresh empty state');
-        await app.requireHidden('#wrap', 'Editor/Preview workspace');
-        await app.requireHidden('#librarySidebar', 'Library sidebar');
+        const insideStage = await app.page.evaluate(() => Boolean(document.querySelector('#workspaceStage #workspaceEmptyState')));
+        assert.equal(insideStage, true, 'Expected #workspaceEmptyState nested inside #workspaceStage');
         const inputVal = await app.getEditorValue();
         assert.equal(inputVal, '', 'Expected #input to be empty on fresh load');
         const previewHtml = await app.page.evaluate(() => document.getElementById('preview')?.innerHTML?.trim() || '');
@@ -35,7 +41,7 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F1-02',
       tier: 1,
       feature: 'F1',
-      title: 'Minimal welcome page opens unified Apple Notes chrome directly without duplicate sidebar buttons',
+      title: '3-column empty layout cycles sidebar cleanly and opens directly without duplicate buttons',
       async run({ app }) {
         await app.open('/');
         await app.requireVisible('#emptyAddContentBtn', 'Workspace empty Add content CTA');
@@ -49,6 +55,18 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.equal(check.hasSubtitleOrHint, false, 'Expected minimal welcome screen without subtitle or shortcut clutter');
         assert.equal(check.hasDupSidebarBtns, false, 'Expected no duplicate sidebar Compose/Import buttons');
         await app.assertZeroSelects('#workspaceEmptyState');
+
+        // Cycle 3-stage sidebar on empty workspace: all-open -> notes-only -> collapsed -> all-open
+        await app.pressShortcut('Ctrl+\\');
+        await app.requireVisible('#notesSidebarToggleBtn', 'Notes-only toggle button on empty workspace');
+        await app.pressShortcut('Ctrl+\\');
+        await app.requireHidden('#librarySidebar', 'Collapsed sidebar on empty workspace');
+        await app.requireVisible('#stageSidebarToggleBtn', 'Stage sidebar toggle button on collapsed empty workspace');
+        await app.requireVisible('#emptySettingsBtn', 'Empty settings button revealed when sidebar collapses');
+        await app.pressShortcut('Ctrl+\\');
+        await app.requireVisible('#librarySidebar', 'Reopened sidebar on empty workspace');
+        await app.requireHidden('#emptySettingsBtn', 'Empty settings button hidden again when sidebar reopens');
+
         await app.click('#emptyAddContentBtn', 'Workspace empty Add content CTA');
         await app.waitForSaveIdle();
         await app.requireVisible('#wrap', 'Editor workspace after direct compose');
@@ -754,8 +772,12 @@ export function buildTier1Tests({ fixturesDir }) {
         const { app: app2, close: close2 } = await createPage();
         try {
           await app2.open(baseUrl);
+          await app2.requireVisible('#appShell', 'Isolated context app shell');
+          await app2.requireVisible('#librarySidebar', 'Isolated context 3-column sidebar');
           await app2.requireVisible('#workspaceEmptyState', 'Isolated context workspace empty state');
-          await app2.requireHidden('#librarySidebar', 'Isolated context sidebar');
+          await app2.requireHidden('#wrap', 'Isolated context editor workspace');
+          assert.equal((await app2.getFolders()).length, 0, 'Isolated context starts with zero folders');
+          assert.equal((await app2.getNotes()).length, 0, 'Isolated context starts with zero notes');
           app2.assertZeroPageErrors();
         } finally {
           await close2();

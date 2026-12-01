@@ -140,8 +140,64 @@ struct LibraryWorkspaceView: View {
     private var baseWorkspace: some View {
         ZStack {
             VStack(spacing: 0) {
-                if store.isEmptyWorkspace {
-                    ZStack(alignment: .top) {
+                HStack(spacing: 0) {
+                    if store.showsFoldersColumn {
+                        LibraryFoldersColumnView(
+                            folders: store.sortedFolders,
+                            folderCounts: store.folderNoteCounts,
+                            totalNoteCount: store.totalNoteCount,
+                            isAllView: store.index.ui.sidebarView == .all,
+                            activeFolderId: store.index.activeFolderId,
+                            canDeleteFolder: { store.canDeleteFolder($0) },
+                            isFullScreen: isFullScreen,
+                            palette: palette,
+                            onSelectAllNotes: { store.selectAllNotes() },
+                            onSelectFolder: { store.selectFolder($0) },
+                            onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
+                            onDeleteFolder: { id in _ = store.deleteFolder(id) },
+                            onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) }
+                        )
+                        .frame(width: foldersColumnWidth)
+                    }
+
+                    if store.showsNotesColumn {
+                        LibraryNotesColumnView(
+                            headingTitle: store.notesHeadingTitle,
+                            visibleCount: visibleNotesCount,
+                            sections: store.displayedSections,
+                            folders: store.sortedFolders,
+                            foldersById: foldersById,
+                            isAllView: store.index.ui.sidebarView == .all,
+                            activeNoteId: store.index.activeNoteId,
+                            searchQuery: $store.searchQuery,
+                            isFullScreen: isFullScreen,
+                            palette: palette,
+                            onSelectNote: { noteId in
+                                store.selectNote(noteId, preserveAllView: store.index.ui.sidebarView == .all)
+                            },
+                            onRenameNote: { id, title in _ = store.renameNote(id, to: title) },
+                            onMoveNoteToFolder: { noteId, targetFolderId in
+                                _ = store.moveNote(noteId, toFolder: targetFolderId)
+                            },
+                            onCreateFolderAndMove: { noteId, folderName in
+                                let created = store.createFolder(name: folderName, select: false)
+                                _ = store.moveNote(noteId, toFolder: created.id)
+                            },
+                            onReorderNoteInFolder: { noteId, index in
+                                _ = store.reorderNoteInFolder(noteId, toIndex: index)
+                            },
+                            onMoveNoteStep: { noteId, delta in
+                                _ = store.moveNoteStep(noteId, delta: delta)
+                            },
+                            onDeleteNote: { noteId in _ = store.deleteNote(noteId) },
+                            onRevealNoteInFinder: { note in
+                                NSWorkspace.shared.activateFileViewerSelecting([store.noteFileURL(for: note)])
+                            }
+                        )
+                        .frame(width: store.showsFoldersColumn ? notesColumnWidth : notesOnlyColumnWidth)
+                    }
+
+                    if store.isEmptyWorkspace {
                         WorkspaceEmptyStateView(
                             palette: palette,
                             rootDisplayPath: store.rootDisplayPath,
@@ -151,68 +207,8 @@ struct LibraryWorkspaceView: View {
                             onChooseFolder: { _ = store.chooseLocalRootFolder() },
                             onDropURLs: { handleDroppedURLs($0) }
                         )
-                        LibraryWindowDragHandle()
-                            .frame(height: 52)
-                    }
-                    .ignoresSafeArea(.container, edges: .top)
-                } else {
-                    HStack(spacing: 0) {
-                        if store.showsFoldersColumn {
-                            LibraryFoldersColumnView(
-                                folders: store.sortedFolders,
-                                folderCounts: store.folderNoteCounts,
-                                totalNoteCount: store.totalNoteCount,
-                                isAllView: store.index.ui.sidebarView == .all,
-                                activeFolderId: store.index.activeFolderId,
-                                canDeleteFolder: { store.canDeleteFolder($0) },
-                                isFullScreen: isFullScreen,
-                                palette: palette,
-                                onSelectAllNotes: { store.selectAllNotes() },
-                                onSelectFolder: { store.selectFolder($0) },
-                                onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
-                                onDeleteFolder: { id in _ = store.deleteFolder(id) },
-                                onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) }
-                            )
-                            .frame(width: foldersColumnWidth)
-                        }
-
-                        if store.showsNotesColumn {
-                            LibraryNotesColumnView(
-                                headingTitle: store.notesHeadingTitle,
-                                visibleCount: visibleNotesCount,
-                                sections: store.displayedSections,
-                                folders: store.sortedFolders,
-                                foldersById: foldersById,
-                                isAllView: store.index.ui.sidebarView == .all,
-                                activeNoteId: store.index.activeNoteId,
-                                searchQuery: $store.searchQuery,
-                                isFullScreen: isFullScreen,
-                                palette: palette,
-                                onSelectNote: { noteId in
-                                    store.selectNote(noteId, preserveAllView: store.index.ui.sidebarView == .all)
-                                },
-                                onRenameNote: { id, title in _ = store.renameNote(id, to: title) },
-                                onMoveNoteToFolder: { noteId, targetFolderId in
-                                    _ = store.moveNote(noteId, toFolder: targetFolderId)
-                                },
-                                onCreateFolderAndMove: { noteId, folderName in
-                                    let created = store.createFolder(name: folderName, select: false)
-                                    _ = store.moveNote(noteId, toFolder: created.id)
-                                },
-                                onReorderNoteInFolder: { noteId, index in
-                                    _ = store.reorderNoteInFolder(noteId, toIndex: index)
-                                },
-                                onMoveNoteStep: { noteId, delta in
-                                    _ = store.moveNoteStep(noteId, delta: delta)
-                                },
-                                onDeleteNote: { noteId in _ = store.deleteNote(noteId) },
-                                onRevealNoteInFinder: { note in
-                                    NSWorkspace.shared.activateFileViewerSelecting([store.noteFileURL(for: note)])
-                                }
-                            )
-                            .frame(width: store.showsFoldersColumn ? notesColumnWidth : notesOnlyColumnWidth)
-                        }
-
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
                         LibraryEditorStageView(
                             note: store.activeNote,
                             noteURL: activeNoteURL,
@@ -245,13 +241,13 @@ struct LibraryWorkspaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .ignoresSafeArea(.container, edges: .top)
-                    .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                        WorkspaceEmptyStateView.loadDroppedFileURLs(from: providers) { urls in
-                            handleDroppedURLs(urls)
-                        }
-                        return true
+                }
+                .ignoresSafeArea(.container, edges: .top)
+                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                    WorkspaceEmptyStateView.loadDroppedFileURLs(from: providers) { urls in
+                        handleDroppedURLs(urls)
                     }
+                    return true
                 }
             }
             .overlay(alignment: .bottom) {
@@ -259,7 +255,7 @@ struct LibraryWorkspaceView: View {
                     .padding(.bottom, 16)
             }
             .overlay {
-                if isDropTargeted && !store.isEmptyWorkspace {
+                if isDropTargeted {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(palette.accent, lineWidth: 2)
                         .background(palette.accentSurface.opacity(0.35))
@@ -374,7 +370,7 @@ struct LibraryWorkspaceView: View {
 
     @ToolbarContentBuilder
     private var workspaceToolbar: some ToolbarContent {
-        if store.isEmptyWorkspace || isGraphicPreviewActive {
+        if isGraphicPreviewActive {
             ToolbarItem(placement: .navigation) {
                 Color.clear
                     .frame(width: 1, height: 36)

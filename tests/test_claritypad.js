@@ -815,7 +815,12 @@ function runAllTests(htmlFilePath) {
       appShell: makeEl('appShell', { hidden: true }),
       librarySidebar: makeEl('librarySidebar', { hidden: true }),
       sidebarBackdrop: makeEl('sidebarBackdrop', { hidden: true }),
+      newFolderBtn: makeEl('newFolderBtn', { hidden: true }),
       libraryToggleBtn: makeEl('libraryToggleBtn', { hidden: true, initialClasses: ['toggle-btn', 'icon-btn', 'active'] }),
+      notesSidebarToggleBtn: makeEl('notesSidebarToggleBtn', { hidden: true }),
+      stageTopLeftControls: makeEl('stageTopLeftControls', { hidden: true }),
+      stageTopRightControls: makeEl('stageTopRightControls', { hidden: true }),
+      emptySettingsBtn: makeEl('emptySettingsBtn', { hidden: false }),
       workspaceEmptyState: makeEl('workspaceEmptyState', { hidden: true }),
       folderEmptyState: makeEl('folderEmptyState', { hidden: true }),
       folderEmptyStateTitle: makeEl('folderEmptyStateTitle'),
@@ -880,15 +885,40 @@ function runAllTests(htmlFilePath) {
   console.log(`\n[Suite 21: Clean Empty State & Recovery]`);
   const freshVm = bootWorkspaceSandbox({});
   const freshState = freshVm.sandbox.getWorkspaceState();
-  test("Fresh boot initializes zero folders, zero notes, and zero sample content",
+  test("Fresh boot opens directly into 3-column layout with zero folders, zero notes, and #workspaceEmptyState in stage",
     freshState.folders.length === 0 &&
     freshState.notes.length === 0 &&
     freshState.activeFolderId === null &&
     freshState.activeNoteId === null &&
     freshVm.elements.input.value === "" &&
+    freshVm.elements.appShell.hidden === false &&
+    freshVm.elements.librarySidebar.hidden === false &&
+    freshVm.elements.newFolderBtn.hidden === false &&
+    freshVm.elements.libraryToggleBtn.hidden === false &&
     freshVm.elements.workspaceEmptyState.hidden === false &&
+    freshVm.elements.emptySettingsBtn.hidden === true &&
+    freshVm.elements.stageTopRightControls.hidden === true &&
+    freshVm.elements.wrap.style.display === "none"
+  );
+
+  freshVm.sandbox.toggleLibrarySidebar(); // all-open -> notes-only
+  const notesOnlyEmptyOk =
+    freshVm.elements.librarySidebar.hidden === false &&
+    freshVm.elements.librarySidebar.classList.contains("notes-only") &&
+    freshVm.elements.notesSidebarToggleBtn.hidden === false;
+  freshVm.sandbox.toggleLibrarySidebar(); // notes-only -> collapsed
+  const collapsedEmptyOk =
     freshVm.elements.librarySidebar.hidden === true &&
-    freshVm.elements.appShell.hidden === true
+    freshVm.elements.stageTopLeftControls.hidden === false &&
+    freshVm.elements.emptySettingsBtn.hidden === false &&
+    freshVm.elements.stageTopRightControls.hidden === true;
+  freshVm.sandbox.toggleLibrarySidebar(); // collapsed -> all-open
+  const reopenedEmptyOk =
+    freshVm.elements.librarySidebar.hidden === false &&
+    !freshVm.elements.librarySidebar.classList.contains("notes-only") &&
+    freshVm.elements.emptySettingsBtn.hidden === true;
+  test("toggleLibrarySidebar cycles 3-stage sidebar cleanly on empty workspace",
+    notesOnlyEmptyOk && collapsedEmptyOk && reopenedEmptyOk
   );
 
   test("Empty state & unified Apple Notes 3-column Tahoe library DOM contracts exist cleanly with zero <select>",

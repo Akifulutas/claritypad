@@ -64,8 +64,8 @@ struct WorkspaceEmptyStateView: View {
                 .foregroundStyle(palette.accentText)
                 .padding(.top, 2)
         }
-        .padding(36)
-        .frame(maxWidth: 460)
+        .padding(28)
+        .frame(maxWidth: 440)
         .background {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(palette.glassSurface)
@@ -75,6 +75,8 @@ struct WorkspaceEmptyStateView: View {
                 }
         }
         .shadow(color: Color.black.opacity(palette.isDark ? 0.28 : 0.06), radius: 20, y: 8)
+        .padding(.horizontal, 24)
+        .padding(.top, 44)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             palette.canvas
