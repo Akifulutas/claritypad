@@ -51,11 +51,13 @@ struct LibraryNotesColumnView: View {
                                 ForEach(Array(section.notes.enumerated()), id: \.element.id) { idx, note in
                                     let hasNext = idx + 1 < section.notes.count
                                     let nextNoteId = hasNext ? section.notes[idx + 1].id : nil
+                                    let isSearchEmpty = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     NoteCardRowView(
                                         note: note,
                                         folderName: foldersById[note.folderId]?.name,
                                         showFolderPill: isAllView,
-                                        allowReorder: !isAllView && searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                        allowReorder: !isAllView && isSearchEmpty,
+                                        allowDragReorder: isSearchEmpty,
                                         isSelected: activeNoteId == note.id,
                                         showsBottomDivider: hasNext && activeNoteId != note.id && activeNoteId != nextNoteId,
                                         isRenaming: renamingNoteId == note.id,
@@ -100,7 +102,15 @@ struct LibraryNotesColumnView: View {
                                             onCreateFolderAndMove(note.id, folderName)
                                         },
                                         onDropReorder: { draggedNoteId in
-                                            onReorderNoteInFolder(draggedNoteId, idx)
+                                            if isAllView {
+                                                _ = LibraryStore.shared.reorderNote(
+                                                    draggedNoteId,
+                                                    relativeTo: note.id,
+                                                    inAllNotes: true
+                                                )
+                                            } else {
+                                                onReorderNoteInFolder(draggedNoteId, idx)
+                                            }
                                         },
                                         onRevealInFinder: { onRevealNoteInFinder(note) },
                                         onDelete: {
@@ -208,6 +218,7 @@ private struct NoteCardRowView: View {
     let folderName: String?
     let showFolderPill: Bool
     let allowReorder: Bool
+    let allowDragReorder: Bool
     let isSelected: Bool
     let showsBottomDivider: Bool
     let isRenaming: Bool
@@ -224,7 +235,7 @@ private struct NoteCardRowView: View {
     let onMoveStep: (Int) -> Void
     let onMoveToFolder: (String) -> Void
     let onCreateFolderAndMove: (String) -> Void
-    let onDropReorder: (String) -> Void
+    let onDropReorder: @MainActor (String) -> Void
     let onRevealInFinder: () -> Void
     let onDelete: () -> Void
 
@@ -375,10 +386,13 @@ private struct NoteCardRowView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(backgroundFill, in: .rect(cornerRadius: 10, style: .continuous))
-        .overlay {
+        .overlay(alignment: .top) {
             if isDropTargeted {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(palette.accent, lineWidth: 1.5)
+                Capsule()
+                    .fill(palette.accent)
+                    .frame(height: 2)
+                    .padding(.horizontal, 6)
+                    .allowsHitTesting(false)
             }
         }
         .contentShape(Rectangle())
@@ -393,16 +407,15 @@ private struct NoteCardRowView: View {
         .onDrag {
             NSItemProvider(object: note.id as NSString)
         }
-        .onDrop(of: [.plainText, .text], isTargeted: $isDropTargeted) { providers in
-            guard allowReorder, let provider = providers.first else { return false }
-            provider.loadObject(ofClass: NSString.self) { item, _ in
-                guard let draggedId = item as? String, draggedId.hasPrefix("nte_"), draggedId != note.id else { return }
-                DispatchQueue.main.async {
-                    onDropReorder(draggedId)
-                }
-            }
-            return true
-        }
+        .onDrop(
+            of: [.plainText, .text],
+            delegate: NoteReorderDropDelegate(
+                targetNoteId: note.id,
+                canReorder: allowDragReorder,
+                isTargeted: $isDropTargeted,
+                onDropReorder: onDropReorder
+            )
+        )
         .contextMenu {
             Button(l10n[.rename], action: onBeginRename)
             Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
@@ -423,6 +436,54 @@ private struct NoteCardRowView: View {
         }
         if isHovered { return palette.glassSurface.opacity(0.68) }
         return .clear
+    }
+}
+
+private struct NoteReorderDropDelegate: DropDelegate {
+    let targetNoteId: String
+    let canReorder: Bool
+    @Binding var isTargeted: Bool
+    let onDropReorder: @MainActor (String) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        canReorder && info.hasItemsConforming(to: [.plainText, .text])
+    }
+
+    func dropEntered(info: DropInfo) {
+        isTargeted = validateDrop(info: info)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let valid = validateDrop(info: info)
+        if isTargeted != valid {
+            isTargeted = valid
+        }
+        return DropProposal(operation: valid ? .move : .cancel)
+    }
+
+    func dropExited(info: DropInfo) {
+        isTargeted = false
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        isTargeted = false
+        guard validateDrop(info: info),
+              let provider = info.itemProviders(for: [.plainText, .text]).first else {
+            return false
+        }
+        let targetId = targetNoteId
+        let handleDrop = onDropReorder
+        provider.loadObject(ofClass: NSString.self) { item, _ in
+            guard let draggedId = item as? String,
+                  draggedId.hasPrefix("nte_"),
+                  draggedId != targetId else {
+                return
+            }
+            Task { @MainActor in
+                handleDrop(draggedId)
+            }
+        }
+        return true
     }
 }
 

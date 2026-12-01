@@ -4087,6 +4087,19 @@ function runAllTests(htmlFilePath) {
     tahoeVm.sandbox.createNewNoteDirectly(fTahoe.id);
     const splitFocusedOnNewOk = tahoeVm.elements.wrap.classList.contains("reading-only") === false;
 
+    // All Notes relative drag-reorder without changing folderId + tied updatedAt resolution
+    const fExtra = tahoeVm.sandbox.createFolder("Extra");
+    const nAlpha = tahoeVm.sandbox.createNote(fTahoe.id, { title: "AllA", content: "A", select: false });
+    const nBeta = tahoeVm.sandbox.createNote(fExtra.id, { title: "AllB", content: "B", select: false });
+    await tahoeVm.sandbox.selectAllNotesView();
+    tahoeVm.sandbox.reorderNoteInAllNotes(nAlpha.id, nBeta.id, true);
+    const reorderedAllNotesOk = (() => {
+      const wsNotes = tahoeVm.sandbox.getWorkspaceState().notes;
+      const aNow = wsNotes.find(n => n.id === nAlpha.id);
+      const bNow = wsNotes.find(n => n.id === nBeta.id);
+      return Boolean(aNow && bNow && aNow.updatedAt > bNow.updatedAt && aNow.folderId === fTahoe.id);
+    })();
+
     // 3. Smooth zoom bounds + Language switcher + Theme Auto/Light/Dark
     tahoeVm.sandbox.adjustDocZoom(0.24);
     const zoomInVal = parseFloat(tahoeVm.storageData.clarityPadFontScale);
@@ -4110,6 +4123,7 @@ function runAllTests(htmlFilePath) {
       !html.includes('id="settingsAiRepairBtn"') &&
       !html.includes('id="emptyNoteOpenEditorBtn"') &&
       html.includes("background: transparent;") &&
+      reorderedAllNotesOk &&
       !html.includes("toggle-ai-repair") &&
       !html.includes("layout-editor") &&
       tahoeVm.sandbox.getWorkspaceState().ui.strictMarkdownMode === true &&

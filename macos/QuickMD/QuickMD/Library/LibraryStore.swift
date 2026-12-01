@@ -1633,6 +1633,88 @@ final class LibraryStore: ObservableObject {
     }
 
     @discardableResult
+    func reorderNote(_ draggedId: String, relativeTo targetId: String, inAllNotes: Bool) -> Bool {
+        guard draggedId != targetId,
+              let draggedIdx = index.notes.firstIndex(where: { $0.id == draggedId }),
+              let targetIdx = index.notes.firstIndex(where: { $0.id == targetId }) else {
+            return false
+        }
+
+        let draggedNote = index.notes[draggedIdx]
+        let targetNote = index.notes[targetIdx]
+
+        if !inAllNotes {
+            guard draggedNote.folderId == targetNote.folderId else { return false }
+            let group = index.notes
+                .filter { $0.folderId == draggedNote.folderId }
+                .sorted { $0.order < $1.order }
+            guard let targetOrderIdx = group.firstIndex(where: { $0.id == targetId }) else {
+                return false
+            }
+            return reorderNoteInFolder(draggedId, toIndex: targetOrderIdx)
+        }
+
+        let allSorted = index.notes.sorted {
+            if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
+            return $0.order < $1.order
+        }
+        guard let draggedPos = allSorted.firstIndex(where: { $0.id == draggedId }),
+              let targetPos = allSorted.firstIndex(where: { $0.id == targetId }),
+              draggedPos != targetPos else {
+            return false
+        }
+
+        let newUpdatedAt: Date
+        if targetPos < draggedPos {
+            let candidate = targetNote.updatedAt.addingTimeInterval(0.001)
+            if targetPos > 0 {
+                let upper = allSorted[targetPos - 1]
+                if upper.updatedAt <= candidate && upper.updatedAt > targetNote.updatedAt {
+                    newUpdatedAt = Date(timeIntervalSince1970: (targetNote.updatedAt.timeIntervalSince1970 + upper.updatedAt.timeIntervalSince1970) / 2.0)
+                } else {
+                    newUpdatedAt = candidate
+                }
+            } else {
+                newUpdatedAt = candidate
+            }
+        } else {
+            let candidate = targetNote.updatedAt.addingTimeInterval(-0.001)
+            if targetPos + 1 < allSorted.count {
+                let lower = allSorted[targetPos + 1]
+                if lower.updatedAt >= candidate && lower.updatedAt < targetNote.updatedAt {
+                    newUpdatedAt = Date(timeIntervalSince1970: (targetNote.updatedAt.timeIntervalSince1970 + lower.updatedAt.timeIntervalSince1970) / 2.0)
+                } else {
+                    newUpdatedAt = candidate
+                }
+            } else {
+                newUpdatedAt = candidate
+            }
+        }
+
+        index.notes[draggedIdx].updatedAt = newUpdatedAt
+
+        if draggedNote.folderId == targetNote.folderId {
+            var group = index.notes
+                .filter { $0.folderId == targetNote.folderId }
+                .sorted { $0.order < $1.order }
+            if let currentGroupIdx = group.firstIndex(where: { $0.id == draggedId }),
+               let targetGroupIdx = group.firstIndex(where: { $0.id == targetId }),
+               currentGroupIdx != targetGroupIdx {
+                let moved = group.remove(at: currentGroupIdx)
+                group.insert(moved, at: targetGroupIdx)
+                for (order, item) in group.enumerated() {
+                    if let masterIdx = index.notes.firstIndex(where: { $0.id == item.id }) {
+                        index.notes[masterIdx].order = order
+                    }
+                }
+            }
+        }
+
+        saveIndexAtomically()
+        return true
+    }
+
+    @discardableResult
     func moveNoteStep(_ noteId: String, delta: Int) -> Bool {
         guard let note = index.notes.first(where: { $0.id == noteId }) else { return false }
         let group = index.notes

@@ -9299,6 +9299,45 @@
       return true;
     }
 
+    function reorderNoteInAllNotes(srcId, targetId, before = true) {
+      const srcNote = workspaceState.notes.find(n => n.id === srcId);
+      const targetNote = workspaceState.notes.find(n => n.id === targetId);
+      if (!srcNote || !targetNote || srcNote.id === targetNote.id) return false;
+      const sorted = workspaceState.notes
+        .slice()
+        .sort((a, b) => (b.updatedAt - a.updatedAt) || (a.order - b.order));
+      const remaining = sorted.filter(n => n.id !== srcNote.id);
+      const dstIdx = remaining.findIndex(n => n.id === targetNote.id);
+      if (dstIdx === -1) return false;
+      const insertIdx = before ? dstIdx : dstIdx + 1;
+      const changed = [];
+      const upper = insertIdx > 0 ? remaining[insertIdx - 1] : null;
+      const lower = insertIdx < remaining.length ? remaining[insertIdx] : null;
+      if (upper && lower) {
+        if (upper.updatedAt - lower.updatedAt >= 2) {
+          srcNote.updatedAt = lower.updatedAt + Math.floor((upper.updatedAt - lower.updatedAt) / 2);
+        } else {
+          let minRequired = lower.updatedAt + 2;
+          for (let k = insertIdx - 1; k >= 0; k--) {
+            if (remaining[k].updatedAt < minRequired) {
+              remaining[k].updatedAt = minRequired;
+              changed.push(remaining[k]);
+            }
+            minRequired = remaining[k].updatedAt + 1;
+          }
+          srcNote.updatedAt = lower.updatedAt + 1;
+        }
+      } else if (lower) {
+        srcNote.updatedAt = lower.updatedAt + 1;
+      } else if (upper) {
+        srcNote.updatedAt = Math.max(0, upper.updatedAt - 1);
+      }
+      changed.push(srcNote);
+      saveWorkspaceIndex(changed);
+      syncWorkspaceView();
+      return true;
+    }
+
     function moveNoteToFolder(noteId, targetFolderId, targetIndex) {
       const note = workspaceState.notes.find(n => n.id === noteId);
       const targetFolder = workspaceState.folders.find(f => f.id === targetFolderId);
@@ -10227,6 +10266,12 @@
         const targetNote = workspaceState.notes.find(n => n.id === noteId);
         const srcNote = workspaceState.notes.find(n => n.id === srcId);
         if (!targetNote || !srcNote) return;
+
+        const isAllView = Boolean(workspaceState.ui && workspaceState.ui.sidebarView === "all");
+        if (isAllView) {
+          reorderNoteInAllNotes(srcId, noteId, before);
+          return;
+        }
 
         const folderNotes = workspaceState.notes
           .filter(n => n.folderId === targetNote.folderId)
@@ -14192,6 +14237,7 @@ ${bodyTex}
       };
 
       window.addEventListener("dragenter", e => {
+        if (isInternalNoteDragEvent(e)) return;
         if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
           e.preventDefault();
           dragDepth += 1;
@@ -14200,6 +14246,11 @@ ${bodyTex}
       });
 
       window.addEventListener("dragover", e => {
+        if (isInternalNoteDragEvent(e)) {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          return;
+        }
         if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
@@ -14212,6 +14263,12 @@ ${bodyTex}
       });
 
       window.addEventListener("drop", async e => {
+        if (isInternalNoteDragEvent(e)) {
+          e.preventDefault();
+          draggingNoteId = null;
+          clearNoteDragClasses();
+          return;
+        }
         if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) {
           dragDepth = 0;
           dropOverlay.classList.remove("active");

@@ -233,16 +233,13 @@ private struct FolderRowView: View {
                 Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
             }
         }
-        .onDrop(of: [.plainText, .text], isTargeted: $isDropTargeted) { providers in
-            guard let provider = providers.first else { return false }
-            provider.loadObject(ofClass: NSString.self) { item, _ in
-                guard let noteId = item as? String, noteId.hasPrefix("nte_") else { return }
-                DispatchQueue.main.async {
-                    onDropNoteId(noteId)
-                }
-            }
-            return true
-        }
+        .onDrop(
+            of: [.plainText, .text],
+            delegate: FolderMoveDropDelegate(
+                isDropTargeted: $isDropTargeted,
+                onDropNoteId: onDropNoteId
+            )
+        )
     }
 
     private var backgroundFill: Color {
@@ -250,5 +247,39 @@ private struct FolderRowView: View {
         if isSelected { return palette.neutralSelectionFill }
         if isHovered { return palette.glassSurface.opacity(0.65) }
         return .clear
+    }
+}
+
+private struct FolderMoveDropDelegate: DropDelegate {
+    @Binding var isDropTargeted: Bool
+    let onDropNoteId: (String) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.plainText, .text])
+    }
+
+    func dropEntered(info: DropInfo) {
+        isDropTargeted = validateDrop(info: info)
+    }
+
+    func dropExited(info: DropInfo) {
+        isDropTargeted = false
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: validateDrop(info: info) ? .move : .cancel)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        isDropTargeted = false
+        let providers = info.itemProviders(for: [.plainText, .text])
+        guard let provider = providers.first else { return false }
+        provider.loadObject(ofClass: NSString.self) { item, _ in
+            guard let noteId = item as? String, noteId.hasPrefix("nte_") else { return }
+            DispatchQueue.main.async {
+                onDropNoteId(noteId)
+            }
+        }
+        return true
     }
 }

@@ -586,4 +586,37 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(reimport.importedCount, 0)
         XCTAssertEqual(store.index.notes.count, countBeforeReimport)
     }
+
+    func testReorderNoteRelativeInAllNotesAndInFolder() {
+        let f1 = store.createFolder(name: "Notes")
+        let f2 = store.createFolder(name: "Work")
+        let a = store.createNote(in: f1.id, content: "Alpha")
+        let b = store.createNote(in: f1.id, content: "Beta")
+        let c = store.createNote(in: f2.id, content: "Gamma")
+
+        // Folder-relative reorder: move bottom note `b` to `a`'s top slot inside `f1`.
+        XCTAssertTrue(store.reorderNote(b.id, relativeTo: a.id, inAllNotes: false))
+        let f1Ordered = store.index.notes
+            .filter { $0.folderId == f1.id }
+            .sorted { $0.order < $1.order }
+            .map(\.id)
+        XCTAssertEqual(f1Ordered, [b.id, a.id])
+        // Cross-folder reorder is rejected when inAllNotes == false.
+        XCTAssertFalse(store.reorderNote(c.id, relativeTo: a.id, inAllNotes: false))
+
+        // All-Notes relative reorder: place `a` above the topmost note in displayedSections, then below bottommost.
+        store.selectAllNotes()
+        let beforeAll = store.displayedSections.flatMap(\.notes).map(\.id)
+        XCTAssertEqual(beforeAll.count, 3)
+        let topId = beforeAll[0]
+        let bottomId = beforeAll[2]
+        let movingId = (topId == a.id) ? b.id : a.id
+
+        XCTAssertTrue(store.reorderNote(movingId, relativeTo: topId, inAllNotes: true))
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).first?.id, movingId)
+
+        let currentBottomId = store.displayedSections.flatMap(\.notes).last?.id ?? bottomId
+        XCTAssertTrue(store.reorderNote(movingId, relativeTo: currentBottomId, inAllNotes: true))
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).last?.id, movingId)
+    }
 }

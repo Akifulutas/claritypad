@@ -1312,7 +1312,12 @@ export function buildTier1Tests({ fixturesDir }) {
           const clickableBtns = btns
             .filter(b => b.offsetParent !== null)
             .every(b => getComputedStyle(b).pointerEvents !== 'none');
-          return { anyEagerTitle, outlineCircles, outlineLines, folderBlue, diagZ, secBg, clickableBtns };
+          const standaloneActionContainers = ['.folders-col-actions', '.notes-col-actions', '.stage-top-left', '.stage-top-right']
+            .every(sel => {
+              const el = document.querySelector(sel);
+              return !el || getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)';
+            });
+          return { anyEagerTitle, outlineCircles, outlineLines, folderBlue, diagZ, secBg, clickableBtns, standaloneActionContainers };
         });
         assert.equal(headerParity.anyEagerTitle, false, 'Top header circle buttons must not use eager native title tooltips');
         assert.equal(headerParity.outlineCircles, 3);
@@ -1321,6 +1326,54 @@ export function buildTier1Tests({ fixturesDir }) {
         assert.ok(headerParity.diagZ >= 1200);
         assert.equal(headerParity.secBg, 'rgba(0, 0, 0, 0)');
         assert.equal(headerParity.clickableBtns, true);
+        assert.equal(headerParity.standaloneActionContainers, true);
+
+        // Internal note dragover sets dropEffect = 'move' (never 'copy' / '+') and All Notes drag reorders cleanly
+        await app.createTextNote({ title: 'Drag Alpha', folderName: 'Work', from: 'header' });
+        await app.createFolder('Bucket');
+        await app.createTextNote({ title: 'Drag Beta', folderName: 'Bucket', from: 'header' });
+        await app.selectAllNotesView();
+        const dragEffects = await app.page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('#noteList [data-note-id]'));
+          const src = rows.find(r => r.querySelector('[data-role="note-title"]')?.textContent?.trim() === 'Long Reader');
+          const dst = rows.find(r => r.querySelector('[data-role="note-title"]')?.textContent?.trim() === 'Drag Beta');
+          if (!src || !dst) return { ok: false };
+          const srcId = src.getAttribute('data-note-id') || '';
+          const dtProxy = {
+            types: ['Files', 'application/x-claritypad-note'],
+            dropEffect: 'copy',
+            effectAllowed: 'all',
+            setData() {},
+            getData(t) { return t === 'application/x-claritypad-note' ? srcId : ''; },
+          };
+          const startEv = new Event('dragstart', { bubbles: true, cancelable: true });
+          startEv.dataTransfer = dtProxy;
+          src.dispatchEvent(startEv);
+          const winOver = new Event('dragover', { bubbles: true, cancelable: true });
+          winOver.dataTransfer = dtProxy;
+          window.dispatchEvent(winOver);
+          const winDropEffect = dtProxy.dropEffect;
+          dtProxy.dropEffect = 'copy';
+          const rowOver = new Event('dragover', { bubbles: true, cancelable: true });
+          rowOver.dataTransfer = dtProxy;
+          dst.dispatchEvent(rowOver);
+          const rowDropEffect = dtProxy.dropEffect;
+          const endEv = new Event('dragend', { bubbles: true });
+          endEv.dataTransfer = dtProxy;
+          src.dispatchEvent(endEv);
+          return { ok: true, winDropEffect, rowDropEffect };
+        });
+        assert.equal(dragEffects.ok, true);
+        assert.equal(dragEffects.winDropEffect, 'move');
+        assert.equal(dragEffects.rowDropEffect, 'move');
+        await app.dragNoteToNote('Long Reader', 'Drag Beta');
+        const allNotesTitles = (await app.getNotes()).map(n => n.title);
+        const dropOverlayActive = await app.page.evaluate(() => document.getElementById('dropOverlay')?.classList.contains('active') || false);
+        assert.equal(dropOverlayActive, false);
+        assert.ok(
+          allNotesTitles.indexOf('Long Reader') !== -1 && allNotesTitles.indexOf('Long Reader') < allNotesTitles.indexOf('Drag Beta'),
+          `Dragging note over another note inside All Notes must reorder cleanly, got ${JSON.stringify(allNotesTitles)}`
+        );
       },
     },
   ];

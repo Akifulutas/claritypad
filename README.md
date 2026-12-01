@@ -173,7 +173,7 @@ ClarityPad includes automated test suites covering both Web and Native macOS edi
    ```
    Exercises all features, boundary/security/XSS invariants, IndexedDB migration & fallback, virtualized sidebar, swipe-left Trash pill, compact Find capsule, Settings modal, incremental block DOM reconciliation & `\newcommand` macro ordering, encrypted ZIP backup/restore round-trip, and opt-in Google Drive zero-call verification.
 
-3. **Native macOS XCTest Suite (`macos/` — 1,358 Tests)**:
+3. **Native macOS XCTest Suite (`macos/` — 1,359 Tests)**:
    ```bash
    xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
    ```
