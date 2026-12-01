@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "algorithm": "tree-diff-pull-planner",
+  "maxFileBytes": 1048576,
+  "systemPaths": ["README.md", "AGENTS.md", "INDEX.md"],
+  "metadataPrefix": ".claritypad/",
+  "description": "Determines per-path pull actions from local note sync metadata and remote recursive Git tree entries. Enforces allow-list (*.md and .claritypad/**), 1 MiB max size, path safety, and zero-text-loss conflict/deletion semantics.",
+  "cases": [
+    {
+      "id": "full_sync_matrix",
+      "description": "Exercises all core pull action classifications in a single tree diff",
+      "localNotes": [
+        {
+          "id": "n-unchanged",
+          "path": "unchanged.md",
+          "localSha": "aaa111",
+          "baseBlobSha": "aaa111"
+        },
+        {
+          "id": "n-ff",
+          "path": "fast-forward.md",
+          "localSha": "bbb111",
+          "baseBlobSha": "bbb111"
+        },
+        {
+          "id": "n-local-dirty",
+          "path": "local-edit.md",
+          "localSha": "ccc222",
+          "baseBlobSha": "ccc111"
+        },
+        {
+          "id": "n-both-changed",
+          "path": "topics/cardiac-cycle.md",
+          "localSha": "ddd222",
+          "baseBlobSha": "ddd111"
+        },
+        {
+          "id": "n-converged",
+          "path": "converged.md",
+          "localSha": "eee222",
+          "baseBlobSha": "eee111"
+        },
+        {
+          "id": "n-remote-deleted-clean",
+          "path": "removed-remotely.md",
+          "localSha": "fff111",
+          "baseBlobSha": "fff111"
+        },
+        {
+          "id": "n-remote-deleted-dirty",
+          "path": "removed-but-edited-locally.md",
+          "localSha": "ggg222",
+          "baseBlobSha": "ggg111"
+        },
+        {
+          "id": "n-unsynced-local-new",
+          "path": "brand-new-local.md",
+          "localSha": "hhh111",
+          "baseBlobSha": null
+        }
+      ],
+      "remoteTree": [
+        { "path": "unchanged.md", "sha": "aaa111", "type": "blob", "size": 120 },
+        { "path": "fast-forward.md", "sha": "bbb222", "type": "blob", "size": 240 },
+        { "path": "local-edit.md", "sha": "ccc111", "type": "blob", "size": 180 },
+        { "path": "topics/cardiac-cycle.md", "sha": "ddd333", "type": "blob", "size": 512 },
+        { "path": "converged.md", "sha": "eee222", "type": "blob", "size": 90 },
+        { "path": "sources/final-2023.md", "sha": "iii111", "type": "blob", "size": 1024 },
+        { "path": "README.md", "sha": "sys111", "type": "blob", "size": 600 },
+        { "path": "AGENTS.md", "sha": "sys222", "type": "blob", "size": 900 },
+        { "path": "INDEX.md", "sha": "sys333", "type": "blob", "size": 450 },
+        { "path": ".claritypad/space.json", "sha": "meta111", "type": "blob", "size": 200 },
+        { "path": ".claritypad/prompts/contribute.md", "sha": "meta222", "type": "blob", "size": 350 },
+        { "path": "huge-transcript.md", "sha": "big111", "type": "blob", "size": 1048577 },
+        { "path": "raw-exam.pdf", "sha": "pdf111", "type": "blob", "size": 50000 },
+        { "path": ".DS_Store", "sha": "ds111", "type": "blob", "size": 6148 },
+        { "path": "draft.md.swp", "sha": "swp111", "type": "blob", "size": 4096 },
+        { "path": "../escape.md", "sha": "bad111", "type": "blob", "size": 50 },
+        { "path": "topics", "sha": "tree111", "type": "tree", "size": 0 }
+      ],
+      "expectedActions": [
+        { "path": "unchanged.md", "action": "noop", "noteId": "n-unchanged" },
+        { "path": "fast-forward.md", "action": "fast_forward_local", "noteId": "n-ff", "remoteSha": "bbb222" },
+        { "path": "local-edit.md", "action": "keep_local_dirty", "noteId": "n-local-dirty" },
+        { "path": "topics/cardiac-cycle.md", "action": "merge_3way", "noteId": "n-both-changed", "remoteSha": "ddd333" },
+        { "path": "converged.md", "action": "update_base_only", "noteId": "n-converged", "remoteSha": "eee222" },
+        { "path": "sources/final-2023.md", "action": "create_local", "remoteSha": "iii111" },
+        { "path": "removed-remotely.md", "action": "delete_local", "noteId": "n-remote-deleted-clean" },
+        { "path": "removed-but-edited-locally.md", "action": "keep_local_readd", "noteId": "n-remote-deleted-dirty" },
+        { "path": "brand-new-local.md", "action": "keep_local_dirty", "noteId": "n-unsynced-local-new" },
+        { "path": "README.md", "action": "sync_system_file", "remoteSha": "sys111" },
+        { "path": "AGENTS.md", "action": "sync_system_file", "remoteSha": "sys222" },
+        { "path": "INDEX.md", "action": "sync_system_file", "remoteSha": "sys333" },
+        { "path": ".claritypad/space.json", "action": "sync_metadata", "remoteSha": "meta111" },
+        { "path": ".claritypad/prompts/contribute.md", "action": "sync_metadata", "remoteSha": "meta222" },
+        { "path": "huge-transcript.md", "action": "skip_oversize", "remoteSha": "big111" },
+        { "path": "raw-exam.pdf", "action": "skip_disallowed" },
+        { "path": ".DS_Store", "action": "skip_disallowed" },
+        { "path": "draft.md.swp", "action": "skip_disallowed" },
+        { "path": "../escape.md", "action": "skip_disallowed" }
+      ]
+    },
+    {
+      "id": "exact_1mib_boundary",
+      "description": "File at exact 1048576 bytes is allowed; 1048577 is skipped",
+      "localNotes": [],
+      "remoteTree": [
+        { "path": "exact-limit.md", "sha": "ok111", "type": "blob", "size": 1048576 },
+        { "path": "over-limit.md", "sha": "no111", "type": "blob", "size": 1048577 }
+      ],
+      "expectedActions": [
+        { "path": "exact-limit.md", "action": "create_local", "remoteSha": "ok111" },
+        { "path": "over-limit.md", "action": "skip_oversize", "remoteSha": "no111" }
+      ]
+    }
+  ]
+}

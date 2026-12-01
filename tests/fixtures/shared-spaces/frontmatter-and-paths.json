@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "algorithm": "frontmatter-paths-slugs",
+  "validNoteTypes": [
+    "lecture-notes",
+    "exam-analysis",
+    "solved-problems",
+    "question-bank",
+    "summary",
+    "flashcards",
+    "source-transcript",
+    "open-questions",
+    "other"
+  ],
+  "validStatuses": ["draft", "needs-review", "reviewed"],
+  "transliterationRules": {
+    "description": "Before NFD diacritic stripping: ı->i, İ->i, ğ/Ğ->g, ş/Ş->s, ç/Ç->c, ö/Ö->o, ü/Ü->u, ä/Ä->a, ß->ss. Then lowercase, strip non-[a-z0-9] to '-', collapse and trim '-'."
+  },
+  "frontmatterCases": [
+    {
+      "id": "standard_with_unknown_keys",
+      "raw": "---\ntitle: Cardiac cycle — exam analysis 2019–2025\ntype: exam-analysis\ncourse: Physiology I\ntopic: Cardiac cycle\nsources: [\"Final 2023 (converted)\", \"Workbook ch.3\"]\ngenerated_with: Claude\nstatus: reviewed\ncustom_department: Cardiology\nsemester_code: WS2026\n---\n\n# Cardiac cycle\n\nStroke volume depends on preload, afterload, and contractility.\n",
+      "expectedHasFrontmatter": true,
+      "expectedTitle": "Cardiac cycle — exam analysis 2019–2025",
+      "expectedType": "exam-analysis",
+      "expectedStatus": "reviewed",
+      "expectedUnknownKeys": ["custom_department", "semester_code"],
+      "expectedBodyStartsWith": "# Cardiac cycle\n\nStroke volume",
+      "expectedSummary": "Stroke volume depends on preload, afterload, and contractility."
+    },
+    {
+      "id": "no_frontmatter_with_hr",
+      "raw": "# Renal Physiology\n\nGlomerular filtration rate is regulated tightly.\n\n---\n\nSecond section below a horizontal rule.\n",
+      "expectedHasFrontmatter": false,
+      "expectedTitle": null,
+      "expectedType": null,
+      "expectedStatus": null,
+      "expectedUnknownKeys": [],
+      "expectedBodyStartsWith": "# Renal Physiology",
+      "expectedSummary": "Glomerular filtration rate is regulated tightly."
+    },
+    {
+      "id": "unclosed_frontmatter_safe",
+      "raw": "---\ntitle: Broken frontmatter\nThis never closes so it stays plain body.\n",
+      "expectedHasFrontmatter": false,
+      "expectedTitle": null,
+      "expectedType": null,
+      "expectedStatus": null,
+      "expectedUnknownKeys": [],
+      "expectedBodyStartsWith": "---\ntitle: Broken frontmatter",
+      "expectedSummary": "title: Broken frontmatter This never closes so it stays plain body."
+    },
+    {
+      "id": "unknown_type_normalizes_display",
+      "raw": "---\ntitle: Quick Cheatsheet\ntype: custom-weird-type\nstatus: needs-review\n---\n\nKey formulas for tomorrow's quiz.\n",
+      "expectedHasFrontmatter": true,
+      "expectedTitle": "Quick Cheatsheet",
+      "expectedType": "other",
+      "expectedRawType": "custom-weird-type",
+      "expectedStatus": "needs-review",
+      "expectedUnknownKeys": [],
+      "expectedBodyStartsWith": "Key formulas for tomorrow's quiz.",
+      "expectedSummary": "Key formulas for tomorrow's quiz."
+    },
+    {
+      "id": "suggestion_export_file",
+      "raw": "---\ntitle: Cardiac cycle\ntype: lecture-notes\nsuggestion_for: Akifulutas/physiology-1/topics/cardiac-cycle.md\nsuggestion_message: Fixed Frank-Starling explanation\n---\n\n# Cardiac cycle\n\nUpdated explanation of Frank-Starling mechanism.\n",
+      "expectedHasFrontmatter": true,
+      "expectedTitle": "Cardiac cycle",
+      "expectedType": "lecture-notes",
+      "expectedStatus": null,
+      "expectedSuggestionFor": "Akifulutas/physiology-1/topics/cardiac-cycle.md",
+      "expectedSuggestionMessage": "Fixed Frank-Starling explanation",
+      "expectedUnknownKeys": [],
+      "expectedBodyStartsWith": "# Cardiac cycle",
+      "expectedSummary": "Updated explanation of Frank-Starling mechanism."
+    }
+  ],
+  "repoSlugCases": [
+    { "input": "Physiology 1", "existing": [], "expected": "physiology-1" },
+    { "input": "Physiology 1", "existing": ["physiology-1"], "expected": "physiology-1-2" },
+    { "input": "Physiology 1", "existing": ["physiology-1", "physiology-1-2"], "expected": "physiology-1-3" },
+    { "input": "Fizyoloji I — Kalp Döngüsü", "existing": [], "expected": "fizyoloji-i-kalp-dongusu" },
+    { "input": "İstanbul Işık Çağı", "existing": [], "expected": "istanbul-isik-cagi" },
+    { "input": "Anatomie Übung #2 — Straße", "existing": [], "expected": "anatomie-ubung-2-strasse" },
+    { "input": "!!! --- ???", "existing": [], "expected": "claritypad-space" }
+  ],
+  "noteFilenameCases": [
+    { "input": "Cardiac cycle — exam analysis 2019–2025", "expected": "cardiac-cycle-exam-analysis-2019-2025.md" },
+    { "input": "Böbrek Fizyolojisi (Özet)", "expected": "bobrek-fizyolojisi-ozet.md" },
+    { "input": "Übersicht: Gefäße & Straße", "expected": "ubersicht-gefasse-strasse.md" },
+    { "input": "   ", "expected": "untitled.md" }
+  ],
+  "pathValidationCases": [
+    { "path": "cardiac-cycle.md", "expectedValidNote": true, "expectedDir": "", "expectedBasename": "cardiac-cycle.md" },
+    { "path": "sources/final-2023.md", "expectedValidNote": true, "expectedDir": "sources", "expectedBasename": "final-2023.md" },
+    { "path": "semester-1/neuro/synapses.md", "expectedValidNote": true, "expectedDir": "semester-1/neuro", "expectedBasename": "synapses.md" },
+    { "path": "../secret.md", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": "/absolute/note.md", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": "a/../b.md", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": ".DS_Store", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": ".git/config", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": "note.md.swp", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": "~temp.md", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
+    { "path": "exam.pdf", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "algorithm": "git-blob-sha1",
+  "description": "SHA-1 of UTF-8 bytes prefixed with 'blob <utf8ByteLength>\\0' matching git hash-object.",
+  "cases": [
+    {
+      "id": "empty",
+      "description": "Empty file",
+      "content": "",
+      "byteLength": 0,
+      "expectedSha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    },
+    {
+      "id": "ascii_hello",
+      "description": "Simple ASCII line with LF",
+      "content": "hello world\n",
+      "byteLength": 12,
+      "expectedSha": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+    },
+    {
+      "id": "no_trailing_newline",
+      "description": "ASCII without trailing newline",
+      "content": "# ClarityPad",
+      "byteLength": 12,
+      "expectedSha": "1966247819b7d90ee7e1479ff62bd468f63f2835"
+    },
+    {
+      "id": "crlf_preserved",
+      "description": "CRLF bytes are hashed verbatim without line-ending normalization",
+      "content": "line 1\r\nline 2\r\n",
+      "byteLength": 16,
+      "expectedSha": "7330f3ac9c0daa506f3be2c2065b14f56e8a1965"
+    },
+    {
+      "id": "utf8_turkish_german_emoji",
+      "description": "Multi-byte UTF-8 Turkish, German, and emoji (UTF-8 byte length differs from UTF-16 length)",
+      "content": "# Fizyoloji — Kalp Döngüsü\n\nÄrzte überprüfen ğüşiöçĞÜŞİÖÇ & ß 🩺✨\n",
+      "byteLength": 90,
+      "expectedSha": "12559f7530c0c12ee655b3c6be4556618ab5b7d6"
+    },
+    {
+      "id": "frontmatter_math",
+      "description": "Markdown note with YAML frontmatter and LaTeX",
+      "content": "---\ntitle: Cardiac cycle\ntype: exam-analysis\nstatus: reviewed\n---\n\n# Cardiac cycle\n\n$$CO = HR \\times SV$$\n",
+      "byteLength": 106,
+      "expectedSha": "69c4195859084ec62d8e1daa6990477415df923d"
+    }
+  ]
+}

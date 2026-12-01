@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "algorithm": "github-role-derivation",
+  "description": "Maps GitHub repo visibility, permissions object, auth state, and pending invitation status to ClarityPad role and capability flags.",
+  "cases": [
+    {
+      "id": "signed_out_public",
+      "signedIn": false,
+      "repo": { "private": false, "permissions": null },
+      "hasPendingInvitation": false,
+      "expectedRole": "reader",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": false,
+        "canSuggest": false,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_out_private",
+      "signedIn": false,
+      "repo": null,
+      "hasPendingInvitation": false,
+      "expectedRole": "no_access",
+      "expectedCapabilities": {
+        "canRead": false,
+        "canEditDirect": false,
+        "canSuggest": false,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_public_no_push",
+      "signedIn": true,
+      "repo": { "private": false, "permissions": { "admin": false, "maintain": false, "push": false, "pull": true } },
+      "hasPendingInvitation": false,
+      "expectedRole": "contributor",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": false,
+        "canSuggest": true,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_pending_invite_private",
+      "signedIn": true,
+      "repo": null,
+      "hasPendingInvitation": true,
+      "expectedRole": "invited",
+      "expectedCapabilities": {
+        "canRead": false,
+        "canEditDirect": false,
+        "canSuggest": false,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_pending_invite_public",
+      "signedIn": true,
+      "repo": { "private": false, "permissions": { "admin": false, "maintain": false, "push": false, "pull": true } },
+      "hasPendingInvitation": true,
+      "expectedRole": "invited",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": false,
+        "canSuggest": true,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_collaborator_push",
+      "signedIn": true,
+      "repo": { "private": true, "permissions": { "admin": false, "maintain": false, "push": true, "pull": true } },
+      "hasPendingInvitation": false,
+      "expectedRole": "editor",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": true,
+        "canSuggest": false,
+        "canAcceptSuggestions": true,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_maintainer",
+      "signedIn": true,
+      "repo": { "private": true, "permissions": { "admin": false, "maintain": true, "push": true, "pull": true } },
+      "hasPendingInvitation": false,
+      "expectedRole": "editor",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": true,
+        "canSuggest": false,
+        "canAcceptSuggestions": true,
+        "canManagePeople": false
+      }
+    },
+    {
+      "id": "signed_in_owner_admin",
+      "signedIn": true,
+      "repo": { "private": true, "permissions": { "admin": true, "maintain": true, "push": true, "pull": true } },
+      "hasPendingInvitation": false,
+      "expectedRole": "owner",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": true,
+        "canSuggest": false,
+        "canAcceptSuggestions": true,
+        "canManagePeople": true
+      }
+    },
+    {
+      "id": "signed_in_org_pull_only_private",
+      "signedIn": true,
+      "repo": { "private": true, "permissions": { "admin": false, "maintain": false, "push": false, "pull": true } },
+      "hasPendingInvitation": false,
+      "expectedRole": "reader",
+      "expectedCapabilities": {
+        "canRead": true,
+        "canEditDirect": false,
+        "canSuggest": false,
+        "canAcceptSuggestions": false,
+        "canManagePeople": false
+      }
+    }
+  ]
+}

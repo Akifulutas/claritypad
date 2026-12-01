@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "algorithm": "line-diff3",
+  "description": "Conservative line-based 3-way merge. Clean merges combine non-overlapping edits deterministically. Any overlapping edit, delete-vs-modify, or competing insert at the same position MUST report clean=false (never emit conflict markers into note content and never silently drop text).",
+  "cases": [
+    {
+      "id": "identical_unchanged",
+      "description": "No changes on either side",
+      "base": "# Notes\n\nLine A\nLine B\n",
+      "ours": "# Notes\n\nLine A\nLine B\n",
+      "theirs": "# Notes\n\nLine A\nLine B\n",
+      "expectedClean": true,
+      "expectedMerged": "# Notes\n\nLine A\nLine B\n"
+    },
+    {
+      "id": "ours_only_change",
+      "description": "Only local side edited",
+      "base": "Line 1\nLine 2\nLine 3\n",
+      "ours": "Line 1\nLine 2 (edited locally)\nLine 3\n",
+      "theirs": "Line 1\nLine 2\nLine 3\n",
+      "expectedClean": true,
+      "expectedMerged": "Line 1\nLine 2 (edited locally)\nLine 3\n"
+    },
+    {
+      "id": "theirs_only_change",
+      "description": "Only remote side edited",
+      "base": "Line 1\nLine 2\nLine 3\n",
+      "ours": "Line 1\nLine 2\nLine 3\n",
+      "theirs": "Line 1\nLine 2 (edited remotely)\nLine 3\n",
+      "expectedClean": true,
+      "expectedMerged": "Line 1\nLine 2 (edited remotely)\nLine 3\n"
+    },
+    {
+      "id": "both_same_edit",
+      "description": "Both sides made the exact same edit",
+      "base": "Line 1\nLine 2\nLine 3\n",
+      "ours": "Line 1\nLine 2 updated\nLine 3\n",
+      "theirs": "Line 1\nLine 2 updated\nLine 3\n",
+      "expectedClean": true,
+      "expectedMerged": "Line 1\nLine 2 updated\nLine 3\n"
+    },
+    {
+      "id": "non_overlapping_top_and_bottom",
+      "description": "Ours edits first section, theirs edits last section",
+      "base": "# Title\n\nIntro\n\n## Section 1\nOld A\n\n## Section 2\nOld B\n",
+      "ours": "# Title\n\nIntro\n\n## Section 1\nNew A from ours\n\n## Section 2\nOld B\n",
+      "theirs": "# Title\n\nIntro\n\n## Section 1\nOld A\n\n## Section 2\nNew B from theirs\n",
+      "expectedClean": true,
+      "expectedMerged": "# Title\n\nIntro\n\n## Section 1\nNew A from ours\n\n## Section 2\nNew B from theirs\n"
+    },
+    {
+      "id": "non_overlapping_prepend_and_append",
+      "description": "Ours adds frontmatter at top, theirs appends a new section at bottom",
+      "base": "# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n",
+      "ours": "---\ntitle: Cardiac Cycle\n---\n# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n",
+      "theirs": "# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n\n## Sources\n- Textbook ch. 9\n",
+      "expectedClean": true,
+      "expectedMerged": "---\ntitle: Cardiac Cycle\n---\n# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n\n## Sources\n- Textbook ch. 9\n"
+    },
+    {
+      "id": "non_overlapping_insert_and_delete",
+      "description": "Ours inserts item in first list, theirs deletes item in second list",
+      "base": "## List A\n- a1\n- a2\n\n## List B\n- b1\n- b2\n- b3\n",
+      "ours": "## List A\n- a1\n- a1.5\n- a2\n\n## List B\n- b1\n- b2\n- b3\n",
+      "theirs": "## List A\n- a1\n- a2\n\n## List B\n- b1\n- b3\n",
+      "expectedClean": true,
+      "expectedMerged": "## List A\n- a1\n- a1.5\n- a2\n\n## List B\n- b1\n- b3\n"
+    },
+    {
+      "id": "unicode_turkish_german_clean",
+      "description": "Non-overlapping edits containing Turkish, German, and LaTeX math",
+      "base": "# Kalp Döngüsü\n\nSistol: $P_{LV} > P_{Ao}$\n\nDiyastol: Füllungsphase\n",
+      "ours": "# Kalp Döngüsü — Güncel\n\nSistol: $P_{LV} > P_{Ao}$\n\nDiyastol: Füllungsphase\n",
+      "theirs": "# Kalp Döngüsü\n\nSistol: $P_{LV} > P_{Ao}$\n\nDiyastol: Füllungsphase (Überblick)\n",
+      "expectedClean": true,
+      "expectedMerged": "# Kalp Döngüsü — Güncel\n\nSistol: $P_{LV} > P_{Ao}$\n\nDiyastol: Füllungsphase (Überblick)\n"
+    },
+    {
+      "id": "same_line_different_edits_conflict",
+      "description": "Both sides edit the same line differently",
+      "base": "Line 1\nValue = 10\nLine 3\n",
+      "ours": "Line 1\nValue = 12\nLine 3\n",
+      "theirs": "Line 1\nValue = 15\nLine 3\n",
+      "expectedClean": false,
+      "expectedMerged": null
+    },
+    {
+      "id": "adjacent_insert_same_spot_conflict",
+      "description": "Both sides append different lines at EOF (competing insertion at identical anchor)",
+      "base": "# Open Questions\n- Q1\n",
+      "ours": "# Open Questions\n- Q1\n- Q2 from Alice\n",
+      "theirs": "# Open Questions\n- Q1\n- Q2 from Bob\n",
+      "expectedClean": false,
+      "expectedMerged": null
+    },
+    {
+      "id": "delete_vs_modify_conflict",
+      "description": "Ours deletes lines that theirs modified",
+      "base": "Header\nParagraph A\nParagraph B\nFooter\n",
+      "ours": "Header\nFooter\n",
+      "theirs": "Header\nParagraph A (revised)\nParagraph B\nFooter\n",
+      "expectedClean": false,
+      "expectedMerged": null
+    },
+    {
+      "id": "empty_base_both_different_conflict",
+      "description": "Empty base with two divergent contents",
+      "base": "",
+      "ours": "Version A\n",
+      "theirs": "Version B\n",
+      "expectedClean": false,
+      "expectedMerged": null
+    },
+    {
+      "id": "empty_base_both_identical_clean",
+      "description": "Empty base with identical contents on both sides",
+      "base": "",
+      "ours": "Same note\n",
+      "theirs": "Same note\n",
+      "expectedClean": true,
+      "expectedMerged": "Same note\n"
+    }
+  ]
+}
