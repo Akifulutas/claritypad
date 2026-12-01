@@ -161,10 +161,14 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.requireVisible('#librarySidebar', 'Library sidebar');
         await app.requireVisible('#folderEmptyState', 'Folder empty state');
         await app.requireHidden('#wrap', 'Editor/Preview workspace');
-        const btnCount = await app.page.evaluate(() => document.querySelectorAll('#folderEmptyState button').length);
-        assert.equal(btnCount, 0, 'Expected clean #folderEmptyState with zero duplicate buttons');
-        const emptyText = await app.page.evaluate(() => document.getElementById('folderEmptyState')?.textContent || '');
-        assert.ok(emptyText.includes('Calculus'), `Expected #folderEmptyState to mention "Calculus", got "${emptyText}"`);
+        const emptyInfo = await app.page.evaluate(() => ({
+          title: document.getElementById('folderEmptyStateTitle')?.textContent?.trim() || '',
+          hasNewNote: Boolean(document.getElementById('folderNewNoteBtn')),
+          hasImport: Boolean(document.getElementById('folderImportBtn')),
+        }));
+        assert.equal(emptyInfo.title, 'No note selected');
+        assert.equal(emptyInfo.hasNewNote, true);
+        assert.equal(emptyInfo.hasImport, true);
       },
     },
     {
@@ -207,8 +211,7 @@ export function buildTier1Tests({ fixturesDir }) {
         const names = folders.map(f => f.name);
         assert.ok(names.includes('Linear Algebra'), 'Expected Linear Algebra in #folderList');
         assert.equal(names.includes('Calculus'), false, 'Expected old name Calculus to be replaced');
-        const emptyText = await app.page.evaluate(() => document.getElementById('folderEmptyState')?.textContent || '');
-        assert.ok(emptyText.includes('Linear Algebra'), 'Expected #folderEmptyState to reflect Linear Algebra');
+        await app.requireVisible('#folderEmptyState', '#folderEmptyState remains visible for empty renamed folder');
       },
     },
     {
@@ -721,6 +724,7 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.createTextNote({ title: 'Theme Note', newFolderName: 'Notes', from: 'empty' });
         await app.clickMoreMenuItem('Toggle Dark / Light Mode');
         await app.toggleSidebarViaButton();
+        await app.toggleSidebarViaButton();
         await app.waitForSaveIdle();
 
         await app.reload();
@@ -821,11 +825,11 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F7-01',
       tier: 1,
       feature: 'F7',
-      title: 'Bare AI LaTeX & display $$ render via MathJax SVG with Copy LaTeX',
+      title: 'Inline $...$ and display $$...$$ LaTeX render via MathJax SVG with Copy LaTeX',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'Math Test', newFolderName: 'Math', from: 'empty' });
-        await app.typeInEditor('Bare: \\alpha + \\beta = \\gamma\n\n$$\\sum_{i=1}^n x_i$$');
+        await app.typeInEditor('Inline: $\\alpha + \\beta = \\gamma$\n\n$$\\sum_{i=1}^n x_i$$');
         await app.waitForPreviewReady({ expectMath: true });
         const check = await app.page.evaluate(() => ({
           mjxSvgs: document.querySelectorAll('#preview mjx-container svg').length,
@@ -966,14 +970,22 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F8-01',
       tier: 1,
       feature: 'F8',
-      title: 'Toggle #librarySidebar collapse/expand via button and Cmd/Ctrl+\\',
+      title: '3-Stage Sidebar cycle (Cmd/Ctrl+\\ and Tahoe glass toggle buttons) collapses Folders -> Notes -> Stage -> All Open',
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'Note', newFolderName: 'Notes', from: 'empty' });
         await app.requireVisible('#librarySidebar', 'Library sidebar');
+        await app.requireVisible('.sidebar-folders-pane', 'Folders column initially visible');
         await app.toggleSidebarViaButton();
+        assert.equal(await app.getSidebarMode(), 'notes-only');
+        await app.requireHidden('.sidebar-folders-pane', 'Folders column hidden in notes-only mode');
+        await app.requireVisible('#notesSidebarToggleBtn', 'Notes header sidebar toggle in notes-only mode');
+        await app.toggleSidebarViaButton();
+        assert.equal(await app.getSidebarMode(), 'collapsed');
         await app.requireHidden('#librarySidebar', 'Library sidebar after collapse');
+        await app.requireVisible('#stageTopLeftControls', 'Floating top-left stage controls when sidebar collapsed');
         await app.pressShortcut('Ctrl+\\');
+        assert.equal(await app.getSidebarMode(), 'all-open');
         await app.requireVisible('#librarySidebar', 'Library sidebar after Ctrl+\\ expand');
       },
     },
@@ -1004,22 +1016,68 @@ export function buildTier1Tests({ fixturesDir }) {
       id: 'T1-F8-03',
       tier: 1,
       feature: 'F8',
-      title: 'Reader Mode (Cmd/Ctrl+E and #showEditorButton) hides/restores editor cleanly',
+      title: 'New Note opens straight into Split View, View Mode toggle and Cmd/Ctrl+E switch Split <-> Reader cleanly without Editor Only',
       async run({ app }) {
         await app.open('/');
-        await app.createTextNote({ title: 'Reader Test', newFolderName: 'Notes', from: 'empty' });
-        await app.page.clickSelector('#input');
+        await app.createTextNote({ newFolderName: 'Notes', from: 'empty' });
+        assert.equal(
+          await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false),
+          false,
+          'New Note must open straight into Split View'
+        );
+        assert.equal(
+          await app.page.evaluate(() => document.activeElement?.id === 'input'),
+          true,
+          'New Note must focus editor immediately'
+        );
+        await app.typeInEditor('# Alpha');
+        await app.createTextNote({ title: 'Second Note', folderName: 'Notes', from: 'header' });
+        await app.selectNote('Alpha');
+        assert.equal(
+          await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false),
+          true,
+          'Selecting saved note must open in Reader-First mode'
+        );
         await app.pressShortcut('Ctrl+E');
-        const reading = await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false);
-        assert.equal(reading, true, 'Expected #wrap.reading-only after Ctrl+E');
-        await app.requireVisible('#showEditorButton', 'Show Editor button');
-        await app.click('#showEditorButton', 'Show Editor button');
-        const restored = await app.page.evaluate(() => ({
+        assert.equal(
+          await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false),
+          false,
+          'Expected Split View after Ctrl+E from Reader-First'
+        );
+        await app.requireVisible('#viewModeBtn', 'Stage View Mode button');
+        await app.click('#viewModeBtn', 'View Mode button single click -> Reader');
+        const readerCheck = await app.page.evaluate(() => ({
           reading: document.getElementById('wrap')?.classList.contains('reading-only') || false,
-          focused: document.activeElement?.id === 'input',
+          editorOnly: document.getElementById('wrap')?.classList.contains('editor-only') || false,
+          hasMenu: Boolean(document.getElementById('viewModeMenu')),
+          outlineVisible: document.getElementById('outlineBtn')?.hidden === false,
         }));
-        assert.equal(restored.reading, false);
-        assert.equal(restored.focused, true);
+        assert.equal(readerCheck.reading, true);
+        assert.equal(readerCheck.editorOnly, false);
+        assert.equal(readerCheck.hasMenu, false);
+        assert.equal(readerCheck.outlineVisible, true);
+
+        await app.pressShortcut('Ctrl+E');
+        assert.equal(
+          await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false),
+          false,
+          'Expected Split View after Ctrl+E'
+        );
+        await app.pressShortcut('Ctrl+E');
+        assert.equal(
+          await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false),
+          true,
+          'Expected #wrap.reading-only after second Ctrl+E'
+        );
+        const normalizedLegacySplit = await app.page.evaluate(() => {
+          setEditorLayout('editorOnly', { persist: false });
+          return {
+            layout: getEditorLayout(),
+            editorOnlyClass: document.getElementById('wrap')?.classList.contains('editor-only') || false,
+          };
+        });
+        assert.equal(normalizedLegacySplit.layout, 'split');
+        assert.equal(normalizedLegacySplit.editorOnlyClass, false);
       },
     },
     {
@@ -1050,13 +1108,19 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.waitForSaveIdle();
         assert.ok((await app.getFolders()).some(f => f.name === 'PaletteFolder'), 'Expected PaletteFolder created via Cmd+K');
 
-        // Execute New Note action via Cmd+K
+        // Execute New Note action via Cmd+K (opens directly into Split View with #input focused and no Open Editor button)
         await app.runCommandPaletteQuery('New Note (First Line = Title)');
         await app.waitForSaveIdle();
         const notes = await app.getNotes();
         assert.ok(notes.some(n => n.title === 'New Note' && n.active), 'Expected New Note created & active via Cmd+K');
-        const inputFocused = await app.page.evaluate(() => document.activeElement?.id === 'input');
-        assert.equal(inputFocused, true, 'Expected #input focused after Cmd+K New Note');
+        const cmdNewState = await app.page.evaluate(() => ({
+          openEditorBtnExists: Boolean(document.getElementById('emptyNoteOpenEditorBtn')),
+          readingOnly: document.getElementById('wrap')?.classList.contains('reading-only') || false,
+          inputFocused: document.activeElement?.id === 'input',
+        }));
+        assert.equal(cmdNewState.openEditorBtnExists, false, 'Empty-note Open Editor CTA button must be removed');
+        assert.equal(cmdNewState.readingOnly, false, 'Cmd+K New Note must open straight into Split View');
+        assert.equal(cmdNewState.inputFocused, true, 'Expected #input focused immediately on Cmd+K New Note');
       },
     },
     {
@@ -1074,10 +1138,10 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.openMoreMenu();
         const syncInsideMenu = await app.page.evaluate(() => {
           const btn = document.getElementById('syncScroll');
-          const menu = document.getElementById('moreMenu');
+          const menu = document.getElementById('settingsModal');
           return Boolean(btn && menu && menu.contains(btn) && document.getElementById('syncScrollValue')?.textContent === 'On');
         });
-        assert.equal(syncInsideMenu, true, '#syncScroll must live inside #moreMenu with initial value On');
+        assert.equal(syncInsideMenu, true, '#syncScroll must live inside #settingsModal with initial value On');
         await app.click('#syncScroll', 'Sync Scroll menu item');
         assert.equal(await app.page.evaluate(() => document.getElementById('syncScrollValue')?.textContent), 'Off');
         await app.click('#syncScroll', 'Sync Scroll menu item');
@@ -1088,10 +1152,10 @@ export function buildTier1Tests({ fixturesDir }) {
         await app.page.waitFor(() => window.innerWidth === 390, { timeoutMs: 2000, label: 'mobile viewport 390px' });
         const mobileState = await app.page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > window.innerWidth,
-          syncOutsideMenu: Boolean(document.querySelector('.toolbar-right > #syncScroll')),
+          syncOutsideMenu: Boolean(document.querySelector('.stage-top-right > #syncScroll')),
         }));
         assert.equal(mobileState.overflow, false, 'Mobile 390x844 must not horizontally overflow');
-        assert.equal(mobileState.syncOutsideMenu, false, '#syncScroll must not occupy outer topbar slot');
+        assert.equal(mobileState.syncOutsideMenu, false, '#syncScroll must not occupy outer stage bar slot');
       },
     },
     {
@@ -1150,6 +1214,113 @@ export function buildTier1Tests({ fixturesDir }) {
         }, { timeoutMs: 4000, label: 'previewShell scrolled to top with sync off' });
         const inputScrollSyncOff = await app.page.evaluate(() => document.getElementById('input')?.scrollTop || 0);
         assert.ok(inputScrollSyncOff >= 850, `Expected #input to stay scrolled when Sync Scroll is Off, got ${inputScrollSyncOff}`);
+      },
+    },
+    {
+      id: 'T1-F8-07',
+      tier: 1,
+      feature: 'F8',
+      title: 'macOS Tahoe parity: Swipe-left red Trash pill, EN/TR/DE Settings language, Typography Zoom, Rename vs Search guard & Reader-first scroll reset',
+      async run({ app }) {
+        await app.open('/');
+        await app.createTextNote({ title: 'Long Reader', newFolderName: 'Work', from: 'empty' });
+        const longText = Array.from({ length: 80 }, (_, i) => `## Topic ${i + 1}\n\nParagraph ${i + 1} content.`).join('\n\n');
+        await app.typeInEditor(longText);
+        await app.createTextNote({ title: 'Swipe Victim', folderName: 'Work', from: 'header' });
+        await app.typeInEditor('# Disposable\n\nSwipe me');
+
+        // Scroll Reader down on Long Reader, then switch away and back -> must reset to Reader-First + scrollTop 0
+        await app.selectNote('Long Reader');
+        await app.page.evaluate(() => {
+          const shell = document.getElementById('previewShell');
+          if (shell) shell.scrollTop = 700;
+        });
+        await app.selectNote('Swipe Victim');
+        await app.selectNote('Long Reader');
+        const resetCheck = await app.page.evaluate(() => ({
+          readingOnly: document.getElementById('wrap')?.classList.contains('reading-only') || false,
+          scrollTop: document.getElementById('previewShell')?.scrollTop || 0,
+        }));
+        assert.equal(resetCheck.readingOnly, true);
+        assert.equal(resetCheck.scrollTop, 0);
+
+        // Swipe-left reveals ONLY red Trash pill and deletes note cleanly
+        await app.page.evaluate(() => {
+          const card = Array.from(document.querySelectorAll('#noteList .note-item'))
+            .find(el => (el.querySelector('[data-role="note-title"]')?.textContent || '').trim() === 'Swipe Victim');
+          if (card) {
+            for (let i = 0; i < 4; i++) {
+              card.dispatchEvent(new WheelEvent('wheel', { deltaX: 16, deltaY: 0, bubbles: true, cancelable: true }));
+            }
+          }
+        });
+        await app.page.waitFor(() => {
+          const card = Array.from(document.querySelectorAll('#noteList .note-item'))
+            .find(el => (el.querySelector('[data-role="note-title"]')?.textContent || '').trim() === 'Swipe Victim');
+          return Boolean(card && card.classList.contains('swipe-open'));
+        }, { timeoutMs: 2500, label: 'Note card swipe-open Trash pill' });
+        const swipeButtons = await app.page.evaluate(() => {
+          const card = Array.from(document.querySelectorAll('#noteList .note-item'))
+            .find(el => (el.querySelector('[data-role="note-title"]')?.textContent || '').trim() === 'Swipe Victim');
+          return card ? card.querySelectorAll('.note-swipe-bg button').length : 0;
+        });
+        assert.equal(swipeButtons, 1, 'Swipe-left must reveal ONLY the red Trash button');
+        await app.page.evaluate(() => {
+          const card = Array.from(document.querySelectorAll('#noteList .note-item'))
+            .find(el => (el.querySelector('[data-role="note-title"]')?.textContent || '').trim() === 'Swipe Victim');
+          card?.querySelector('.note-swipe-delete-btn')?.click();
+        });
+        await app.waitForSaveIdle();
+        assert.equal((await app.getNotes()).some(n => n.title === 'Swipe Victim'), false);
+
+        // Rename vs Search focus guard: focusing Search cancels active inline rename
+        await app.page.evaluate(() => {
+          if (typeof startInlineRename === 'function') {
+            const firstId = getWorkspaceState().notes[0]?.id;
+            if (firstId) startInlineRename('note', firstId);
+          }
+        });
+        await app.requireVisible('#noteList input.inline-rename', 'Active inline rename input');
+        await app.click('#librarySearchInput', 'Search notes input cancels rename');
+        await app.requireHidden('#noteList input.inline-rename', 'Inline rename cancelled on Search focus');
+
+        // Smooth Zoom + Language switcher (TR -> DE -> EN) inside Settings
+        await app.openMoreMenu();
+        await app.click('#settingsZoomInBtn', 'Zoom in button');
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsZoomLabel')?.textContent), '108%');
+        await app.click('#settingsZoomResetBtn', 'Zoom reset button');
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsZoomLabel')?.textContent), '100%');
+
+        await app.click('#settingsLangTrBtn', 'Switch UI language to Turkish');
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsModalTitle')?.textContent), 'Ayarlar');
+        await app.click('#settingsLangDeBtn', 'Switch UI language to German');
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsModalTitle')?.textContent), 'Einstellungen');
+        await app.click('#settingsLangEnBtn', 'Switch UI language back to English');
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsModalTitle')?.textContent), 'Settings');
+        assert.equal(await app.page.evaluate(() => Boolean(document.getElementById('settingsAiRepairBtn'))), false);
+        await app.pressShortcut('Escape');
+
+        const headerParity = await app.page.evaluate(() => {
+          const btns = Array.from(document.querySelectorAll('.tahoe-circle-btn'));
+          const anyEagerTitle = btns.some(b => b.hasAttribute('title') && b.getAttribute('title'));
+          const outlineCircles = document.querySelectorAll('#outlineBtn circle').length;
+          const outlineLines = document.querySelectorAll('#outlineBtn line').length;
+          const folderBlue = getComputedStyle(document.documentElement).getPropertyValue('--folder-blue').trim();
+          const diagZ = Number(getComputedStyle(document.getElementById('diagramModal')).zIndex || '0');
+          const secHdr = document.querySelector('.sidebar-date-group');
+          const secBg = secHdr ? getComputedStyle(secHdr).backgroundColor : 'rgba(0, 0, 0, 0)';
+          const clickableBtns = btns
+            .filter(b => b.offsetParent !== null)
+            .every(b => getComputedStyle(b).pointerEvents !== 'none');
+          return { anyEagerTitle, outlineCircles, outlineLines, folderBlue, diagZ, secBg, clickableBtns };
+        });
+        assert.equal(headerParity.anyEagerTitle, false, 'Top header circle buttons must not use eager native title tooltips');
+        assert.equal(headerParity.outlineCircles, 3);
+        assert.equal(headerParity.outlineLines, 3);
+        assert.ok(headerParity.folderBlue.toLowerCase().includes('#3584f2'));
+        assert.ok(headerParity.diagZ >= 1200);
+        assert.equal(headerParity.secBg, 'rgba(0, 0, 0, 0)');
+        assert.equal(headerParity.clickableBtns, true);
       },
     },
   ];

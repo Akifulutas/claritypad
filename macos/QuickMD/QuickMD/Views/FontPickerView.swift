@@ -1,0 +1,119 @@
+import SwiftUI
+import AppKit
+
+// MARK: - Font Picker View (Settings → Fonts)
+
+/// Settings tab for the document font families (issue #18): one picker for
+/// body text, one for code. "System" (stored as "") keeps San Francisco /
+/// SF Mono — the pre-1.8 look. Applies to every open document, print and PDF
+/// export; a custom theme's `bodyFontFamily` / `codeFontFamily` overrides it.
+/// The family pickers change only the family, never the size. Size is the
+/// separate "Default zoom" picker (#48): the level every document window opens
+/// at and ⌘0 returns to; ⌘+/⌘− still zoom one window, print and PDF stay 100%.
+struct FontPickerView: View {
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @AppStorage(DocumentFonts.bodyDefaultsKey) private var bodyFontFamily: String = ""
+    @AppStorage(DocumentFonts.codeDefaultsKey) private var codeFontFamily: String = ""
+    @AppStorage(DefaultZoom.defaultsKey) private var defaultZoom: Double = 1.0
+    @State private var families: [String] = []
+
+    private var fonts: DocumentFonts {
+        DocumentFonts(body: bodyFontFamily, code: codeFontFamily)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Form {
+                // First: the one control here that is not a font family, and
+                // the one a reader looks for (#48) — below the two family
+                // sections it sat under the fold of the fixed 420 pt window.
+                Section {
+                    Picker(l10n[.defaultZoom], selection: defaultZoomSelection) {
+                        ForEach(DefaultZoom.choices, id: \.self) { scale in
+                            Text(DefaultZoom.title(for: scale)).tag(scale)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                } header: {
+                    header(l10n[.fontSizeSection])
+                } footer: {
+                    footer(l10n[.defaultZoomFooter])
+                }
+
+                Section {
+                    familyPicker(l10n[.bodyFont], selection: $bodyFontFamily, systemLabel: l10n[.systemFontSanFrancisco])
+                    preview(l10n[.bodyFontPreviewSample],
+                            font: fonts.swiftUI(size: 14))
+                } header: {
+                    header(l10n[.bodyFont])
+                }
+
+                Section {
+                    familyPicker(l10n[.codeFont], selection: $codeFontFamily, systemLabel: l10n[.systemFontSFMono])
+                    preview("let answer = compute(42) // {} [] <> |",
+                            font: fonts.swiftUI(size: 13, monospaced: true))
+                } header: {
+                    header(l10n[.codeFont])
+                } footer: {
+                    footer(l10n[.codeFontFooter])
+                }
+            }
+            .formStyle(.grouped)
+        }
+        .frame(width: 400, height: 440)
+        .onAppear {
+            families = DocumentFonts.installedFamilies()
+        }
+    }
+
+    // MARK: - Pieces
+
+    /// Reads and writes the NORMALIZED value: a stored value that is not one
+    /// of the choices (`defaults write`, a future build's extra rung) would
+    /// otherwise leave the Picker with an empty selection.
+    private var defaultZoomSelection: Binding<Double> {
+        Binding(get: { DefaultZoom.normalized(defaultZoom) },
+                set: { defaultZoom = DefaultZoom.normalized($0) })
+    }
+
+    @ViewBuilder
+    private func familyPicker(_ label: String, selection: Binding<String>, systemLabel: String) -> some View {
+        Picker(label, selection: selection) {
+            Text(systemLabel).tag("")
+            Divider()
+            ForEach(families, id: \.self) { family in
+                Text(family).tag(family)
+            }
+            // A stored family that is no longer installed (or was typed into
+            // defaults) still needs a row, or the picker shows an empty
+            // selection. It renders with the system font until changed.
+            if !selection.wrappedValue.isEmpty, !families.contains(selection.wrappedValue) {
+                Divider()
+                Text(l10n.fontNotInstalled(selection.wrappedValue)).tag(selection.wrappedValue)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+    }
+
+    private func preview(_ sample: String, font: Font) -> some View {
+        Text(sample)
+            .font(font)
+            .lineLimit(2)
+            .foregroundColor(.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(.secondary)
+    }
+
+    private func footer(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundColor(.secondary)
+    }
+}

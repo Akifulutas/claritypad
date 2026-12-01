@@ -463,13 +463,17 @@ export function buildTier2Tests({ fixturesDir }) {
       id: 'T2-F4-05',
       tier: 2,
       feature: 'F4',
-      title: 'Importing two files with identical filename preserves both entries without overwrite',
+      title: 'Re-importing identical .md filename into same folder deduplicates in place while separate folder keeps distinct copy',
       async run({ app }) {
         await app.open('/');
         await app.importFiles([lecture1], { newFolderName: 'CS', from: 'empty' });
         await app.importFiles([lecture1], { folderName: 'CS', from: 'sidebar' });
-        const notes = await app.getNotes();
-        assert.equal(notes.length, 2, `Expected 2 distinct note entries for duplicate import, got ${notes.length}`);
+        const csNotes = await app.getNotes();
+        assert.equal(csNotes.length, 1, `Expected deduplicated single note for re-import into CS, got ${csNotes.length}`);
+        await app.createFolder('Archive');
+        await app.importFiles([lecture1], { folderName: 'Archive', from: 'sidebar' });
+        const archiveNotes = await app.getNotes();
+        assert.equal(archiveNotes.length, 1, 'Expected separate note entry when importing same filename into different folder');
       },
     },
     {
@@ -900,11 +904,11 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.page.insertText('zzzz_nonexistent_term');
         await app.page.waitFor(() => document.getElementById('findCount')?.classList.contains('none'), {
           timeoutMs: 2500,
-          label: '#findCount.none No results',
+          label: '#findCount.none 0/0',
         });
         assert.equal(
           await app.page.evaluate(() => document.getElementById('findCount')?.textContent?.trim()),
-          'No results'
+          '0/0'
         );
         await app.fillInput('#findInput', 'alpha', 'Find input');
         const marks = await app.page.evaluate(() => ({
@@ -980,7 +984,7 @@ export function buildTier2Tests({ fixturesDir }) {
 
         await app.openMoreMenu();
         await app.pressShortcut('Escape');
-        assert.equal(await app.page.evaluate(() => document.getElementById('moreMenu')?.classList.contains('open')), false);
+        assert.equal(await app.page.evaluate(() => document.getElementById('settingsBackdrop')?.classList.contains('open')), false);
 
         await app.click('#newFolderBtn', 'New Folder button');
         await app.pressShortcut('Escape');
@@ -1040,7 +1044,7 @@ export function buildTier2Tests({ fixturesDir }) {
         await app.selectAllNotesView();
         await app.assertZeroSelects('All Notes view');
         await app.openMoreMenu();
-        await app.assertZeroSelects('#moreMenu');
+        await app.assertZeroSelects('#settingsModal');
         await app.pressShortcut('Escape');
         await app.openMoveToFolderPopover('ZeroSelect');
         await app.assertZeroSelects('#moveNotePopover');
@@ -1074,7 +1078,7 @@ export function buildTier2Tests({ fixturesDir }) {
           };
           return {
             sidebar: disp('#librarySidebar'),
-            header: disp('.app-header'),
+            header: disp('#stageFloatingHeader'),
             inputPane: disp('.input-pane'),
             findBar: disp('#findBar'),
             outline: disp('#outlineDrawer'),
@@ -1082,7 +1086,7 @@ export function buildTier2Tests({ fixturesDir }) {
           };
         });
         assert.equal(printState.sidebar, 'none', '#librarySidebar must be hidden in print media');
-        assert.equal(printState.header, 'none', '.app-header must be hidden in print media');
+        assert.equal(printState.header, 'none', '#stageFloatingHeader must be hidden in print media');
         assert.equal(printState.inputPane, 'none', '.input-pane must be hidden in print media');
         assert.notEqual(printState.preview, 'none', '#preview must remain visible in print media');
       },
@@ -1451,6 +1455,163 @@ export function buildTier2Tests({ fixturesDir }) {
           assert.equal(reconCheck.exportHasScript, false, 'Exported lazy blocks must still be DOMPurify-sanitized');
           assert.ok(reconCheck.sec60Mjx >= 1, `Expected compiled math in Lazy Section 60, got ${reconCheck.sec60Mjx}`);
           assert.equal(reconCheck.sec60Errs, 0, `Expected 0 macro errors in Lazy Section 60, got ${reconCheck.sec60Errs}`);
+          app.assertZeroPageErrors();
+        } finally {
+          await close();
+        }
+      },
+    },
+    {
+      id: 'T2-F8-08',
+      tier: 2,
+      feature: 'F8',
+      title: 'Real IntersectionObserver lazy hydration, async export materialization (MathJax + Mermaid), A4 unbounded Find, A5 macro deletion, and B3 mixed headings',
+      async run({ createPage, baseUrl }) {
+        const { app, close } = await createPage();
+        try {
+          await app.open(baseUrl);
+          await app.waitForLibraries(15000);
+          await app.createTextNote({ title: 'LazyHydrationE2E', from: 'empty' });
+
+          const sections = [
+            '# Lazy Hydration Master Doc',
+            '',
+            '$$\\newcommand{\\myop}[1]{\\operatorname{#1}}$$',
+            '',
+            '<details>',
+            '<summary><h4>Details Summary Heading</h4></summary>',
+            '',
+            '#### Inside Details Heading',
+            '',
+            '</details>',
+            '',
+            '<think>',
+            '### Think Ignored Heading',
+            '</think>',
+            '',
+          ];
+          for (let i = 1; i <= 62; i++) {
+            sections.push(`## Stream Section ${i}`);
+            sections.push('');
+            if (i === 58) {
+              sections.push('```mermaid\ngraph LR\n  TailStart --> TailEnd\n```');
+            } else if (i === 60) {
+              sections.push('Tail macro check: $$\\myop{Spec}(A) + \\beta_{60}$$');
+            } else if (i === 62) {
+              sections.push('Final tail marker FindSentinelBlock62 in section 62.');
+            } else {
+              sections.push(`Stream paragraph ${i} with inline math $\\gamma_${i} + \\delta_${i}$ and prose line.`);
+            }
+            sections.push('');
+          }
+          const fullDoc = sections.join('\n');
+
+          await app.page.evaluate(async (doc) => {
+            const el = document.getElementById('input');
+            el.value = doc;
+            await renderPreview();
+          }, fullDoc);
+          await app.waitForPreviewReady({ expectMath: true, timeoutMs: 15000 });
+
+          // 1. Verify initial lazy state + B3 mixed headings outline
+          const initialCheck = await app.page.evaluate(() => {
+            const lazyCount = document.querySelectorAll('#preview .preview-block[data-hydrated="0"]').length;
+            const outlineIds = Array.from(document.querySelectorAll('#outlineList [data-target]'))
+              .map(el => el.getAttribute('data-target') || '');
+            return {
+              lazyCount,
+              hasDetailsSummary: outlineIds.includes('details-summary-heading'),
+              hasInsideDetails: outlineIds.includes('inside-details-heading'),
+              hasThinkIgnored: outlineIds.some(id => id.includes('think-ignored')),
+            };
+          });
+          assert.ok(initialCheck.lazyCount > 20, `Expected >20 initially lazy blocks, got ${initialCheck.lazyCount}`);
+          assert.equal(initialCheck.hasDetailsSummary, true, 'B3 outline must include <summary><h4> heading');
+          assert.equal(initialCheck.hasInsideDetails, true, 'B3 outline must include heading inside <details>');
+          assert.equal(initialCheck.hasThinkIgnored, false, 'B3 outline must ignore headings inside <think>');
+
+          // 2. Real IntersectionObserver scroll mid-way and verify mid-document lazy block hydrates
+          await app.page.evaluate(() => {
+            const shell = document.getElementById('previewShell');
+            shell.scrollTop = Math.floor(shell.scrollHeight * 0.45);
+          });
+          await app.page.waitFor(() => {
+            const blocks = Array.from(document.querySelectorAll('#preview .preview-block'));
+            return blocks.some((b, idx) => idx >= 18 && idx <= 45 && b.getAttribute('data-hydrated') === '1');
+          }, { timeoutMs: 6000, label: 'IntersectionObserver mid-doc lazy block hydration' });
+
+          // 3. B2 async materializeAllPreviewBlocksForExport() completes tail Mermaid + MathJax
+          const exportCheck = await app.page.evaluate(async () => {
+            await materializeAllPreviewBlocksForExport();
+            const remainingLazy = document.querySelectorAll('#preview .preview-block[data-hydrated="0"]').length;
+            const blocks = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const mmdBlock = blocks.find(b => b.querySelector('.mermaid-card'));
+            const mmdCard = mmdBlock ? mmdBlock.querySelector('.mermaid-card') : null;
+            const mmdSvg = mmdCard ? mmdCard.querySelector('.mermaid-viewport svg') : null;
+            const sec60Block = blocks.find(b => (b.textContent || '').includes('Tail macro check'));
+            const sec60Done = sec60Block ? sec60Block.getAttribute('data-math-done') : null;
+            const sec60Mjx = sec60Block ? sec60Block.querySelectorAll('mjx-container').length : 0;
+            const sec60Errs = sec60Block ? sec60Block.querySelectorAll('mjx-merror').length : -1;
+            const exportHtml = getCleanExportHtml();
+            return {
+              remainingLazy,
+              mmdDone: mmdCard ? mmdCard.getAttribute('data-mermaid-done') : null,
+              hasMmdSvg: Boolean(mmdSvg),
+              sec60Done,
+              sec60Mjx,
+              sec60Errs,
+              exportHasTail: exportHtml.includes('FindSentinelBlock62'),
+              exportHasMmd: exportHtml.includes('<svg') && exportHtml.includes('TailStart'),
+            };
+          });
+          assert.equal(exportCheck.remainingLazy, 0, 'materializeAllPreviewBlocksForExport must hydrate all lazy blocks');
+          assert.equal(exportCheck.mmdDone, '1', 'Tail Mermaid card must be marked data-mermaid-done="1"');
+          assert.equal(exportCheck.hasMmdSvg, true, 'Tail Mermaid card must render SVG before export');
+          assert.equal(exportCheck.sec60Done, '1', 'Tail math block must be marked data-math-done="1"');
+          assert.ok(exportCheck.sec60Mjx >= 1, `Expected MathJax output in section 60, got ${exportCheck.sec60Mjx}`);
+          assert.equal(exportCheck.sec60Errs, 0, `Expected 0 errors while \\myop is defined, got ${exportCheck.sec60Errs}`);
+          assert.equal(exportCheck.exportHasTail, true, 'Export HTML must include tail sentinel');
+          assert.equal(exportCheck.exportHasMmd, true, 'Export HTML must include rendered Mermaid SVG');
+
+          // 4. A5: Delete the last \newcommand{\myop} and verify hydrated section 60 re-typesets with undefined-macro marker
+          const afterMacroDelete = await app.page.evaluate(async () => {
+            const el = document.getElementById('input');
+            el.value = el.value.replace('$$\\newcommand{\\myop}[1]{\\operatorname{#1}}$$\n\n', '');
+            await renderPreview();
+            const blocks = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const sec60Block = blocks.find(b => (b.textContent || '').includes('Tail macro check'));
+            return {
+              sec60Errs: sec60Block ? sec60Block.querySelectorAll('[fill="red"], [mathcolor="red"], mjx-merror').length : 0,
+            };
+          });
+          assert.ok(afterMacroDelete.sec60Errs >= 1, `Expected A5 re-typeset to flag undefined \\myop after deletion, got ${afterMacroDelete.sec60Errs}`);
+
+          // 5. A4: Re-mount a fresh lazy document and verify Find hydrates tail block beyond block 40
+          const a4Check = await app.page.evaluate(async (doc) => {
+            const el = document.getElementById('input');
+            const shell = document.getElementById('previewShell');
+            shell.scrollTop = 0;
+            el.value = '';
+            await renderPreview();
+            el.value = doc;
+            await renderPreview();
+            const blocksBefore = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const tailBefore = blocksBefore[blocksBefore.length - 1]?.getAttribute('data-hydrated');
+            toggleFindBar(true);
+            const fi = document.getElementById('findInput');
+            if (fi) fi.value = 'FindSentinelBlock62';
+            runFindInPreview('FindSentinelBlock62', false);
+            const blocksAfter = Array.from(document.querySelectorAll('#preview .preview-block'));
+            const matchedTail = blocksAfter.find(b => (b.textContent || '').includes('FindSentinelBlock62'));
+            return {
+              tailBefore,
+              tailHydratedAfter: matchedTail ? matchedTail.getAttribute('data-hydrated') : null,
+              findCount: document.getElementById('findCount')?.textContent || '',
+            };
+          }, fullDoc);
+          assert.equal(a4Check.tailBefore, '0', 'Tail block should start unhydrated after fresh lazy render');
+          assert.equal(a4Check.tailHydratedAfter, '1', 'A4 Find must hydrate matching block beyond block 40');
+          assert.ok(a4Check.findCount.includes('1/1'), `Expected Find count "1/1", got "${a4Check.findCount}"`);
           app.assertZeroPageErrors();
         } finally {
           await close();

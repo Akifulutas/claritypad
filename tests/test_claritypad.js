@@ -270,8 +270,14 @@ function runAllTests(htmlFilePath) {
   test("Tab key indentation support in textarea", html.includes("keydown") && (html.includes("Tab") || html.includes("key === 'Tab'")));
   const faviconSvgPath = path.join(path.dirname(htmlFilePath), 'favicon.svg');
   const faviconSvg = fs.existsSync(faviconSvgPath) ? fs.readFileSync(faviconSvgPath, 'utf8') : '';
-  test("Apple-grade Liquid Glass brand icon and vector SVG favicon are defined",
-    html.includes("Liquid%20Glass%20Math%20Note%20Icon.png") && html.includes("favicon.svg") && faviconSvg.includes("cpBg") && faviconSvg.includes("a+b")
+  test("Minimal Fraction Document brand icon and adaptive Light/Dark vector SVG favicon are defined",
+    html.includes("Minimal%20Fraction%20Document%20Icon.png") &&
+    html.includes("Dark%20Mode%20Fraction%20Document%20Icon.png") &&
+    html.includes("favicon.svg") &&
+    faviconSvg.includes("cpBg") &&
+    faviconSvg.includes("a+b") &&
+    faviconSvg.includes("prefers-color-scheme: dark") &&
+    !faviconSvg.includes("#1e78ff")
   );
 
   // --- SUITE 12: 2026 Liquid Glass UI & 8-State Matrix Architecture ---
@@ -292,7 +298,7 @@ function runAllTests(htmlFilePath) {
     html.includes("undo-toast") && (html.includes("Undo (5s)") || html.includes("Geri Al (5s)")) && html.includes("handleUndo")
   );
   test("Reader Mode (full width distraction-free view) is implemented",
-    html.includes("toggleReaderMode") && html.includes("reading-only") && html.includes("collapse-editor")
+    html.includes("toggleReaderMode") && html.includes("setEditorLayout") && html.includes("reading-only") && html.includes("viewModeBtn")
   );
   test("Command+K floating palette is implemented",
     html.includes("toggleCommandPalette") && html.includes("cmd-backdrop")
@@ -303,6 +309,7 @@ function runAllTests(htmlFilePath) {
 
   // --- SUITE 13: Deterministic Audit Bug Fixes & Heuristics ---
   console.log(`\n[Suite 13: Deterministic Audit Bug Fixes & Heuristics]`);
+  if (typeof sandbox.setStrictMarkdownMode === "function") sandbox.setStrictMarkdownMode(false);
 
   // 13.1 Markdown table with formula in cells
   const tblMath = "| Loss Function | Formulation |\n| Cross-Entropy | L = -log(p) |\n| MSE | L = (y - y_hat)^2 |";
@@ -638,8 +645,8 @@ function runAllTests(htmlFilePath) {
     html.includes("activeRenderCount++") && html.includes("runFindInPreview(findInputEl.value, false)")
   );
 
-  test("Header brand badge clutter is removed while brand mark and title stay intact",
-    !html.includes("brand-badge") && !html.includes("AI Math & Note") && html.includes('class="brand-title">ClarityPad</h1>')
+  test("Opaque top header bar and brand badge clutter are removed cleanly for edge-to-top Tahoe columns",
+    !html.includes("brand-badge") && !html.includes("AI Math & Note") && !html.includes('id="appHeader"') && html.includes('id="stageFloatingHeader"')
   );
 
   test("Preview shell disables CSS scroll anchoring and guards deferred Mermaid load renders",
@@ -689,12 +696,11 @@ function runAllTests(htmlFilePath) {
     html.includes("scrollElementInPreview(")
   );
 
-  const moreMenuBlock = html.match(/<div class="menu" id="moreMenu">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
-  test("Sync Scroll control lives inside #moreMenu with status pill instead of a toolbar button or checkbox",
+  const settingsModalBlock = html.match(/id="settingsModal"[\s\S]*?id="backupBackdrop"/);
+  test("Sync Scroll control lives inside #settingsModal with status pill instead of a toolbar button or checkbox",
     !html.includes('<input id="syncScroll" type="checkbox"') &&
-    Boolean(moreMenuBlock && moreMenuBlock[0].includes('<button id="syncScroll"') && moreMenuBlock[0].includes('id="syncScrollValue"')) &&
-    Boolean(moreMenuBlock && !moreMenuBlock[0].includes('toggleReaderMode')) &&
-    html.includes(".menu button#syncScroll.active .menu-value")
+    Boolean(settingsModalBlock && settingsModalBlock[0].includes('<button id="syncScroll"') && settingsModalBlock[0].includes('id="syncScrollValue"')) &&
+    Boolean(settingsModalBlock && !settingsModalBlock[0].includes('toggleReaderMode'))
   );
 
   let syncToggleButtonOk = false;
@@ -725,11 +731,13 @@ function runAllTests(htmlFilePath) {
   }
   test("toggleSyncScroll toggles active state, aria-pressed, pill label, and syncScroll behavior", syncToggleButtonOk);
 
-  test("New Liquid Glass PNG app icon is wired across header, favicons, and empty state with SVG fallback",
-    html.includes('rel="icon" type="image/png" href="Liquid%20Glass%20Math%20Note%20Icon.png"') &&
-    html.includes('rel="apple-touch-icon" href="Liquid%20Glass%20Math%20Note%20Icon.png"') &&
+  test("New Minimal Fraction Document Light & Dark PNG app icons are wired across head, media favicons, and empty state with SVG fallback",
+    html.includes('href="Minimal%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: light)"') &&
+    html.includes('href="Dark%20Mode%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: dark)"') &&
+    html.includes('rel="apple-touch-icon" href="Minimal%20Fraction%20Document%20Icon.png"') &&
     html.includes('class="empty-state-icon"') &&
-    html.includes("this.src='favicon.svg'")
+    html.includes("this.src='favicon.svg'") &&
+    !html.includes("Liquid%20Glass%20Math%20Note%20Icon.png")
   );
 
   test("Design tokens enforce cobalt Liquid Glass palette without AI purple slop or undersized 10.5px text",
@@ -838,7 +846,7 @@ function runAllTests(htmlFilePath) {
         getAttribute: () => '',
         style: {}
       }),
-      body: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } }
+      body: makeEl('body')
     };
 
     const wsWindow = {
@@ -883,20 +891,25 @@ function runAllTests(htmlFilePath) {
     freshVm.elements.appShell.hidden === true
   );
 
-  test("Empty state & unified Apple Notes 2-column library DOM contracts exist cleanly with zero <select>",
+  test("Empty state & unified Apple Notes 3-column Tahoe library DOM contracts exist cleanly with zero <select>",
     html.includes('id="workspaceEmptyState"') &&
     html.includes('id="emptyAddContentBtn"') &&
     html.includes('id="emptyImportBtn"') &&
     !html.includes('class="empty-state-shortcuts"') &&
     !html.includes('class="empty-state-subtitle"') &&
     html.includes('id="folderEmptyState"') &&
-    !html.includes('id="folderAddContentBtn"') &&
-    !html.includes('id="folderImportBtn"') &&
+    html.includes('id="folderNewNoteBtn"') &&
+    html.includes('id="folderImportBtn"') &&
     html.includes('id="allNotesBtn"') &&
     html.includes('id="librarySearchInput"') &&
+    html.includes('id="settingsBtn"') &&
+    html.includes('id="notesSidebarToggleBtn"') &&
+    html.includes('id="stageSidebarToggleBtn"') &&
     html.includes('id="headerAddContentBtn"') &&
     html.includes('id="headerImportBtn"') &&
+    html.includes('id="viewModeBtn"') &&
     html.includes('id="findToggleBtn"') &&
+    html.includes('id="outlineBtn"') &&
     !html.includes('id="sidebarAddContentBtn"') &&
     !html.includes('id="sidebarImportBtn"') &&
     !html.includes('id="addContentModal"') &&
@@ -969,7 +982,7 @@ function runAllTests(htmlFilePath) {
     fState.activeFolderId === fAlgo.id &&
     fState.activeNoteId === null &&
     folderVm.elements.folderEmptyState.hidden === false &&
-    folderVm.elements.folderEmptyStateTitle.textContent.includes("Algorithms") &&
+    folderVm.elements.folderEmptyStateTitle.textContent === "No note selected" &&
     folderVm.elements.input.value === ""
   );
 
@@ -1542,6 +1555,7 @@ function runAllTests(htmlFilePath) {
     ""
   ].join("\n");
   const bigPerfDoc = perfDocChunk.repeat(320); // ~120KB, >640 math fragments
+  if (typeof fmtVm.sandbox.setStrictMarkdownMode === "function") fmtVm.sandbox.setStrictMarkdownMode(false);
   const preparedBig = fmtVm.sandbox.prepareDocument(bigPerfDoc);
   const restoredBigMd = fmtVm.sandbox.restoreMathMarkdown(preparedBig.markdown, preparedBig.tokens);
   const fakeMarkedHtml = preparedBig.markdown
@@ -2826,11 +2840,16 @@ function runAllTests(htmlFilePath) {
       restoredText === "# Cloud Small\n$$a+b=c$$";
   })();
 
-  // 12. Iteration 6 Remediation Coverage (B1–B6 & A1–A6)
+  // 12. Iteration 6 & 7 Remediation Coverage (B1–B6 & A1–A6)
   let b3ExtractAndLcsOk = false;
   let b3ExportAndWorkerCompileOk = false;
   let b1TwoPhaseBackupOk = false;
+  let b1PassphraseRotationOk = false;
+  let b1LegacyUpgradeChainOk = false;
   let b2ExportMathJaxOk = false;
+  let b2ConcurrentExportOk = false;
+  let b2FindExportSerializationOk = false;
+  let lazyHydrationTokenOk = false;
   let b4WorkerDiffGuardOk = false;
   let b5NestedFolderPersistOk = false;
   let b6LargeNoteRaceOk = false;
@@ -3178,7 +3197,7 @@ function runAllTests(htmlFilePath) {
       afterStaleResolveStored === liveEdited;
 
     // 12G. A1–A6 Hardening checks
-    // A1: ZIP path traversal & __proto__ rejection + size cap
+    // A1: ZIP path traversal & __proto__ rejection + size cap (both post-unpack AND fflate opts.filter)
     const hBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
     const hVm = bootIdbSandbox({}, createMockIndexedDb(hBacking));
     for (let i = 0; i < 60 && !hVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
@@ -3187,11 +3206,42 @@ function runAllTests(htmlFilePath) {
       hVm.sb.fflate = { unzipSync: () => entriesObj };
       try { hZip.loadZipBytes(new Uint8Array([1, 2, 3])); return false; } catch (e) { return true; }
     };
+    const rejectZipViaFilter = (fileMeta) => {
+      hVm.sb.fflate = {
+        unzipSync: (_bytes, opts) => {
+          if (opts && typeof opts.filter === "function") {
+            opts.filter(fileMeta);
+          }
+          return {};
+        }
+      };
+      try { hZip.loadZipBytes(new Uint8Array([1, 2, 3])); return false; } catch (e) { return true; }
+    };
+    const negSizeFilterOk = (() => {
+      hVm.sb.fflate = {
+        unzipSync: (_bytes, opts) => {
+          const accepted = opts.filter({ name: "notes/ok.md", originalSize: -50 });
+          if (!accepted) return {};
+          return { "notes/ok.md": Buffer.from("# OK") };
+        }
+      };
+      try {
+        const keys = hZip.loadZipBytes(new Uint8Array([1, 2, 3]));
+        return keys.length === 1 && keys[0] === "notes/ok.md";
+      } catch (e) {
+        return false;
+      }
+    })();
     const a1Ok =
       rejectZip({ "../evil.md": new Uint8Array([65]) }) &&
       rejectZip({ "notes/__proto__/x.md": new Uint8Array([65]) }) &&
       rejectZip({ "notes/constructor/x.md": new Uint8Array([65]) }) &&
-      rejectZip({ "notes/huge.md": { byteLength: 65 * 1024 * 1024 } });
+      rejectZip({ "notes/huge.md": { byteLength: 65 * 1024 * 1024 } }) &&
+      rejectZipViaFilter({ name: "../evil.md", originalSize: 10 }) &&
+      rejectZipViaFilter({ name: "notes/__proto__/x.md", originalSize: 10 }) &&
+      rejectZipViaFilter({ name: "notes/constructor/x.md", originalSize: 10 }) &&
+      rejectZipViaFilter({ name: "notes/huge.md", originalSize: 65 * 1024 * 1024 }) &&
+      negSizeFilterOk;
 
     // A2: Unsafe IDs sanitized in normalizeWorkspaceState & decryptBackupText iter clamped
     const a2Norm = fmtVm.sandbox.normalizeWorkspaceState({
@@ -3346,10 +3396,625 @@ function runAllTests(htmlFilePath) {
     const a6Ok = a6RejectedHttp && !authSentToHttp;
 
     a1ToA6HardeningOk = a1Ok && a2IdsOk && a2IterClampOk && a3Ok && a4Ok && a5Ok && a6Ok;
+
+    // 12H. B1 Passphrase Rotation, Cipher-Addressed History, Legacy Restore & Zero-Note Wrong-Passphrase Rejection
+    const nodeWebCrypto = require("crypto").webcrypto;
+    const rotBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const rotVm = bootIdbSandbox({}, createMockIndexedDb(rotBacking));
+    for (let i = 0; i < 60 && !rotVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    rotVm.sb.window.crypto = nodeWebCrypto;
+    rotVm.sb.crypto = nodeWebCrypto;
+    rotVm.sb.Buffer = Buffer;
+    if (typeof btoa === "function") rotVm.sb.btoa = btoa;
+    if (typeof atob === "function") rotVm.sb.atob = atob;
+    const rotB = rotVm.sb.window.__clarityBackup;
+    const rotFld = rotVm.sb.createFolder("Rotation");
+    const rotNoteA = rotVm.sb.createNote(rotFld.id, { title: "NoteA", titleManual: true, content: "UNCHANGED_A" });
+    const rotNoteB = rotVm.sb.createNote(rotFld.id, { title: "NoteB", titleManual: true, content: "B_V1" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const rotProv = rotB.createMemoryBackupProvider("mem-rot", "Mem Rot");
+    await rotProv.connect();
+
+    // S1 (P1): both notes encrypted under P1
+    const s1 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P1" });
+    const s1HasKeyCheckAndCipherSha = Boolean(
+      s1.manifest.keyCheck &&
+      s1.manifest.notes.every(n => typeof n.cipherSha256 === "string" && n.cipherSha256.length === 64)
+    );
+
+    // Rotate passphrase P1 -> P2 while editing ONLY NoteB -> NoteA must ALSO be re-encrypted under P2!
+    rotVm.sb.saveNoteContent(rotNoteB.id, "B_V2");
+    await rotVm.sb.window.__waitStorageIdle();
+    const s2 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P2" });
+    const s2ReencryptedAll = s2.writtenCount === 2 && s2.unchangedCount === 0;
+
+    let s2RejectsP1 = false;
+    try {
+      await rotB.restoreFromBackupSnapshot(rotProv, s2.manifest, { mode: "replace", passphrase: "P1" });
+    } catch (e) {
+      s2RejectsP1 = /passphrase|decrypt/i.test(e.message);
+    }
+
+    await rotB.restoreFromBackupSnapshot(rotProv, s2.manifest, { mode: "replace", passphrase: "P2" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const s2RestoredOk =
+      (await rotVm.sb.getNoteContentAsync(rotNoteA.id)) === "UNCHANGED_A" &&
+      (await rotVm.sb.getNoteContentAsync(rotNoteB.id)) === "B_V2";
+
+    // S3 (P3) edits BOTH NoteA & NoteB; restoring S1 with P1 must resolve via cipherSha256 history without aborting on P3 activeRaw!
+    rotVm.sb.saveNoteContent(rotNoteA.id, "A_V2");
+    rotVm.sb.saveNoteContent(rotNoteB.id, "B_V3");
+    await rotVm.sb.window.__waitStorageIdle();
+    const s3 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P3" });
+    await rotB.restoreFromBackupSnapshot(rotProv, s1.manifest, { mode: "replace", passphrase: "P1" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const s1HistoricalRestoreOk =
+      (await rotVm.sb.getNoteContentAsync(rotNoteA.id)) === "UNCHANGED_A" &&
+      (await rotVm.sb.getNoteContentAsync(rotNoteB.id)) === "B_V1";
+
+    // Identical plaintext across P1 -> P2 -> P3 + edit/delete: zero history collision
+    const rotNoteC = rotVm.sb.createNote(rotFld.id, { title: "Shared", titleManual: true, content: "SHARED_TEXT" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const c1 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P1" });
+    const c2 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P2" });
+    rotVm.sb.saveNoteContent(rotNoteC.id, "SHARED_EDITED");
+    await rotVm.sb.window.__waitStorageIdle();
+    const c3 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P2" });
+    rotVm.sb.deleteNote(rotNoteC.id);
+    await rotVm.sb.window.__waitStorageIdle();
+    const c4 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P3" });
+
+    await rotB.restoreFromBackupSnapshot(rotProv, c1.manifest, { mode: "replace", passphrase: "P1" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const c1Text = await rotVm.sb.getNoteContentAsync(rotNoteC.id);
+    await rotB.restoreFromBackupSnapshot(rotProv, c2.manifest, { mode: "replace", passphrase: "P2" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const c2Text = await rotVm.sb.getNoteContentAsync(rotNoteC.id);
+    await rotB.restoreFromBackupSnapshot(rotProv, c3.manifest, { mode: "replace", passphrase: "P2" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const c3Text = await rotVm.sb.getNoteContentAsync(rotNoteC.id);
+    await rotB.restoreFromBackupSnapshot(rotProv, c4.manifest, { mode: "replace", passphrase: "P3" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const c4DeletedOk = !rotVm.sb.getWorkspaceState().notes.some(n => n.id === rotNoteC.id);
+    const samePlaintextAcrossKeysOk = c1Text === "SHARED_TEXT" && c2Text === "SHARED_TEXT" && c3Text === "SHARED_EDITED" && c4DeletedOk;
+
+    // Encrypted <-> Unencrypted transitions & 0-note encrypted wrong-passphrase rejection
+    const rotNoteD = rotVm.sb.createNote(rotFld.id, { title: "Transition", titleManual: true, content: "TRANSITION_BODY" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const tEnc1 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P1" });
+    const tPlain = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: false });
+    const tEnc2 = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P2" });
+    await rotB.restoreFromBackupSnapshot(rotProv, tPlain.manifest, { mode: "replace" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const tPlainOk = (await rotVm.sb.getNoteContentAsync(rotNoteD.id)) === "TRANSITION_BODY";
+    await rotB.restoreFromBackupSnapshot(rotProv, tEnc1.manifest, { mode: "replace", passphrase: "P1" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const tEnc1Ok = (await rotVm.sb.getNoteContentAsync(rotNoteD.id)) === "TRANSITION_BODY";
+    await rotB.restoreFromBackupSnapshot(rotProv, tEnc2.manifest, { mode: "replace", passphrase: "P2" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const tEnc2Ok = (await rotVm.sb.getNoteContentAsync(rotNoteD.id)) === "TRANSITION_BODY";
+
+    // Delete all notes -> 0-note encrypted snapshot rejects wrong passphrase
+    for (const n of rotVm.sb.getWorkspaceState().notes.slice()) rotVm.sb.deleteNote(n.id);
+    await rotVm.sb.window.__waitStorageIdle();
+    const zSnap = await rotB.runIncrementalBackup(rotProv, { reason: "manual", encrypted: true, passphrase: "P1" });
+    let zeroNoteRejectsWrongPass = false;
+    try {
+      await rotB.restoreFromBackupSnapshot(rotProv, zSnap.manifest, { mode: "replace", passphrase: "WRONG" });
+    } catch (e) {
+      zeroNoteRejectsWrongPass = /passphrase|decrypt/i.test(e.message);
+    }
+
+    // Legacy encrypted manifest (no keyCheck, no cipherSha256) fallback to history/<sha256>.md.enc when activeRaw uses P2
+    const legProv = rotB.createMemoryBackupProvider("mem-leg", "Mem Leg");
+    await legProv.connect();
+    const legSha = await rotB.sha256Hex("LEGACY_S1_BODY");
+    const legP1Enc = await rotB.encryptBackupText("LEGACY_S1_BODY", "P1");
+    const legP2Enc = await rotB.encryptBackupText("LEGACY_S2_BODY", "P2");
+    await legProv.writeFile("notes/Rotation/Legacy.md.enc", legP2Enc);
+    await legProv.writeFile(`history/${legSha}.md.enc`, legP1Enc);
+    const legSnap1Manifest = {
+      schemaVersion: 1,
+      snapshotId: "leg-1",
+      timestamp: Date.now() - 1000,
+      encrypted: true,
+      workspace: { activeFolderId: rotFld.id, activeNoteId: "nte_leg1", ui: {}, folders: [{ id: rotFld.id, name: "Rotation", order: 0, parentId: null }] },
+      notes: [{ id: "nte_leg1", folderId: rotFld.id, title: "Legacy", titleManual: true, kind: "text-note", order: 0, sha256: legSha, path: "notes/Rotation/Legacy.md.enc", deleted: false }]
+    };
+    await rotB.restoreFromBackupSnapshot(legProv, legSnap1Manifest, { mode: "replace", passphrase: "P1" });
+    await rotVm.sb.window.__waitStorageIdle();
+    const legacyFallbackOk = (await rotVm.sb.getNoteContentAsync("nte_leg1")) === "LEGACY_S1_BODY";
+
+    b1PassphraseRotationOk =
+      s1HasKeyCheckAndCipherSha &&
+      s2ReencryptedAll &&
+      s2RejectsP1 &&
+      s2RestoredOk &&
+      s1HistoricalRestoreOk &&
+      samePlaintextAcrossKeysOk &&
+      tPlainOk &&
+      tEnc1Ok &&
+      tEnc2Ok &&
+      zeroNoteRejectsWrongPass &&
+      legacyFallbackOk;
+
+    // 12I. Lazy Hydration Invocation Token Concurrency Guard
+    const lhtBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const lhtVm = bootIdbSandbox({}, createMockIndexedDb(lhtBacking));
+    for (let i = 0; i < 60 && !lhtVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    let resolveW1 = null;
+    let resolveW2 = null;
+    let workerCallCount = 0;
+    vm.runInContext(`
+      renderWorkerSingleton = {
+        renderBlocks: () => {
+          globalThis.__lhtWorkerCalls = (globalThis.__lhtWorkerCalls || 0) + 1;
+          return new Promise(res => { globalThis.__lhtResolvers = globalThis.__lhtResolvers || []; globalThis.__lhtResolvers.push(res); });
+        },
+        syncDoc: async () => null,
+        computeNoteMeta: async () => null,
+        terminate: () => {}
+      };
+      workerSyncedDocKey = "docLht";
+      committedWorkerDocSeq = 1;
+      renderSequence = 1;
+      currentDocBlocks = [
+        { key: "k0", hash: "h0", raw: "Block 0", startLine: 0, endLine: 0 },
+        { key: "k1", hash: "h1", raw: "Block 1", startLine: 2, endLine: 2 }
+      ];
+    `, lhtVm.sb);
+    const mkLazyEl = (idx) => ({
+      isConnected: true,
+      innerHTML: "",
+      style: {},
+      _hydrated: false,
+      getAttribute: a => (a === "data-hydrated" ? (mkElHydrated[idx] ? "1" : "0") : (a === "data-block-index" ? String(idx) : null)),
+      setAttribute: (a, v) => { if (a === "data-hydrated") mkElHydrated[idx] = v === "1"; },
+      removeAttribute: () => {},
+      querySelectorAll: () => []
+    });
+    const mkElHydrated = [false, false];
+    lhtVm.elements.preview.children = [mkLazyEl(0), mkLazyEl(1)];
+    vm.runInContext(`pendingObserveIndices.add(0);`, lhtVm.sb);
+    const pFlush1 = lhtVm.sb.flushObservedLazyBlocks(1);
+    const tok1 = vm.runInContext("activeLazyHydrationToken", lhtVm.sb);
+    // Simulate note switch / re-render while flush 1 is suspended at worker.renderBlocks
+    lhtVm.sb.resetPreviewBlockObserver();
+    vm.runInContext(`renderSequence = 2; pendingObserveIndices.add(1);`, lhtVm.sb);
+    const pFlush2 = lhtVm.sb.flushObservedLazyBlocks(2);
+    const tok2 = vm.runInContext("activeLazyHydrationToken", lhtVm.sb);
+    // Resolve stale flush 1: its finally must NOT clear tok2!
+    vm.runInContext(`globalThis.__lhtResolvers[0]({ rendered: [] });`, lhtVm.sb);
+    await pFlush1;
+    const tokAfterFlush1Finally = vm.runInContext("activeLazyHydrationToken", lhtVm.sb);
+    vm.runInContext(`pendingObserveIndices.add(0); scheduleLazyBlockFlush();`, lhtVm.sb);
+    const workerCallsBeforeResolve2 = vm.runInContext("globalThis.__lhtWorkerCalls", lhtVm.sb);
+    vm.runInContext(`globalThis.__lhtResolvers[1]({ rendered: [{ index: 1, hash: "h1", rawHtml: "<p>B1</p>" }] });`, lhtVm.sb);
+    await pFlush2;
+    const tokAfterFlush2Finally = vm.runInContext("activeLazyHydrationToken", lhtVm.sb);
+    lazyHydrationTokenOk =
+      tok1 > 0 &&
+      tok2 > tok1 &&
+      tokAfterFlush1Finally === tok2 &&
+      workerCallsBeforeResolve2 === 2 &&
+      tokAfterFlush2Finally === 0;
+
+    // 12J. B2 Concurrent Export Serialization & Full Mermaid/MathJax Completion
+    const b2cBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b2cVm = bootIdbSandbox({}, createMockIndexedDb(b2cBacking));
+    for (let i = 0; i < 60 && !b2cVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    let concurrentTypesetOverlap = false;
+    let activeTypesetCalls = 0;
+    let resolveTypesetYield = null;
+    let firstTypesetPaused = false;
+    let renderedMermaidCount = 0;
+
+    const host0 = {
+      tagName: "SPAN", _mjx: false,
+      getAttribute: a => (a === "data-tex" ? "a+b" : null),
+      classList: { contains: () => false },
+      appendChild: () => {},
+      querySelector: function(sel) { return sel === "mjx-container" && this._mjx ? {} : null; },
+      querySelectorAll: function() { return this._mjx ? [{ tagName: "MJX-CONTAINER", querySelectorAll: () => [] }] : []; }
+    };
+    const host1 = {
+      tagName: "SPAN", _mjx: false,
+      getAttribute: a => (a === "data-tex" ? "c+d" : null),
+      classList: { contains: () => false },
+      appendChild: () => {},
+      querySelector: function(sel) { return sel === "mjx-container" && this._mjx ? {} : null; },
+      querySelectorAll: function() { return this._mjx ? [{ tagName: "MJX-CONTAINER", querySelectorAll: () => [] }] : []; }
+    };
+    const mmdCardPrev = {
+      _done: false,
+      _view: "svg",
+      setAttribute: (a, v) => { if (a === "data-mermaid-done") mmdCardPrev._done = v === "1"; if (a === "data-view") mmdCardPrev._view = v; },
+      getAttribute: a => (a === "data-mermaid-done" ? (mmdCardPrev._done ? "1" : null) : null),
+      querySelector: sel => {
+        if (sel === ".mermaid-source code") return { textContent: "graph LR\nA-->B" };
+        if (sel === ".mermaid-viewport") return { innerHTML: "", appendChild: () => {} };
+        return null;
+      }
+    };
+    const mmdCardTail = {
+      _done: false,
+      _view: "svg",
+      setAttribute: (a, v) => { if (a === "data-mermaid-done") mmdCardTail._done = v === "1"; if (a === "data-view") mmdCardTail._view = v; },
+      getAttribute: a => (a === "data-mermaid-done" ? (mmdCardTail._done ? "1" : null) : null),
+      querySelector: sel => {
+        if (sel === ".mermaid-source code") return { textContent: "graph LR\nC-->D" };
+        if (sel === ".mermaid-viewport") return { innerHTML: "", appendChild: () => {} };
+        return null;
+      }
+    };
+    const prevHydratedBlock = {
+      isConnected: true, innerHTML: "", style: {}, _hydrated: true, _mathDone: false,
+      getAttribute: a => (a === "data-hydrated" ? (prevHydratedBlock._hydrated ? "1" : "0") : (a === "data-math-done" ? (prevHydratedBlock._mathDone ? "1" : null) : null)),
+      setAttribute: (a, v) => { if (a === "data-hydrated") prevHydratedBlock._hydrated = v === "1"; if (a === "data-math-done") prevHydratedBlock._mathDone = v === "1"; },
+      removeAttribute: a => { if (a === "data-math-done") prevHydratedBlock._mathDone = false; },
+      querySelectorAll: sel => {
+        if (sel.includes("math-display")) return [host0];
+        if (sel.includes("mermaid-card")) return mmdCardPrev._done ? [] : [mmdCardPrev];
+        return [];
+      }
+    };
+    const tailLazyBlock = {
+      isConnected: true, innerHTML: "", style: {}, _hydrated: false, _mathDone: false,
+      getAttribute: a => (a === "data-hydrated" ? (tailLazyBlock._hydrated ? "1" : "0") : (a === "data-math-done" ? (tailLazyBlock._mathDone ? "1" : null) : null)),
+      setAttribute: (a, v) => { if (a === "data-hydrated") tailLazyBlock._hydrated = v === "1"; if (a === "data-math-done") tailLazyBlock._mathDone = v === "1"; },
+      removeAttribute: a => { if (a === "data-math-done") tailLazyBlock._mathDone = false; },
+      querySelectorAll: sel => {
+        if (sel.includes("math-display")) return [host1];
+        if (sel.includes("mermaid-card")) return mmdCardTail._done ? [] : [mmdCardTail];
+        return [];
+      }
+    };
+    b2cVm.elements.preview.children = [prevHydratedBlock, tailLazyBlock];
+    b2cVm.elements.preview.querySelectorAll = sel => {
+      if (sel.includes("mermaid-card")) {
+        return [mmdCardPrev, mmdCardTail].filter(c => !c._done);
+      }
+      return [];
+    };
+    b2cVm.sb.window.mermaid = {
+      initialize: () => {},
+      render: async () => {
+        renderedMermaidCount++;
+        return { svg: "<svg><g></g></svg>" };
+      }
+    };
+    b2cVm.sb.mermaid = b2cVm.sb.window.mermaid;
+    b2cVm.sb.window.MathJax = {
+      typesetClear: () => {},
+      typesetPromise: async (batch) => {
+        if (activeTypesetCalls > 0) concurrentTypesetOverlap = true;
+        activeTypesetCalls++;
+        if (!firstTypesetPaused) {
+          firstTypesetPaused = true;
+          await new Promise(res => { resolveTypesetYield = res; });
+        }
+        batch.forEach(h => { h._mjx = true; });
+        activeTypesetCalls--;
+      }
+    };
+    b2cVm.sb.MathJax = b2cVm.sb.window.MathJax;
+    vm.runInContext(`
+      renderSequence = 1;
+      currentDocBlocks = [
+        { key: "k0", hash: "h0", raw: "$a+b$", startLine: 0, endLine: 0 },
+        { key: "k1", hash: "h1", raw: "$c+d$", startLine: 2, endLine: 2 }
+      ];
+      pendingObserveIndices.add(0);
+    `, b2cVm.sb);
+    // Start lazy hydration (it will skip block 0's HTML hydration since already hydrated? Wait: let's ensure block 0 is hydrated by flushObservedLazyBlocks itself!)
+    prevHydratedBlock._hydrated = false;
+    const pLazy = b2cVm.sb.flushObservedLazyBlocks(1);
+    for (let i = 0; i < 10 && !resolveTypesetYield; i++) await new Promise(r => setTimeout(r, 5));
+    const pExport = b2cVm.sb.materializeAllPreviewBlocksForExport();
+    // Release the paused MathJax call inside flushObservedLazyBlocks
+    if (resolveTypesetYield) resolveTypesetYield();
+    await Promise.all([pLazy, pExport]);
+    b2ConcurrentExportOk =
+      !concurrentTypesetOverlap &&
+      prevHydratedBlock._hydrated === true &&
+      prevHydratedBlock._mathDone === true &&
+      tailLazyBlock._hydrated === true &&
+      tailLazyBlock._mathDone === true &&
+      mmdCardPrev._done === true &&
+      mmdCardTail._done === true &&
+      renderedMermaidCount === 2;
+
+    // 12K. B1 Legacy Encrypted Upgrade Chain (S1 !keyCheck/!cipherSha256 -> unchanged S2 P1 -> rotated S3 P2 -> restore S1 P1)
+    const legUpBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const legUpVm = bootIdbSandbox({}, createMockIndexedDb(legUpBacking));
+    for (let i = 0; i < 60 && !legUpVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    legUpVm.sb.window.crypto = nodeWebCrypto;
+    legUpVm.sb.crypto = nodeWebCrypto;
+    legUpVm.sb.Buffer = Buffer;
+    if (typeof btoa === "function") legUpVm.sb.btoa = btoa;
+    if (typeof atob === "function") legUpVm.sb.atob = atob;
+    const legUpB = legUpVm.sb.window.__clarityBackup;
+    const legUpFld = legUpVm.sb.createFolder("LegacyChain");
+    const legUpNote = legUpVm.sb.createNote(legUpFld.id, { title: "LegacyNote", titleManual: true, content: "LEGACY_CHAIN_PLAINTEXT" });
+    await legUpVm.sb.window.__waitStorageIdle();
+    const legUpProv = legUpB.createMemoryBackupProvider("mem-leg-up", "Mem Leg Up");
+    await legUpProv.connect();
+
+    const legUpSha = await legUpB.sha256Hex("LEGACY_CHAIN_PLAINTEXT");
+    const legUpPath = "notes/LegacyChain/LegacyNote.md.enc";
+    const legUpP1Cipher = await legUpB.encryptBackupText("LEGACY_CHAIN_PLAINTEXT", "P1");
+    const legUpS1Manifest = {
+      schemaVersion: 1,
+      appVersion: "6.1.0",
+      snapshotId: "20260101-000001",
+      timestamp: Date.now() - 10000,
+      reason: "manual",
+      encrypted: true,
+      workspace: {
+        activeFolderId: legUpFld.id,
+        activeNoteId: legUpNote.id,
+        ui: {},
+        folders: [{ id: legUpFld.id, name: "LegacyChain", order: 0, parentId: null }]
+      },
+      notes: [{
+        id: legUpNote.id,
+        folderId: legUpFld.id,
+        title: "LegacyNote",
+        titleManual: true,
+        kind: "text-note",
+        sourceFileName: "",
+        order: 0,
+        createdAt: legUpNote.createdAt,
+        updatedAt: legUpNote.updatedAt,
+        size: Buffer.byteLength("LEGACY_CHAIN_PLAINTEXT", "utf8"),
+        sha256: legUpSha,
+        path: legUpPath,
+        deleted: false
+      }]
+    };
+    await legUpProv.writeFile(legUpPath, legUpP1Cipher);
+    await legUpProv.writeFile(`snapshots/${legUpS1Manifest.snapshotId}.json`, JSON.stringify(legUpS1Manifest));
+    await legUpProv.writeFile("manifest.json", JSON.stringify(legUpS1Manifest));
+
+    // S2: unchanged backup under P1 stamps cipherSha256 and preserves legacy history/<sha256>.md.enc
+    const legUpS2 = await legUpB.runIncrementalBackup(legUpProv, { reason: "manual", encrypted: true, passphrase: "P1" });
+    const legUpHistExistsAfterS2 = (await legUpProv.readFile(`history/${legUpSha}.md.enc`)) !== null;
+    // S3: rotated passphrase P2 overwrites active file
+    const legUpS3 = await legUpB.runIncrementalBackup(legUpProv, { reason: "manual", encrypted: true, passphrase: "P2" });
+    // Mutate local workspace, then restore legacy S1 with P1
+    legUpVm.sb.saveNoteContent(legUpNote.id, "LOCAL_MUTATION");
+    await legUpVm.sb.window.__waitStorageIdle();
+    await legUpB.restoreFromBackupSnapshot(legUpProv, legUpS1Manifest, { mode: "replace", passphrase: "P1", skipSafetyBackup: true });
+    await legUpVm.sb.window.__waitStorageIdle();
+    const restoredS1Plain = await legUpVm.sb.getNoteContentAsync(legUpNote.id);
+    // Also confirm S3 restores cleanly with P2
+    await legUpB.restoreFromBackupSnapshot(legUpProv, legUpS3.manifest, { mode: "replace", passphrase: "P2", skipSafetyBackup: true });
+    await legUpVm.sb.window.__waitStorageIdle();
+    const restoredS3Plain = await legUpVm.sb.getNoteContentAsync(legUpNote.id);
+
+    b1LegacyUpgradeChainOk =
+      legUpS2.unchangedCount === 1 &&
+      legUpS2.writtenCount === 0 &&
+      Boolean(legUpS2.manifest.notes[0] && legUpS2.manifest.notes[0].cipherSha256) &&
+      legUpHistExistsAfterS2 &&
+      legUpS3.writtenCount === 1 &&
+      restoredS1Plain === "LEGACY_CHAIN_PLAINTEXT" &&
+      restoredS3Plain === "LEGACY_CHAIN_PLAINTEXT";
+
+    // 12L. B2 Find / Export Serialization (overlapping runFindInPreview + materializeAllPreviewBlocksForExport)
+    const b2fBacking = { stores: new Map(), keyPaths: new Map(), contentGets: [], failOpen: false, failPutOnce: false };
+    const b2fVm = bootIdbSandbox({}, createMockIndexedDb(b2fBacking));
+    for (let i = 0; i < 60 && !b2fVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const mkFindHost = tex => ({
+      tagName: "SPAN",
+      _mjx: false,
+      getAttribute: a => (a === "data-tex" ? tex : null),
+      classList: { contains: () => false },
+      appendChild: () => {},
+      querySelector: function(sel) { return sel === "mjx-container" && this._mjx ? {} : null; },
+      querySelectorAll: function() { return this._mjx ? [{ tagName: "MJX-CONTAINER", querySelectorAll: () => [] }] : []; }
+    });
+    const findHostsB1 = Array.from({ length: 4 }, (_, idx) => mkFindHost(`x_${idx}`));
+    const findHostsB2 = Array.from({ length: 4 }, (_, idx) => mkFindHost(`y_${idx}`));
+    const findMmdCard = {
+      _done: false,
+      setAttribute: (a, v) => { if (a === "data-mermaid-done") findMmdCard._done = v === "1"; },
+      getAttribute: a => (a === "data-mermaid-done" ? (findMmdCard._done ? "1" : null) : null),
+      querySelector: sel => {
+        if (sel === ".mermaid-source code") return { textContent: "graph LR\nX-->Y" };
+        if (sel === ".mermaid-viewport") return { innerHTML: "", appendChild: () => {} };
+        return null;
+      }
+    };
+    const mkFindBlock = (hosts, withMermaid) => {
+      const blk = {
+        isConnected: true,
+        innerHTML: "",
+        style: {},
+        _hydrated: false,
+        _mathDone: false,
+        getAttribute: a => {
+          if (a === "data-hydrated") return blk._hydrated ? "1" : "0";
+          if (a === "data-math-done") return blk._mathDone ? "1" : null;
+          return null;
+        },
+        setAttribute: (a, v) => {
+          if (a === "data-hydrated") blk._hydrated = v === "1";
+          if (a === "data-math-done") blk._mathDone = v === "1";
+        },
+        removeAttribute: a => {
+          if (a === "data-math-done") blk._mathDone = false;
+        },
+        querySelectorAll: sel => {
+          if (sel.includes("math-display")) return hosts;
+          if (sel.includes("mermaid-card")) return (withMermaid && !findMmdCard._done) ? [findMmdCard] : [];
+          return [];
+        }
+      };
+      return blk;
+    };
+    const findBlk0 = mkFindBlock([], false);
+    findBlk0._hydrated = true;
+    findBlk0._mathDone = true;
+    const findBlk1 = mkFindBlock(findHostsB1, true);
+    const findBlk2 = mkFindBlock(findHostsB2, false);
+    const resetFindBlocks = () => {
+      findBlk1._hydrated = false;
+      findBlk1._mathDone = false;
+      findBlk2._hydrated = false;
+      findBlk2._mathDone = false;
+      findMmdCard._done = false;
+      findHostsB1.forEach(h => { h._mjx = false; });
+      findHostsB2.forEach(h => { h._mjx = false; });
+    };
+    b2fVm.elements.preview.children = [findBlk0, findBlk1, findBlk2];
+    b2fVm.elements.preview.querySelectorAll = sel => {
+      if (sel.includes("mermaid-card")) return findMmdCard._done ? [] : [findMmdCard];
+      return [];
+    };
+    b2fVm.sb.NodeFilter = { SHOW_TEXT: 4, FILTER_REJECT: 2, FILTER_ACCEPT: 1 };
+    b2fVm.sb.document.createTreeWalker = () => ({ nextNode: () => null });
+    b2fVm.sb.window.mermaid = {
+      initialize: () => {},
+      render: async () => ({ svg: "<svg><g></g></svg>" })
+    };
+    b2fVm.sb.mermaid = b2fVm.sb.window.mermaid;
+
+    let findActiveTypeset = 0;
+    let findMaxConcurrentMathJax = 0;
+    let pauseNextTypeset = false;
+    let resolvePausedFindTypeset = null;
+    b2fVm.sb.window.MathJax = {
+      typesetClear: () => {},
+      typesetPromise: async batch => {
+        findActiveTypeset++;
+        if (findActiveTypeset > findMaxConcurrentMathJax) findMaxConcurrentMathJax = findActiveTypeset;
+        if (pauseNextTypeset) {
+          pauseNextTypeset = false;
+          await new Promise(res => { resolvePausedFindTypeset = res; });
+        } else {
+          await Promise.resolve();
+        }
+        batch.forEach(h => { h._mjx = true; });
+        findActiveTypeset--;
+      }
+    };
+    b2fVm.sb.MathJax = b2fVm.sb.window.MathJax;
+    vm.runInContext(`
+      renderSequence = 1;
+      currentDocContent = "Intro\\n\\nTARGET_FIND_TOKEN $x_0$\\n\\nTARGET_FIND_TOKEN $y_0$";
+      currentDocBlocks = [
+        { key: "fk0", hash: "fh0", raw: "Intro", startLine: 0, endLine: 0 },
+        { key: "fk1", hash: "fh1", raw: "TARGET_FIND_TOKEN $x_0$", startLine: 2, endLine: 2 },
+        { key: "fk2", hash: "fh2", raw: "TARGET_FIND_TOKEN $y_0$", startLine: 4, endLine: 4 }
+      ];
+    `, b2fVm.sb);
+
+    // Phase A: immediate overlap (runFindInPreview followed synchronously by materializeAllPreviewBlocksForExport)
+    resetFindBlocks();
+    b2fVm.sb.runFindInPreview("TARGET_FIND_TOKEN", false);
+    await b2fVm.sb.materializeAllPreviewBlocksForExport();
+    const phaseAOk =
+      findMaxConcurrentMathJax === 1 &&
+      findBlk1._hydrated &&
+      findBlk1._mathDone &&
+      findBlk2._hydrated &&
+      findBlk2._mathDone &&
+      findMmdCard._done &&
+      findHostsB1.every(h => h._mjx) &&
+      findHostsB2.every(h => h._mjx);
+
+    // Phase B: mid-flight overlap (runFindInPreview paused inside batch 1 of 6, then export starts and aborts batch 2)
+    resetFindBlocks();
+    findMaxConcurrentMathJax = 0;
+    pauseNextTypeset = true;
+    resolvePausedFindTypeset = null;
+    b2fVm.sb.runFindInPreview("TARGET_FIND_TOKEN", false);
+    for (let i = 0; i < 20 && !resolvePausedFindTypeset; i++) await Promise.resolve();
+    const pausedBeforeExport = Boolean(resolvePausedFindTypeset) && findActiveTypeset === 1;
+    const pExportMidFlight = b2fVm.sb.materializeAllPreviewBlocksForExport();
+    await Promise.resolve();
+    await Promise.resolve();
+    const noOverlapWhilePaused = findMaxConcurrentMathJax === 1 && findActiveTypeset === 1;
+    if (resolvePausedFindTypeset) resolvePausedFindTypeset();
+    await pExportMidFlight;
+
+    b2FindExportSerializationOk =
+      phaseAOk &&
+      pausedBeforeExport &&
+      noOverlapWhilePaused &&
+      findMaxConcurrentMathJax === 1 &&
+      findBlk1._hydrated &&
+      findBlk1._mathDone &&
+      findBlk2._hydrated &&
+      findBlk2._mathDone &&
+      findMmdCard._done &&
+      findHostsB1.every(h => h._mjx) &&
+      findHostsB2.every(h => h._mjx);
   })();
 
   // Settle async import assertions from Suite 23 & Suite 25 cleanly
-  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise, faz5Promise, iter6Promise]).then(() => {
+  // --- SUITE: macOS Tahoe Parity + Blue Theme, No Editor-Only, No AI Repair UI, 3s Tooltips, Deduplication & Handle Write-Back ---
+  let dedupAndHandleOk = false;
+  const dedupHandlePromise = (async () => {
+    const mockIdb = createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] });
+    const dhVm = bootIdbSandbox({}, mockIdb);
+    for (let i = 0; i < 60 && !dhVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const fMath = dhVm.sb.createFolder("Math");
+    const fOther = dhVm.sb.createFolder("Physics");
+    const wrotePayloads = [];
+    const mockFileHandle = {
+      kind: "file",
+      name: "lecture.md",
+      queryPermission: async () => "granted",
+      createWritable: async () => ({
+        write: async (txt) => { wrotePayloads.push(txt); },
+        close: async () => {}
+      })
+    };
+    const fileV1 = { name: "lecture.md", type: "text/markdown", size: 12, text: async () => "# V1\n\nBody1" };
+    await dhVm.sb.importMarkdownFiles([{ file: fileV1, relativePath: "lecture.md", handle: mockFileHandle }], { folderId: fMath.id });
+    const fileV2 = { name: "lecture.md", type: "text/markdown", size: 16, text: async () => "# V2\n\nBody2" };
+    await dhVm.sb.importMarkdownFiles([{ file: fileV2, relativePath: "lecture.md" }], { folderId: fMath.id });
+    const mathNotes = dhVm.sb.getWorkspaceState().notes.filter(n => n.folderId === fMath.id);
+    const sameFolderDedupOk = mathNotes.length === 1 && dhVm.elements.input.value.includes("Body2");
+
+    await dhVm.sb.importMarkdownFiles([{ file: fileV1, relativePath: "lecture.md" }], { folderId: fOther.id });
+    const totalNotesOk = dhVm.sb.getWorkspaceState().notes.length === 2;
+
+    dhVm.sb.saveNoteContent(mathNotes[0].id, "# V3 Edited");
+    await dhVm.sb.window.__waitStorageIdle();
+    await new Promise(r => setTimeout(r, 25));
+    const handlePersistedInIdb = mockIdb.backing.stores.get("handles").has("note:" + mathNotes[0].id);
+    const writeBackOk = handlePersistedInIdb && wrotePayloads.includes("# V3 Edited");
+
+    // Draft save-location prompt via showSaveFilePicker when leaving a newly created non-empty draft
+    const draftSavedChunks = [];
+    dhVm.sb.window.showSaveFilePicker = async () => ({
+      kind: "file",
+      name: "MySavedDraft.md",
+      queryPermission: async () => "granted",
+      createWritable: async () => ({
+        write: async (txt) => { draftSavedChunks.push(txt); },
+        close: async () => {}
+      })
+    });
+    const draftNote = dhVm.sb.createNewNoteDirectly(fMath.id);
+    dhVm.elements.input.value = "# My Draft Heading\n\nBody to save externally.";
+    await dhVm.sb.selectNote(mathNotes[0].id);
+    const syncedDraftMeta = dhVm.sb.getWorkspaceState().notes.find(n => n.id === draftNote.id);
+    const draftPromptOk = Boolean(
+      draftNote.needsSaveLocation === true &&
+      draftSavedChunks.includes("# My Draft Heading\n\nBody to save externally.") &&
+      syncedDraftMeta &&
+      syncedDraftMeta.needsSaveLocation === false &&
+      syncedDraftMeta.title === "MySavedDraft.md"
+    );
+
+    dedupAndHandleOk = sameFolderDedupOk && totalNotesOk && writeBackOk && draftPromptOk;
+  })();
+
+  return Promise.all([importCheckPromise, quotaImportPromise, texResetCheckPromise, faz1IdbPromise, faz2Promise, faz4Promise, faz5Promise, iter6Promise, dedupHandlePromise]).then(async () => {
     test("Unsupported binary (.png / NUL-byte) files are rejected without phantom folder creation", binRejectedOk);
     test("importMarkdownFiles stores .md and .txt files into chosen folder with sourceFileName and content", mdImportedOk);
     test("importMarkdownFiles under QuotaExceededError rolls back failed note and phantom auto-created folder cleanly", singleQuotaImportOk);
@@ -3379,11 +4044,89 @@ function runAllTests(htmlFilePath) {
     test("B3: extractHeadingsFromBlocks & applyPrecomputedHeadingIdsToBlock align mixed HTML/Markdown, Setext, quote/list, collisions, reservedAppIds, and .think-body via weighted LCS", b3ExtractAndLcsOk);
     test("B3: getCleanExportHtml preserves live cachedOutlineEntries and serialized workerCode compiles cleanly", b3ExportAndWorkerCompileOk);
     test("B1: Two-phase runIncrementalBackup archives prev.path before write/delete on rename/move and Alpha-delete/Beta-rename-to-Alpha", b1TwoPhaseBackupOk);
+    test("B1: Passphrase rotation re-encrypts unchanged notes, resolves cipherSha256 history without collision, supports legacy fallback, and rejects 0-note wrong passphrase", b1PassphraseRotationOk);
+    test("B1: Legacy encrypted snapshot (!keyCheck/!cipherSha256) remains restorable after unchanged S2 upgrade and rotated S3", b1LegacyUpgradeChainOk);
     test("B2: materializeAllPreviewBlocksForExport typesets MathJax formulas inside lazy offscreen blocks", b2ExportMathJaxOk);
+    test("B2: materializeAllPreviewBlocksForExport serializes behind active lazy hydration and renders remaining Mermaid cards without MathJax overlap", b2ConcurrentExportOk);
+    test("B2: runFindInPreview background enhancement serializes with materializeAllPreviewBlocksForExport without concurrent MathJax overlap", b2FindExportSerializationOk);
+    test("B3/Faz3: Lazy hydration invocation token prevents stale sequence finally() from clearing active lock", lazyHydrationTokenOk);
     test("B4: Web Worker syncDoc falls back cleanly to full blocksMeta when expectedBaseSeq lags behind curStateSeq", b4WorkerDiffGuardOk);
     test("B5: normalizeWorkspaceState preserves valid nested subfolder parentId while breaking self-loops, cycles, and dangling links", b5NestedFolderPersistOk);
     test("B6: >262KB async persistActiveEditorContent discards stale writes after clearNote() and never short-circuits flushActiveNoteSave(true)", b6LargeNoteRaceOk);
     test("A1–A6: ZIP traversal/cap rejection, safe IDs & PBKDF2 iter clamp, 0 retention preserved, unbounded Find hydration, deleted macro re-typeset, and Drive HTTPS Location check", a1ToA6HardeningOk);
+
+    // --- SUITE: macOS Tahoe Parity (3-Stage Sidebar, Reader-First, View Mode, Theme, Zoom, i18n, Swipe) ---
+    const tahoeVm = bootWorkspaceSandbox({});
+    const fTahoe = tahoeVm.sandbox.createFolder("Work");
+    const nOne = tahoeVm.sandbox.createNote(fTahoe.id, { content: "# First\n\nAlpha", select: true });
+    const nTwo = tahoeVm.sandbox.createNote(fTahoe.id, { content: "# Second\n\nBeta", select: true });
+
+    // 1. 3-Stage Sidebar cycle: all-open -> notes-only -> collapsed -> all-open
+    const s0 = tahoeVm.sandbox.getSidebarMode();
+    tahoeVm.sandbox.toggleLibrarySidebar();
+    const s1 = tahoeVm.sandbox.getSidebarMode();
+    tahoeVm.sandbox.toggleLibrarySidebar();
+    const s2 = tahoeVm.sandbox.getSidebarMode();
+    tahoeVm.sandbox.toggleLibrarySidebar();
+    const s3 = tahoeVm.sandbox.getSidebarMode();
+    const threeStageSidebarOk = s0 === "all-open" && s1 === "notes-only" && s2 === "collapsed" && s3 === "all-open";
+
+    // 2. View Mode layouts (Reader <-> Split only; legacy 'editor' -> 'split') + Reader-first reset on createNewNoteDirectly / selectNote
+    tahoeVm.sandbox.setEditorLayout("split", { persist: true });
+    const splitOk = tahoeVm.elements.wrap.classList.contains("reading-only") === false &&
+                    tahoeVm.elements.wrap.classList.contains("editor-only") === false;
+    tahoeVm.sandbox.setEditorLayout("editor", { persist: true });
+    const legacyEditorToSplitOk = tahoeVm.sandbox.getEditorLayout() === "split" &&
+                                  tahoeVm.elements.wrap.classList.contains("reading-only") === false &&
+                                  tahoeVm.elements.wrap.classList.contains("editor-only") === false;
+    tahoeVm.elements.previewShell.scrollTop = 450;
+    await tahoeVm.sandbox.selectNote(nOne.id);
+    const readerFirstOnSelectOk = tahoeVm.elements.wrap.classList.contains("reading-only") === true &&
+                                  tahoeVm.elements.previewShell.scrollTop === 0;
+    tahoeVm.sandbox.setEditorLayout("reader", { persist: true });
+    tahoeVm.sandbox.createNewNoteDirectly(fTahoe.id);
+    const splitFocusedOnNewOk = tahoeVm.elements.wrap.classList.contains("reading-only") === false;
+
+    // 3. Smooth zoom bounds + Language switcher + Theme Auto/Light/Dark
+    tahoeVm.sandbox.adjustDocZoom(0.24);
+    const zoomInVal = parseFloat(tahoeVm.storageData.clarityPadFontScale);
+    tahoeVm.sandbox.resetDocZoom();
+    const zoomResetVal = parseFloat(tahoeVm.storageData.clarityPadFontScale);
+    tahoeVm.sandbox.setAppLanguage("tr");
+    const trLabel = tahoeVm.sandbox.t("folders");
+    tahoeVm.sandbox.setAppLanguage("de");
+    const deLabel = tahoeVm.sandbox.t("folders");
+    tahoeVm.sandbox.setAppLanguage("en");
+    tahoeVm.sandbox.setThemePreference("dark");
+    const darkOn = tahoeVm.sandbox.document.body.classList.contains("dark");
+    tahoeVm.sandbox.setThemePreference("light");
+    const lightOff = !tahoeVm.sandbox.document.body.classList.contains("dark");
+
+    const polishContractsOk =
+      !html.includes("--folder-gold") &&
+      html.includes("--folder-blue: #3584F2;") &&
+      html.includes("--folder-blue: #60A5FA;") &&
+      !html.includes('id="viewModeMenu"') &&
+      !html.includes('id="settingsAiRepairBtn"') &&
+      !html.includes('id="emptyNoteOpenEditorBtn"') &&
+      html.includes("background: transparent;") &&
+      !html.includes("toggle-ai-repair") &&
+      !html.includes("layout-editor") &&
+      tahoeVm.sandbox.getWorkspaceState().ui.strictMarkdownMode === true &&
+      vm.runInContext("TOOLTIP_DELAY_MS", tahoeVm.sandbox) === 3000 &&
+      html.includes('<circle cx="4.5" cy="6" r="1.25"') &&
+      html.includes('z-index: 1200;') &&
+      dedupAndHandleOk;
+
+    test("macOS Tahoe parity: 3-stage sidebar, Reader<->Split only, New Note direct Split+Focus, blue theme, parallel outline, 3s tooltip, lightbox z-index, deduplicated .md import & save-back, and TR/DE/EN i18n work deterministically",
+      threeStageSidebarOk && splitOk && legacyEditorToSplitOk && readerFirstOnSelectOk && splitFocusedOnNewOk &&
+      Math.abs(zoomInVal - 1.24) < 0.01 && zoomResetVal === 1 &&
+      trLabel === "Klasörler" && deLabel === "Ordner" && darkOn && lightOff &&
+      polishContractsOk &&
+      html.includes("note-swipe-delete-btn") && !html.includes("note-swipe-share-btn") &&
+      html.includes('href="https://github.com/Akifulutas/claritypad/tree/main/macos"'),
+      `s=${s0}/${s1}/${s2}/${s3}, split=${splitOk}, leg=${legacyEditorToSplitOk}, sel=${readerFirstOnSelectOk}, new=${splitFocusedOnNewOk}, zoom=${zoomInVal}/${zoomResetVal}, lang=${trLabel}/${deLabel}, dark=${darkOn}/${lightOff}, polish=${polishContractsOk}, dedupHandle=${dedupAndHandleOk}`
+    );
 
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);

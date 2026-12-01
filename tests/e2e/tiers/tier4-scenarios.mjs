@@ -12,7 +12,7 @@ export function buildTier4Tests({ fixturesDir }) {
       id: 'T4-01',
       tier: 4,
       feature: 'F1,F2,F3,F6,F7',
-      title: 'AI Research Math Notebook (Bare LaTeX, <think>, Math Align, .tex export & reload)',
+      title: 'AI Research Math Notebook (Explicit Math, <think>, Math Align, .tex export & reload)',
       async run({ app }) {
         await app.open('/');
         await app.requireVisible('#workspaceEmptyState', 'Initial clean empty state');
@@ -166,12 +166,12 @@ export function buildTier4Tests({ fixturesDir }) {
         await app.page.insertText('target');
         await app.page.waitFor(() => {
           const txt = document.getElementById('findCount')?.textContent || '';
-          return /^1 \/ 3/.test(txt);
-        }, { timeoutMs: 2500, label: 'Find count 1 / 3' });
+          return /^1\/3/.test(txt);
+        }, { timeoutMs: 2500, label: 'Find count 1/3' });
 
         await app.pressShortcut('Enter');
         const nextCount = await app.page.evaluate(() => document.getElementById('findCount')?.textContent?.trim() || '');
-        assert.equal(nextCount, '2 / 3');
+        assert.equal(nextCount, '2/3');
 
         await app.pressShortcut('Ctrl+E');
         await app.page.dblclickSelector('#preview h2[id*="section-3"]');
@@ -243,7 +243,8 @@ export function buildTier4Tests({ fixturesDir }) {
         }
         await app.createFolder('Ideas');
         await app.selectFolder('Field Notes');
-        await app.pressShortcut('Ctrl+E');
+        const alreadyReading = await app.page.evaluate(() => document.getElementById('wrap')?.classList.contains('reading-only') || false);
+        if (!alreadyReading) await app.pressShortcut('Ctrl+E');
 
         const mobileCheck = await app.page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > window.innerWidth,

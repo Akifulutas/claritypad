@@ -18,3 +18,13 @@ yarn-error.log*
 run_tests.js
 run_full_tests.js
 test.txt
+
+# macOS / Xcode build artifacts
+DerivedData/
+build/
+.build/
+*.xcuserstate
+xcuserdata/
+*.app
+*.dmg
+*.ipa

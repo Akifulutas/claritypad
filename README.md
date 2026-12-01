@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Liquid%20Glass%20Math%20Note%20Icon.png" width="96" height="96" alt="ClarityPad App Icon" />
+  <img src="Minimal%20Fraction%20Document%20Icon.png" width="96" height="96" alt="ClarityPad App Icon" />
 </p>
 
 # ClarityPad 🖋️📐
@@ -8,9 +8,25 @@
 > Built with 2026 Liquid Glass UI, Anti-AI Slop design principles, folder-organized local storage, Mermaid diagram rendering, syntax highlighting, and comprehensive unit + headless Chromium E2E test suites. Instantly stores `.md` files and text notes in folders while converting messy AI formulas, bare LaTeX commands, and mangled tables into publication-quality documents.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Design: Liquid Glass](https://img.shields.io/badge/Design-Liquid%20Glass%20UI-blueviolet.svg)](design.md)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero%20Build-success.svg)](#features)
+[![Design: Tahoe Liquid Glass](https://img.shields.io/badge/Design-Apple%20Notes%20Tahoe-blue.svg)](design.md)
+[![Platforms: Web & macOS](https://img.shields.io/badge/Platforms-Web%20%2B%20macOS%2013--26-success.svg)](#choose-edition)
+[![Zero Build Web](https://img.shields.io/badge/Web-Zero%20Build-success.svg)](#option-1-web)
 [![Privacy First](https://img.shields.io/badge/Privacy-100%25%20Local-purple.svg)](#privacy)
+
+---
+
+## 💻 Choose Your Edition: Website vs Native macOS App {#choose-edition}
+
+ClarityPad now ships two editions under the same repository with matching Apple Notes macOS 26 Tahoe design harmony, Adaptive Light & Dark **Minimal Fraction Document** icons, English / Türkçe / Deutsch localization, and Reader-First ergonomics:
+
+| Feature | **Option 1 — Web App (`index.html`)** | **Option 2 — Native macOS App (`macos/`)** |
+| :--- | :--- | :--- |
+| **Runtime** | Any modern browser / GitHub Pages (Zero build) | Native SwiftUI + AppKit (macOS 13–26 Tahoe) |
+| **3-Column Tahoe Chrome** | Edge-to-top `#1E1E20` / `#232326` / `#1E1E1E` (`#ECECEE` / `#F3F3F5` / `#FFFFFF` Light), `36px` glass pills, calm cerulean blue folders | `52pt` unified toolbar traffic lights, `36px` Liquid Glass controls, 3-stage sidebar (`Cmd+\`), calm cerulean blue folders |
+| **Storage Engine** | Local IndexedDB (1,000+ notes) + File Handle in-place save-back + Local Folder / ZIP / Opt-in Drive backup | Zero-copy in-place `.md` file editing (edits save back directly to original files; Finder Spacebar Quick Look via `ClarityPadQuickLook.appex`) |
+| **Math, Diagrams & Search** | MathJax + Mermaid v11 + highlight.js + Compact `Find in note…` + `Contents` drawer | Native Markdown/Math engine + KaTeX/MathJax + Mermaid + Compact `Find in note…` + `Contents` drawer |
+| **View Modes & Navigation** | Reader-First + scroll-top reset, Single-click `Reader ↔ Split` (`Cmd+E`), smooth `Cmd+=`/`-`/`0` zoom, 3s header tooltips, trackpad swipe-to-delete | Reader-First + scroll-top reset, Single-click `Reader ↔ Split` (`Cmd+E`), smooth zoom, 3s tooltips, trackpad swipe-to-delete |
+| **Localization & Theme** | English / Türkçe / Deutsch + Auto / Light / Dark + Light/Dark adaptive icons | English / Türkçe / Deutsch Settings switcher + System / Light / Dark + live Dock `ClarityBrandIcon` |
 
 ---
 
@@ -41,13 +57,10 @@ When working with technical notes, `.md` textbooks, or mathematical derivations 
   - Ultra-thin material physics: `backdrop-filter: blur(28px) saturate(190%)` with 1px specular light border glow and Law 4 double-nesting prohibition compliance.
   - Strict $H/2$ capsule geometry (`border-radius: 9999px` on all buttons, toggles, and badges) with zero native `<select>` dropdowns.
   - macOS 13pt desktop typography standard for crisp, compact readability.
-- 🧠 **Smart AI Math Auto-Detection & Matrix Recovery**:
-  - Automatically wraps bare LaTeX commands (`\alpha`, `\frac`, `\sum`, `\int`, `\operatorname{Attention}`, etc.) in proper math blocks.
-  - **Multi-Line Matrix & Aligned Systems**: Formats and preserves `pmatrix`, `bmatrix`, `vmatrix`, `array`, `align`, `gather`, and piecewise environments without corrupting rows into headings.
-  - Balances norms `||x - y|| <= ||x|| + ||y||` into proper `\lVert` and `\rVert` notation.
-  - Intelligently isolates currency amounts (`$15.50 and $3.00`) from math formulas.
-  - Formats piecewise `\begin{cases}` into clean LaTeX arrays.
-  - Translates unicode mathematical symbols (`→`, `←`, `≥`, `≤`, `≠`, `≈`, `∞`, `·`, `×`) into standard TeX.
+- 🧠 **Standard Markdown + Explicit LaTeX Math & Reasoning Cards**:
+  - Faithfully renders `$...$`, `$$...$$`, `\(...\)`, and `\[...\]` formulas via MathJax SVG with Left or Centered display alignment.
+  - **Multi-Line Matrix & Aligned Systems**: Supports `pmatrix`, `bmatrix`, `vmatrix`, `array`, `align`, `gather`, and `cases` inside math blocks cleanly.
+  - **Zero-False-Positive Currency Isolation**: Keeps real-world prices (`$15.50 and $3.00`) untouched as plain prose while rendering mathematical variables accurately.
 - 💡 **Full `.md` Reader, Mermaid Diagrams & AI Reasoning Blocks**:
   - **Mermaid Diagram Engine (`v11`)**: Automatically renders `flowchart`, `classDiagram`, `stateDiagram-v2`, `sequenceDiagram`, and `erDiagram` blocks into Light/Dark-synchronized SVGs with Source/Diagram toggle, Copy, SVG Download, and Fullscreen Pan/Zoom Lightbox.
   - **GitHub-Compatible Anchor Links & Outline Drawer**: Unicode-accurate slugification (including Turkish & German characters) makes Markdown Table of Contents links work smoothly alongside a toggleable `H1`–`H4` Document Outline with live scroll-spy.
@@ -85,17 +98,30 @@ When working with technical notes, `.md` textbooks, or mathematical derivations 
 
 ## 🚀 Quick Start
 
-### Option 1: Live Demo (GitHub Pages)
-Visit your published GitHub Pages deployment: **`https://akifulutas.github.io/claritypad`**
+### Option 1 — Web App (GitHub Pages or Zero-Setup Local HTML) {#option-1-web}
+Visit the hosted GitHub Pages deployment: **`https://akifulutas.github.io/claritypad`**
 
-### Option 2: Run Locally (Zero Setup)
-No build tools, bundlers, or servers required!
+Or run locally with zero build tools or servers:
 1. Clone this repository:
    ```bash
    git clone https://github.com/Akifulutas/claritypad.git
    cd claritypad
    ```
 2. Double-click `index.html` to open it in any modern browser (Safari, Chrome, Arc, Firefox, Edge).
+
+### Option 2 — Native macOS App (`macos/` — ClarityPad) {#option-2-macos}
+ClarityPad for macOS lives under [`macos/QuickMD/QuickMD.xcodeproj`](macos/QuickMD/QuickMD.xcodeproj) (supporting macOS 13.0–26 Tahoe):
+1. Open directly in Xcode:
+   ```bash
+   open macos/QuickMD/QuickMD.xcodeproj
+   ```
+2. Or build & run tests from the terminal:
+   ```bash
+   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+   ```
+
+*Attribution: The native macOS edition builds upon upstream [QuickMD (`b451c/quickmd`)](https://github.com/b451c/quickmd), distributed under the MIT License (`macos/LICENSE`).*
 
 ---
 
@@ -107,7 +133,7 @@ ClarityPad is **100% local by default** — zero telemetry, zero analytics, and 
 
 ## 🛡️ Yedekleme Nasıl Kurulur (Backup & Restore Setup)
 
-Open **More (`…`) → Backup** (or `Cmd / Ctrl + K` → **Backup & Restore**):
+Open **Settings (`⚙` / `Cmd / Ctrl + ,`) → Backup & Restore…** (or `Cmd / Ctrl + K` → **Backup & Restore**):
 
 1. **Local Folder (Chrome / Edge / Arc)**:
    - Select **Local Folder → Choose Folder** and pick a backup directory.
@@ -133,21 +159,27 @@ Open **More (`…`) → Backup** (or `Cmd / Ctrl + K` → **Backup & Restore**):
 
 ## 🧪 Automated Test Suites
 
-ClarityPad includes three zero-dependency automated suites:
+ClarityPad includes automated test suites covering both Web and Native macOS editions:
 
-1. **Unit & Node `vm` Integration Suite (`tests/test_claritypad.js` — 25+ Suites, 142 Assertions)**:
+1. **Web Unit & Node `vm` Integration Suite (`tests/test_claritypad.js` — 25+ Suites, 157 Assertions)**:
    ```bash
    npm test
    ```
-   Covers AI math repair, currency protection, SVG/XSS sanitization, CDN SRI pinning, IndexedDB 5-store schema & crash-safe migration, decoupled save & folder hierarchy import, atomic block splitting, incremental backup/retention/restore fidelity, and mocked Google Drive multipart/resumable/429/401 protocol flows.
+   Covers AI math repair, currency protection, SVG/XSS sanitization, CDN SRI pinning, IndexedDB 5-store schema & crash-safe migration, decoupled save & folder hierarchy import, atomic block splitting, incremental backup/retention/restore fidelity, mocked Google Drive flows, and 3-stage sidebar / Reader-First / zoom / Light+Dark icon / EN-TR-DE parity.
 
-2. **Headless Chromium E2E Suite (`tests/e2e/run.mjs` — 111 Tests across Tiers 1–4)**:
+2. **Web Headless Chromium E2E Suite (`tests/e2e/run.mjs` — 114 Tests across Tiers 1–4)**:
    ```bash
    node tests/e2e/run.mjs --tier=all
    ```
-   Exercises all features, boundary/security/XSS invariants, IndexedDB migration & fallback, virtualized sidebar, incremental block DOM reconciliation & `\newcommand` macro ordering, encrypted ZIP backup/restore round-trip, and opt-in Google Drive zero-call verification.
+   Exercises all features, boundary/security/XSS invariants, IndexedDB migration & fallback, virtualized sidebar, swipe-left Trash pill, compact Find capsule, Settings modal, incremental block DOM reconciliation & `\newcommand` macro ordering, encrypted ZIP backup/restore round-trip, and opt-in Google Drive zero-call verification.
 
-3. **1,000-File Performance Benchmark (`tests/perf/run.mjs`)**:
+3. **Native macOS XCTest Suite (`macos/` — 1,358 Tests)**:
+   ```bash
+   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+   ```
+   Covers Markdown parsing, `LibraryStore` launch persistence, zero-copy external `.md` linking, draft save prompts & 3-stage sidebar cycle, `ClarityL10n` (`EN/TR/DE`) localization, and native app components (including `ClarityPadQuickLook.appex` Finder Spacebar Quick Look).
+
+4. **1,000-File Web Performance Benchmark (`tests/perf/run.mjs`)**:
    ```bash
    npm run perf
    # Compare MathJax SVG vs CHTML output:
@@ -161,8 +193,12 @@ ClarityPad includes three zero-dependency automated suites:
 
 ```
 claritypad/
+├── macos/                        # Native SwiftUI/AppKit macOS App (macOS 13–26 Tahoe)
+│   ├── QuickMD/                  # Xcode project, sources, Finder Quick Look extension, ClarityBrandIcon & XCTests
+│   ├── LICENSE                   # Upstream MIT License (QuickMD)
+│   └── PRIVACY.md                # Native app privacy documentation
 ├── tests/
-│   ├── e2e/                      # 111-test zero-dependency CDP Chromium E2E suite
+│   ├── e2e/                      # 114-test zero-dependency CDP Chromium E2E suite
 │   │   ├── fixtures/             # Sample .md, .txt & invalid binary fixtures
 │   │   ├── helpers/              # CDP driver & ClarityPadPage object
 │   │   ├── tiers/                # Tier 1–4 E2E test definitions
@@ -170,13 +206,14 @@ claritypad/
 │   ├── perf/                     # 1,000-file seeded CDP performance benchmark
 │   │   ├── corpus.mjs            # Deterministic 1000-file (~193 MB) generator
 │   │   └── run.mjs               # Import/startup/render/typing perf runner
-│   └── test_claritypad.js        # Automated Node vm test suite (142 assertions)
+│   └── test_claritypad.js        # Automated Node vm test suite (157 assertions)
 ├── .gitignore                    # Git ignore configuration
 ├── design.md                     # Design system & v6.0 workspace specification
-├── favicon.svg                   # Apple-grade vector SVG fallback icon
-├── index.html                    # Main single-file application (Zero build)
+├── favicon.svg                   # Adaptive Light/Dark vector SVG fallback icon
+├── index.html                    # Main single-file web application (Zero build)
 ├── LICENSE                       # MIT License
-├── Liquid Glass Math Note Icon.png # Liquid Glass App Icon (1254×1254 RGBA)
+├── Minimal Fraction Document Icon.png   # ClarityPad App Icon — Light Mode (1254×1254 RGBA)
+├── Dark Mode Fraction Document Icon.png # ClarityPad App Icon — Dark Mode (1254×1254 RGBA)
 ├── package.json                  # NPM metadata & test script
 └── README.md                     # Documentation
 ```
@@ -187,17 +224,19 @@ claritypad/
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Cmd / Ctrl + \` | Toggle Library Sidebar |
+| `Cmd / Ctrl + \` | Cycle 3-Stage Sidebar (`Folders + Notes` → `Notes Only` → `Stage`) |
+| `Cmd / Ctrl + ,` | Open Settings (Theme `Auto/Light/Dark`, Typography Zoom, Font, `EN/TR/DE`, Sync Scroll, Backup) |
+| `Cmd / Ctrl + =` / `-` / `0` | Smoothly Zoom In / Zoom Out / Reset Typography Scale |
 | `F2` | Rename focused folder or note inline |
 | `Cmd / Ctrl + O` | Import local `.md` / `.markdown` / `.mkd` / `.txt` file(s) |
-| `Cmd / Ctrl + Shift + O` | Toggle Document Outline (TOC) drawer |
-| `Cmd / Ctrl + Shift + F` | Find in rendered preview (`Cmd+F` inside Reader Mode) |
+| `Cmd / Ctrl + Shift + O` | Toggle Document Contents Drawer |
+| `Cmd / Ctrl + Shift + F` | Find in note (`Cmd+F` inside Reader Mode) |
 | `Tab` | Indent line / selection by 2 spaces |
 | `Shift + Tab` | Unindent line / selection by 2 spaces |
-| `Cmd / Ctrl + K` | Open Floating Command Palette (Switch Notes/Folders, New Folder, Snippets, Headings) |
+| `Cmd / Ctrl + K` | Open Floating Command Palette (Switch Notes/Folders, View Modes, Snippets, Headings) |
 | `Cmd / Ctrl + S` | Save note immediately with toast confirmation |
 | `Cmd / Ctrl + Enter` | Force refresh preview |
-| `Cmd / Ctrl + E` | Toggle Reader Mode (hide/show input editor) |
+| `Cmd / Ctrl + E` | Toggle Reader / Split Mode (`Reader-First` on note switch) |
 | `Cmd / Ctrl + B` | Wrap selected text in `**bold**` |
 | `Cmd / Ctrl + I` | Wrap selected text in `*italic*` |
 | `Cmd / Ctrl + M` | Wrap selected text in `$math$` |

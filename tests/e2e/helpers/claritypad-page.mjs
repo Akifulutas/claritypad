@@ -277,8 +277,8 @@ export class ClarityPadPage {
       const needsRenameFolder = newFolderName !== null && newFolderName !== 'Notes';
       const needsRenameNote = autoTitleContent === null && title && title !== 'New Note';
       if (needsRenameFolder || needsRenameNote) {
-        const wasSidebarVisible = await this.isVisible('#librarySidebar');
-        if (!wasSidebarVisible) await this.toggleSidebarViaButton();
+        const prevMode = await this.getSidebarMode();
+        if (prevMode !== 'all-open') await this.setSidebarMode('all-open');
         if (needsRenameFolder) {
           const folders = await this.getFolders();
           if (folders.some(f => f.name === 'Notes')) {
@@ -289,10 +289,9 @@ export class ClarityPadPage {
         if (needsRenameNote) {
           await this.renameNote('New Note', title);
         }
-        if (!wasSidebarVisible && await this.isVisible('#librarySidebar')) {
-          await this.toggleSidebarViaButton();
+        if (prevMode !== 'all-open') {
+          await this.setSidebarMode(prevMode);
         }
-        await this.page.clickSelector('#input');
       }
       if (autoTitleContent !== null) {
         await this.typeInEditor(autoTitleContent);
@@ -301,9 +300,9 @@ export class ClarityPadPage {
     }
 
     if (from === 'header' || from === 'sidebar' || from === 'auto') {
-      const wasSidebarVisible = await this.isVisible('#librarySidebar');
-      if (!wasSidebarVisible && (newFolderName !== null || folderName)) {
-        await this.toggleSidebarViaButton();
+      const prevMode = await this.getSidebarMode();
+      if (prevMode !== 'all-open' && (newFolderName !== null || folderName)) {
+        await this.setSidebarMode('all-open');
       }
       if (newFolderName !== null) {
         const folders = await this.getFolders();
@@ -314,11 +313,12 @@ export class ClarityPadPage {
       } else if (folderName) {
         await this.selectFolder(folderName);
       }
-      if (!wasSidebarVisible && await this.isVisible('#librarySidebar')) {
-        await this.toggleSidebarViaButton();
+      if (prevMode !== 'all-open' && (newFolderName !== null || folderName)) {
+        await this.setSidebarMode(prevMode);
       }
-      await this.requireVisible('#headerAddContentBtn', 'Compose note button');
-      await this.click('#headerAddContentBtn', 'Compose note button');
+      const composeBtn = (await this.isVisible('#headerAddContentBtn')) ? '#headerAddContentBtn' : '#stageAddContentBtn';
+      await this.requireVisible(composeBtn, 'Compose note button');
+      await this.click(composeBtn, 'Compose note button');
       await this.waitForSaveIdle();
     } else {
       throw new Error(`Unsupported createTextNote "from" option: ${from}`);
@@ -327,15 +327,12 @@ export class ClarityPadPage {
     if (autoTitleContent !== null) {
       await this.typeInEditor(autoTitleContent);
     } else if (title && title !== 'New Note') {
-      const wasSidebarVisible = await this.isVisible('#librarySidebar');
-      if (!wasSidebarVisible) await this.toggleSidebarViaButton();
+      const prevMode = await this.getSidebarMode();
+      if (prevMode !== 'all-open') await this.setSidebarMode('all-open');
       await this.renameNote('New Note', title);
-      if (!wasSidebarVisible && await this.isVisible('#librarySidebar')) {
-        await this.toggleSidebarViaButton();
+      if (prevMode !== 'all-open') {
+        await this.setSidebarMode(prevMode);
       }
-      await this.page.clickSelector('#input');
-    } else if (renamedInitialFolder) {
-      await this.page.clickSelector('#input');
     }
   }
 
@@ -373,26 +370,24 @@ export class ClarityPadPage {
       );
       await this._waitForImportSeq(prevSeq);
       if (newFolderName !== null && newFolderName !== 'Notes') {
-        const sidebarNowVisible = await this.isVisible('#librarySidebar');
-        if (!sidebarNowVisible && await this.isVisible('#libraryToggleBtn')) {
-          await this.toggleSidebarViaButton();
-        }
+        const prevMode = await this.getSidebarMode();
+        if (prevMode !== 'all-open') await this.setSidebarMode('all-open');
         if (await this.isVisible('#folderList')) {
           const folders = await this.getFolders();
           if (folders.length === 1 && folders[0].name === 'Notes') {
             await this.renameFolder('Notes', newFolderName);
           }
         }
-        if (!sidebarNowVisible && await this.isVisible('#librarySidebar')) {
-          await this.toggleSidebarViaButton();
+        if (prevMode !== 'all-open') {
+          await this.setSidebarMode(prevMode);
         }
       }
       return;
     }
 
-    const wasSidebarVisible = await this.isVisible('#librarySidebar');
-    if (!wasSidebarVisible && (newFolderName !== null || folderName)) {
-      await this.toggleSidebarViaButton();
+    const prevMode = await this.getSidebarMode();
+    if (prevMode !== 'all-open' && (newFolderName !== null || folderName)) {
+      await this.setSidebarMode('all-open');
     }
     if (newFolderName !== null) {
       const folders = await this.getFolders();
@@ -405,8 +400,8 @@ export class ClarityPadPage {
     }
 
     await this.importFileViaHeader(paths);
-    if (!wasSidebarVisible && await this.isVisible('#librarySidebar')) {
-      await this.toggleSidebarViaButton();
+    if (prevMode !== 'all-open' && (newFolderName !== null || folderName)) {
+      await this.setSidebarMode(prevMode);
     }
   }
 
@@ -421,10 +416,11 @@ export class ClarityPadPage {
         throw new ContractMissingError('File input lacks multiple attribute for batch import', '#fileInput[multiple]');
       }
     }
-    await this.requireVisible('#headerImportBtn', 'Header Open .md button');
+    const importBtnSel = (await this.isVisible('#headerImportBtn')) ? '#headerImportBtn' : '#stageImportBtn';
+    await this.requireVisible(importBtnSel, 'Header Open .md button');
     const prevSeq = await this.page.evaluate(() => Number(document.body.getAttribute('data-import-seq') || '0'));
     await this.page.triggerFileChooser(
-      () => this.page.clickSelector('#headerImportBtn'),
+      () => this.page.clickSelector(importBtnSel),
       paths
     );
     await this._waitForImportSeq(prevSeq);
@@ -610,7 +606,7 @@ export class ClarityPadPage {
       };
 
       const directBtns = Array.from(row.querySelectorAll('button, [role="button"]')).filter(btn => {
-        if (btn.closest('[role="menu"], .row-menu, .dropdown-menu')) return false;
+        if (btn.closest('[role="menu"], .row-menu, .dropdown-menu, .note-swipe-bg')) return false;
         const st = getComputedStyle(btn);
         return st.display !== 'none' && !btn.hidden;
       });
@@ -675,12 +671,15 @@ export class ClarityPadPage {
           return null;
         };
 
-        const menus = Array.from(document.querySelectorAll('[role="menu"], .row-menu, .context-menu, .action-menu, .popover.open, .dropdown-menu, .menu.open'));
+        const menus = Array.from(document.querySelectorAll('[role="menu"], .row-menu, .context-menu, .action-menu, .popover.open, .dropdown-menu, .menu.open')).filter(m => {
+          const st = getComputedStyle(m);
+          return !m.hidden && st.display !== 'none' && st.visibility !== 'hidden';
+        });
         const scopes = menus.length ? menus : [document.body];
         for (const scope of scopes) {
           const btns = Array.from(scope.querySelectorAll('button, [role="menuitem"], .menu-item')).filter(btn => {
             const st = getComputedStyle(btn);
-            return st.display !== 'none' && st.visibility !== 'hidden';
+            return !btn.hidden && st.display !== 'none' && st.visibility !== 'hidden';
           });
           const hit = findMatchingButton(btns, matchers);
           if (hit) {
@@ -1108,6 +1107,18 @@ export class ClarityPadPage {
   // ---- Editor & Preview Helpers ----
 
   async typeInEditor(text, { replace = false, waitSave = true, preserveCursor = false, atEnd = false } = {}) {
+    const editorVisible = await this.isVisible('#input');
+    if (!editorVisible) {
+      const hasSplitTrigger = await this.page.evaluate(() => {
+        const wrap = document.getElementById('wrap');
+        return Boolean(wrap && (wrap.classList.contains('reading-only') || wrap.classList.contains('editor-only')));
+      });
+      if (hasSplitTrigger) {
+        await this.page.evaluate(() => {
+          if (typeof setEditorLayout === 'function') setEditorLayout('split', { persist: true, focusEditor: true });
+        });
+      }
+    }
     await this.requireVisible('#input', 'Markdown editor textarea');
     if (atEnd) {
       await this.page.evaluate(() => {
@@ -1205,12 +1216,18 @@ export class ClarityPadPage {
   // ---- Menus, Toasts, Command Palette ----
 
   async openMoreMenu() {
-    const isOpen = await this.page.evaluate(() => document.getElementById('moreMenu')?.classList.contains('open') || false);
+    const isOpen = await this.page.evaluate(() => document.getElementById('settingsBackdrop')?.classList.contains('open') || false);
     if (!isOpen) {
-      await this.click('#moreButton', 'More menu button');
-      await this.page.waitFor(() => document.getElementById('moreMenu')?.classList.contains('open'), {
-        timeoutMs: 2000,
-        label: '#moreMenu open',
+      if (await this.isVisible('#settingsBtn')) {
+        await this.click('#settingsBtn', 'Settings gear button');
+      } else if (await this.isVisible('#emptySettingsBtn')) {
+        await this.click('#emptySettingsBtn', 'Empty state settings button');
+      } else {
+        await this.pressShortcut('Ctrl+,');
+      }
+      await this.page.waitFor(() => document.getElementById('settingsBackdrop')?.classList.contains('open'), {
+        timeoutMs: 2500,
+        label: '#settingsBackdrop open',
       });
     }
   }
@@ -1218,18 +1235,30 @@ export class ClarityPadPage {
   async clickMoreMenuItem(labelSubstring) {
     await this.openMoreMenu();
     const clicked = await this.page.evaluate((sub) => {
-      const menu = document.getElementById('moreMenu');
-      if (!menu) return false;
-      const btns = Array.from(menu.querySelectorAll('button'));
+      const modal = document.getElementById('settingsModal');
+      if (!modal) return false;
+      const needle = String(sub || '').toLowerCase();
+      if (needle.includes('toggle dark') || needle === 'theme') {
+        const isDark = document.body.classList.contains('dark');
+        const targetBtn = document.getElementById(isDark ? 'settingsThemeLightBtn' : 'settingsThemeDarkBtn');
+        if (!targetBtn) return false;
+        targetBtn.click();
+        if (typeof closeSettingsModal === 'function') closeSettingsModal();
+        return true;
+      }
+      const btns = Array.from(modal.querySelectorAll('button'));
       const hit = btns.find(b => {
         const hay = `${b.textContent || ''} ${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''}`.toLowerCase();
-        return hay.includes(sub.toLowerCase());
+        return hay.includes(needle);
       });
       if (!hit) return false;
       hit.click();
+      if (!needle.includes('sync scroll') && !needle.includes('storage') && typeof closeSettingsModal === 'function') {
+        closeSettingsModal();
+      }
       return true;
     }, labelSubstring);
-    assert.equal(clicked, true, `More menu item "${labelSubstring}" not found`);
+    assert.equal(clicked, true, `Settings action "${labelSubstring}" not found`);
   }
 
   async clickUndoToast() {
@@ -1261,7 +1290,34 @@ export class ClarityPadPage {
     await this.pressShortcut('Enter');
   }
 
+  async getSidebarMode() {
+    return this.page.evaluate(() => (typeof getSidebarMode === 'function' ? getSidebarMode() : 'all-open'));
+  }
+
+  async setSidebarMode(mode) {
+    const prev = await this.getSidebarMode();
+    if (prev === mode) return;
+    await this.page.evaluate((target) => {
+      if (target === 'all-open') {
+        if (typeof toggleLibrarySidebar === 'function') toggleLibrarySidebar(true);
+      } else if (target === 'collapsed') {
+        if (typeof toggleLibrarySidebar === 'function') toggleLibrarySidebar(false);
+      } else {
+        if (typeof toggleLibrarySidebar === 'function') {
+          toggleLibrarySidebar(true);
+          toggleLibrarySidebar();
+        }
+      }
+    }, mode);
+  }
+
   async toggleSidebarViaButton() {
-    await this.click('#libraryToggleBtn', 'Library sidebar toggle button');
+    for (const sel of ['#libraryToggleBtn', '#notesSidebarToggleBtn', '#stageSidebarToggleBtn']) {
+      if (await this.isVisible(sel)) {
+        await this.click(sel, `Sidebar toggle button (${sel})`);
+        return;
+      }
+    }
+    throw new ContractMissingError('Visible sidebar toggle button not found', '#libraryToggleBtn / #notesSidebarToggleBtn / #stageSidebarToggleBtn');
   }
 }

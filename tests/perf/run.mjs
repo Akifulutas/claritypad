@@ -212,6 +212,10 @@ async function measureTyping3Mb(page) {
   });
 
   const frameLatencies = await page.evaluate(async () => {
+    const wrapEl = document.getElementById('wrap');
+    if (wrapEl && wrapEl.classList.contains('reading-only') && typeof setEditorLayout === 'function') {
+      setEditorLayout('split', { persist: false, focusEditor: true });
+    }
     const inputEl = document.getElementById('input');
     inputEl.focus();
     const samples = [];

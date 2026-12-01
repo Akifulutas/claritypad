@@ -16,9 +16,9 @@ export function buildTier3Tests({ fixturesDir }) {
         await app.open('/');
         await app.requireVisible('#workspaceEmptyState', 'Workspace empty state');
         await app.page.dispatchOsFileDrop([lecture1], { drop: true });
+        await app.waitForPreviewReady({ expectMath: true });
         await app.requireHidden('#workspaceEmptyState', 'Workspace empty state hides after drop');
         await app.requireVisible('#librarySidebar', 'Library sidebar appears');
-        await app.waitForPreviewReady({ expectMath: true });
         const folders = await app.getFolders();
         const notes = await app.getNotes();
         assert.ok(folders.length >= 1, 'Expected auto-created folder after drop on empty state');
@@ -208,6 +208,7 @@ export function buildTier3Tests({ fixturesDir }) {
         await app.typeInEditor('Omega content');
         await app.selectFolder('Work');
         await app.toggleSidebarViaButton();
+        await app.toggleSidebarViaButton();
         await app.requireHidden('#librarySidebar', 'Collapsed sidebar');
 
         await app.runCommandPaletteQuery('Omega Note');
@@ -265,6 +266,7 @@ export function buildTier3Tests({ fixturesDir }) {
         await app.typeInEditor('# Full Focus');
         await app.pressShortcut('Ctrl+E');
         await app.toggleSidebarViaButton();
+        await app.toggleSidebarViaButton();
         await app.waitForSaveIdle();
 
         await app.reload();
@@ -291,6 +293,8 @@ export function buildTier3Tests({ fixturesDir }) {
         await app.pressShortcut('Ctrl+Shift+F');
         await app.page.insertText('Component');
         await app.clickMoreMenuItem('Toggle Dark / Light Mode');
+        // Note starts in Reader-First; Ctrl+E enters Split, Ctrl+E again returns to Reader
+        await app.pressShortcut('Ctrl+E');
         await app.pressShortcut('Ctrl+E');
         await app.waitForPreviewReady({ expectMermaid: true });
 

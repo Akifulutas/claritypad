@@ -1,0 +1,290 @@
+import Foundation
+
+// MARK: - Library Data Model (ClarityPad-compatible Apple Notes Workspace)
+
+/// How a note's title reacts to body edits.
+enum LibraryNoteKind: String, Codable, Sendable, Equatable {
+    /// Blank/pasted note: first non-empty visible line automatically updates `title`
+    /// unless `titleManual == true`.
+    case textNote = "text-note"
+    /// Imported `.md`/text file: preserves explicit/file title (`titleManual == true` by default).
+    case markdownFile = "markdown-file"
+}
+
+/// Primary sidebar view selection.
+enum LibrarySidebarViewMode: String, Codable, Sendable, Equatable {
+    case all
+    case folder
+}
+
+/// 3-stage Apple Notes sidebar visibility mode:
+/// `.allOpen` (folders + notes) -> `.notesOnly` (notes list only) -> `.collapsed` (stage only).
+enum LibrarySidebarMode: String, Codable, Sendable, Equatable {
+    case allOpen
+    case notesOnly
+    case collapsed
+}
+
+/// Active workspace pane layout inside QuickMD's Library window.
+enum LibraryEditorLayout: String, Codable, Sendable, Equatable {
+    case split
+    case readerOnly = "reader"
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "split", "editor":
+            self = .split
+        case "reader":
+            self = .readerOnly
+        default:
+            self = .readerOnly
+        }
+    }
+}
+
+/// Math display block alignment mode.
+enum LibraryMathAlignMode: String, Codable, Sendable, Equatable {
+    case left
+    case center
+}
+
+/// Single-level folder in the QuickMD Library workspace.
+struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    var name: String
+    /// Actual subdirectory name on local disk under the workspace root (e.g. `"Notes"`).
+    var directoryName: String
+    var order: Int
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        id: String,
+        name: String,
+        directoryName: String? = nil,
+        order: Int,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.name = name
+        self.directoryName = directoryName ?? NoteTextUtilities.sanitizeFileNameComponent(name, fallback: "Folder")
+        self.order = order
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        directoryName = try c.decodeIfPresent(String.self, forKey: .directoryName)
+            ?? NoteTextUtilities.sanitizeFileNameComponent(name, fallback: "Folder")
+        order = try c.decode(Int.self, forKey: .order)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+    }
+}
+
+/// Lightweight note metadata persisted in `.quickmd/workspace.json` so 1,000+ large notes
+/// load instantaneously without reading megabyte note bodies at startup.
+struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    var folderId: String
+    /// Relative path on disk from workspace root (e.g. `"Notes/Linear Algebra.md"`).
+    var relativePath: String
+    var title: String
+    var titleManual: Bool
+    var kind: LibraryNoteKind
+    var sourceFileName: String?
+    var order: Int
+    var createdAt: Date
+    var updatedAt: Date
+    var byteSize: Int
+    var contentHash: String
+    var snippet: String
+    var searchText: String
+    /// Original disk path when an imported Markdown file is linked in-place without copying.
+    var externalFilePath: String?
+    /// Optional macOS security-scoped bookmark for persistent in-place read/write access.
+    var externalBookmarkData: Data?
+    /// True for an unsaved in-memory draft whose save destination is chosen when leaving it.
+    var needsSaveLocation: Bool
+
+    var isExternalFile: Bool {
+        externalFilePath != nil || externalBookmarkData != nil
+    }
+
+    init(
+        id: String,
+        folderId: String,
+        relativePath: String,
+        title: String,
+        titleManual: Bool,
+        kind: LibraryNoteKind,
+        sourceFileName: String? = nil,
+        order: Int,
+        createdAt: Date,
+        updatedAt: Date,
+        byteSize: Int,
+        contentHash: String,
+        snippet: String,
+        searchText: String,
+        externalFilePath: String? = nil,
+        externalBookmarkData: Data? = nil,
+        needsSaveLocation: Bool = false
+    ) {
+        self.id = id
+        self.folderId = folderId
+        self.relativePath = relativePath
+        self.title = title
+        self.titleManual = titleManual
+        self.kind = kind
+        self.sourceFileName = sourceFileName
+        self.order = order
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.byteSize = byteSize
+        self.contentHash = contentHash
+        self.snippet = snippet
+        self.searchText = searchText
+        self.externalFilePath = externalFilePath
+        self.externalBookmarkData = externalBookmarkData
+        self.needsSaveLocation = needsSaveLocation
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        folderId = try c.decode(String.self, forKey: .folderId)
+        relativePath = try c.decodeIfPresent(String.self, forKey: .relativePath) ?? "notes/\(id).md"
+        title = try c.decode(String.self, forKey: .title)
+        titleManual = try c.decode(Bool.self, forKey: .titleManual)
+        kind = try c.decode(LibraryNoteKind.self, forKey: .kind)
+        sourceFileName = try c.decodeIfPresent(String.self, forKey: .sourceFileName)
+        order = try c.decode(Int.self, forKey: .order)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        byteSize = try c.decode(Int.self, forKey: .byteSize)
+        contentHash = try c.decode(String.self, forKey: .contentHash)
+        snippet = try c.decode(String.self, forKey: .snippet)
+        searchText = try c.decode(String.self, forKey: .searchText)
+        externalFilePath = try c.decodeIfPresent(String.self, forKey: .externalFilePath)
+        externalBookmarkData = try c.decodeIfPresent(Data.self, forKey: .externalBookmarkData)
+        needsSaveLocation = try c.decodeIfPresent(Bool.self, forKey: .needsSaveLocation) ?? false
+    }
+}
+
+/// Persisted UI preferences scoped to the Library workspace.
+struct LibraryUIPreferences: Codable, Equatable, Sendable {
+    var sidebarOpen: Bool = true
+    var sidebarMode: LibrarySidebarMode = .allOpen
+    var sidebarView: LibrarySidebarViewMode = .folder
+    var editorLayout: LibraryEditorLayout = .readerOnly
+    var strictMarkdownMode: Bool = false
+    var syncScrollEnabled: Bool = true
+    var mathAlignMode: LibraryMathAlignMode = .center
+
+    init(
+        sidebarOpen: Bool = true,
+        sidebarMode: LibrarySidebarMode? = nil,
+        sidebarView: LibrarySidebarViewMode = .folder,
+        editorLayout: LibraryEditorLayout = .readerOnly,
+        strictMarkdownMode: Bool = false,
+        syncScrollEnabled: Bool = true,
+        mathAlignMode: LibraryMathAlignMode = .center
+    ) {
+        let resolvedMode = sidebarMode ?? (sidebarOpen ? .allOpen : .collapsed)
+        self.sidebarMode = resolvedMode
+        self.sidebarOpen = resolvedMode != .collapsed
+        self.sidebarView = sidebarView
+        self.editorLayout = editorLayout
+        self.strictMarkdownMode = strictMarkdownMode
+        self.syncScrollEnabled = syncScrollEnabled
+        self.mathAlignMode = mathAlignMode
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedOpen = try c.decodeIfPresent(Bool.self, forKey: .sidebarOpen) ?? true
+        let decodedMode = try c.decodeIfPresent(LibrarySidebarMode.self, forKey: .sidebarMode)
+            ?? (decodedOpen ? .allOpen : .collapsed)
+        sidebarMode = decodedMode
+        sidebarOpen = decodedMode != .collapsed
+        sidebarView = try c.decodeIfPresent(LibrarySidebarViewMode.self, forKey: .sidebarView) ?? .folder
+        editorLayout = try c.decodeIfPresent(LibraryEditorLayout.self, forKey: .editorLayout) ?? .readerOnly
+        strictMarkdownMode = try c.decodeIfPresent(Bool.self, forKey: .strictMarkdownMode) ?? false
+        syncScrollEnabled = try c.decodeIfPresent(Bool.self, forKey: .syncScrollEnabled) ?? true
+        mathAlignMode = try c.decodeIfPresent(LibraryMathAlignMode.self, forKey: .mathAlignMode) ?? .center
+    }
+}
+
+/// Versioned `workspace.json` root index.
+struct LibraryWorkspaceIndex: Codable, Equatable, Sendable {
+    static let currentVersion = 1
+
+    var version: Int = currentVersion
+    var activeFolderId: String?
+    var activeNoteId: String?
+    var ui: LibraryUIPreferences = LibraryUIPreferences()
+    var folders: [LibraryFolder] = []
+    var notes: [LibraryNote] = []
+}
+
+/// Date bucket headings for the `All Notes` timeline rail.
+enum LibraryDateGroup: String, CaseIterable, Hashable, Sendable {
+    case today = "Today"
+    case yesterday = "Yesterday"
+    case previous7Days = "Previous 7 Days"
+    case older = "Older"
+}
+
+/// Sectioned item list ready for rendering the Notes column.
+struct LibraryNotesSection: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String?
+    let notes: [LibraryNote]
+}
+
+/// Five-second non-blocking Undo record for destructive Library actions.
+struct LibraryUndoAction: Equatable, Sendable {
+    enum Kind: String, Sendable {
+        case deleteFolder
+        case deleteNote
+        case clearNote
+    }
+
+    let id: UUID
+    let kind: Kind
+    let message: String
+    let indexSnapshot: LibraryWorkspaceIndex
+    let savedContents: [String: String]
+    let expiresAt: Date
+}
+
+/// Progress snapshot reported during concurrent bulk `.md` / folder import.
+struct LibraryImportProgress: Equatable, Sendable {
+    let completed: Int
+    let total: Int
+    let processedBytes: Int64
+    let totalBytes: Int64
+}
+
+/// Result returned when a bulk import finishes or is cancelled.
+struct LibraryImportSummary: Equatable, Sendable {
+    let importedCount: Int
+    let skippedCount: Int
+    let failedCount: Int
+    let createdFolders: Int
+    let wasCancelled: Bool
+}
+
+/// Save badge state for the live editor header.
+enum LibrarySaveState: Equatable, Sendable {
+    case idle
+    case saving
+    case saved
+    case error(String)
+}

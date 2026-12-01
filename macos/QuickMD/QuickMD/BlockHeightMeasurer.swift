@@ -1,0 +1,2450 @@
+import SwiftUI
+import AppKit
+#if DEBUG
+import os
+#endif
+
+// MARK: - Block Height Measurement
+//
+// One place that answers "how tall will this block be?" WITHOUT building a
+// single SwiftUI view, so a document's whole height table can be produced in the
+// same background task that parses it (v1.9 "own virtualized block list", D3).
+//
+// Why this file owns the layout constants AND the attributed-string conversion
+// instead of each view owning its own:
+//
+//  1. Parity is the acceptance criterion. The measured height has to equal the
+//     height the placed view reports, to the point. That only holds if the
+//     measurer lays out the IDENTICAL NSAttributedString at the IDENTICAL width
+//     and adds the IDENTICAL chrome — i.e. if there is exactly one definition of
+//     each. The views therefore consume `BlockLayout` (via a `Metrics`
+//     typealias) rather than repeating literals.
+//  2. `QuickMDTests` has no TEST_HOST; it compiles a hand-picked subset of app
+//     sources directly (see project.pbxproj). The view files are not in that
+//     subset — `TextBlockView.swift` transitively needs the vendored SwiftMath
+//     sources and its font bundle. So anything the parity tests must share with
+//     production has to live in a file that is cheap to compile into the test
+//     target: this one. The only thing that stays behind a seam is the math
+//     engine itself, injected as `MathRendering`.
+//
+// Nothing here is actor-isolated, and it only touches value types plus TextKit 1
+// objects it creates itself, so it is safe to call from a detached task.
+//
+// THREAD RULE — THE MATH ENGINE IS MAIN-THREAD ONLY.
+//
+// SwiftMath is not thread-safe: `MTMathAtomFactory` reads and lazily populates
+// unsynchronized statics (`supportedLatexSymbols` and friends, some of them
+// dictionaries of reference-type `MTMathAtom`s handed out by reference),
+// `MTFontManager` caches fonts check-then-act, and the main thread is already
+// inside that code displaying math while a background measure would enter it
+// again. So the off-main call passes `math: nil`: every row that needs the
+// engine — a paragraph whose plain text contains inline `$…$`, every
+// `.mathBlock`, and (v1.15) a quote or alert body, heading or table with a
+// formula — is left at a placeholder height and its index is listed in
+// `MeasuredBlocks.mathPendingRows`, with no `converted` entry. The caller then
+// finishes exactly those rows on the main actor with `measureMathRows` before
+// the table is used for layout. Passing a non-nil engine off the main thread is
+// a data race; only main-actor callers (and the tests, which inject a pure
+// stub) may do it.
+
+#if DEBUG
+// Console.app filter: subsystem == "pl.falami.studio.QuickMD" AND category == "BlockHeights"
+private let heightLog = Logger(subsystem: "pl.falami.studio.QuickMD", category: "BlockHeights")
+private let heightSignpost = OSSignposter(subsystem: "pl.falami.studio.QuickMD", category: "BlockHeights")
+#endif
+
+// MARK: - Layout Metrics (single source of truth)
+
+/// Every fixed geometry value the block views apply, in one place.
+///
+/// Each view exposes the namespace it uses as `Metrics` (e.g.
+/// `CodeBlockView.Metrics.horizontalPadding`) and reads its paddings from here,
+/// so the measurer, the views and the parity tests can never drift apart.
+/// Values are the ones that shipped in 1.8.0 — this is a re-homing, not a
+/// redesign. Points are at 1.0 zoom unless the member takes a `fontScale`.
+enum BlockLayout {
+
+    // MARK: Document chrome (MarkdownView)
+
+    /// Padding `MarkdownView` puts around the document and around blocks.
+    /// The per-kind `…OuterVerticalPadding` values are the `.padding(.vertical:)`
+    /// modifiers applied in `MarkdownView.blockView(for:)`; they are part of a
+    /// row's height because the virtualized list hosts that whole view. The
+    /// space BETWEEN blocks is `BlockLayout.Spacing` (VerticalRhythm.swift).
+    enum Document {
+        static let contentHorizontalPadding: CGFloat = 32
+        static let contentVerticalPadding: CGFloat = 24
+
+        // MARK: Reading mode (v1.9)
+        //
+        // Distraction-free reading changes exactly two numbers of the document
+        // column: it stops growing past a comfortable measure and gets more air
+        // above and below. Everything else about a block's geometry is the same,
+        // so `BlockHeightMeasurer` needs no reading-mode branch at all — it is
+        // handed the clamped `contentWidth` like any other width.
+
+        /// Upper bound on the text column in reading mode at 100 %; wider
+        /// windows centre the column instead of stretching the lines. 720 pt is
+        /// ~90 characters at the 16 pt default body size — past that the eye
+        /// loses the line it came from on the way back to the left margin.
+        /// The cap at other zooms is `readingColumnCap(fontScale:)`.
+        static let readingMaxContentWidth: CGFloat = 720
+
+        /// Reading mode's column cap at `fontScale`: `readingMaxContentWidth`
+        /// scaled with the body text (16 pt × the zoom; there is no other body
+        /// size setting — Settings' default zoom IS the starting zoom), in
+        /// whole points. The line keeps its ~90 characters at every zoom:
+        /// until 1.14.4 the cap stayed 720 pt, so 200 % left ~45 characters a
+        /// line and 50 % ~180. Still capped by the window (`columnWidth`).
+        static func readingColumnCap(fontScale: CGFloat) -> CGFloat {
+            (readingMaxContentWidth * max(fontScale, 0)).rounded()
+        }
+
+        /// The width a block view gets — the width the heights are measured
+        /// at: `inner` (the clip's whole points − 2 × `contentHorizontalPadding`),
+        /// no wider than `cap` in reading mode. THE one definition, used by
+        /// `VirtualBlockList` (cells and published width), by `MarkdownView`
+        /// (the width a zoom in reading mode measures its parse at) and by
+        /// `SourceEditorController.columnGeometry`.
+        static func columnWidth(inner: CGFloat, cap: CGFloat?) -> CGFloat {
+            guard let cap else { return max(0, inner) }
+            return max(0, floor(min(inner, cap)))
+        }
+
+        /// The width a new parse is measured at: the list's `contentWidth` —
+        /// except at a new zoom in reading mode (`readingFontScale` = the
+        /// parse's zoom), whose cap follows the zoom: the column the list will have once the
+        /// parse is installed (`inner` capped at that zoom), so a zoom in
+        /// reading mode measures the document once, not at the old column
+        /// and then again. 0 (no layout yet) stays 0.
+        static func parseWidth(contentWidth: CGFloat, inner: CGFloat, readingFontScale: CGFloat?) -> CGFloat {
+            guard contentWidth > 0, inner > 0, let readingFontScale else { return contentWidth }
+            return columnWidth(inner: inner, cap: readingColumnCap(fontScale: readingFontScale))
+        }
+        /// `contentVerticalPadding`'s reading-mode counterpart: the top and
+        /// bottom breathing room, doubled, because in reading mode nothing else
+        /// occupies the top of the window.
+        static let readingContentVerticalPadding: CGFloat = 48
+
+        static let tableOuterVerticalPadding: CGFloat = 8
+        static let codeOuterVerticalPadding: CGFloat = 4
+        static let imageOuterVerticalPadding: CGFloat = 8
+        /// 1.8.0 applied `.padding(.vertical, 4)` twice to alerts; 8 pt is the
+        /// same geometry expressed once.
+        static let alertOuterVerticalPadding: CGFloat = 8
+        static let mathOuterVerticalPadding: CGFloat = 4
+        static let mermaidOuterVerticalPadding: CGFloat = 4
+    }
+
+    // MARK: Code blocks
+
+    enum Code {
+        static let horizontalPadding: CGFloat = 12
+        /// `.padding(.vertical:)` around the code text — smaller when a language
+        /// label already separates the code from the top edge.
+        static let verticalPaddingWithoutLanguage: CGFloat = 12
+        static let verticalPaddingWithLanguage: CGFloat = 8
+        static let languageLabelTopPadding: CGFloat = 8
+        static let languageLabelBottomPadding: CGFloat = 4
+        static let languageLabelFontSize: CGFloat = 11
+        static let codeFontSize: CGFloat = 13
+        static let cornerRadius: CGFloat = 6
+
+        // MARK: Hover-to-copy button
+        //
+        // `CodeBlockView.body` is a `ZStack(alignment: .topTrailing)` whose second
+        // child is the copy button, hidden with `.opacity(0)` — it is ALWAYS in
+        // the hierarchy, so the ZStack is as tall as the taller of the two
+        // children. For a short fence (one line, or an empty one, especially at
+        // small zoom) that is the button, not the code. Its icon font is a fixed
+        // `.system(size:)` — deliberately not multiplied by `fontScale`, like the
+        // heading's copy button — so the floor is one constant for every zoom
+        // level.
+
+        static let copyButtonIconFontSize: CGFloat = 11
+        static let copyButtonIconPadding: CGFloat = 5
+        static let copyButtonOuterPadding: CGFloat = 6
+        /// Fitting height of the copy button as `CodeBlockView` places it:
+        /// an 11 pt `doc.on.doc` (16 pt tall) + 2 × 5 pt icon padding
+        /// + 2 × 6 pt outer padding. Measured with `NSHostingView` and pinned by
+        /// `BlockHeightMeasurerTests.testCodeCopyButtonConstantsMatchTheRealButton`.
+        static let copyButtonFloorHeight: CGFloat = 38
+
+        /// The language label is a SwiftUI `Text` in the *system monospaced*
+        /// face (not the theme's code family — `CodeBlockView` asks for
+        /// `.system(design: .monospaced)`).
+        static func languageLabelFont(fontScale: CGFloat) -> NSFont {
+            .monospacedSystemFont(ofSize: languageLabelFontSize * fontScale, weight: .medium)
+        }
+
+        /// Height of the language-label row.
+        ///
+        /// EXACT, not an estimate: `CodeBlockView` pins its label to this value
+        /// (`.lineLimit(1)` + `.frame(height:)`) instead of letting SwiftUI pick
+        /// a single-line height of its own — see `BlockLayout.singleLineHeight`.
+        static func languageLabelHeight(fontScale: CGFloat) -> CGFloat {
+            BlockLayout.singleLineHeight(for: languageLabelFont(fontScale: fontScale))
+        }
+
+        /// How far the code box is moved in under a list item: the item's
+        /// text x (`MarkdownBlock.listIndent`), but never more than half the
+        /// column — a deep item at high zoom in a narrow window would
+        /// otherwise leave the box no width (or a negative one). The view pads
+        /// by exactly this, computed from the width the table was measured at.
+        static func leadingInset(listIndent: CGFloat, contentWidth: CGFloat) -> CGFloat {
+            max(0, min(listIndent, contentWidth / 2))
+        }
+
+        /// The width the code text wraps at: the column, less the block's
+        /// `leadingInset` and the horizontal padding on both sides.
+        static func textWidth(contentWidth: CGFloat, listIndent: CGFloat) -> CGFloat {
+            BlockLayout.clampedWidth(contentWidth - leadingInset(listIndent: listIndent, contentWidth: contentWidth)
+                                     - 2 * horizontalPadding)
+        }
+
+        /// Fixed vertical chrome around the code text, language label included.
+        static func verticalChrome(hasLanguage: Bool, fontScale: CGFloat) -> CGFloat {
+            guard hasLanguage else { return 2 * verticalPaddingWithoutLanguage }
+            return languageLabelHeight(fontScale: fontScale)
+                + languageLabelTopPadding
+                + languageLabelBottomPadding
+                + 2 * verticalPaddingWithLanguage
+        }
+    }
+
+    // MARK: Blockquotes
+
+    enum Quote {
+        static let barWidth: CGFloat = 3
+        static let barGap: CGFloat = 8
+        /// Indent of the whole quote (bars included) from the text margin.
+        static let leadingInset: CGFloat = 16
+        static let verticalPadding: CGFloat = 2
+
+        /// Width the quote body's text view gets at nesting `level`.
+        /// Clamped — deep nesting in a narrow window takes the raw value
+        /// negative (see `BlockLayout.clampedWidth`).
+        static func bodyWidth(contentWidth: CGFloat, level: Int) -> CGFloat {
+            BlockLayout.clampedWidth(contentWidth - leadingInset
+                                     - CGFloat(level) * (barWidth + barGap))
+        }
+    }
+
+    // MARK: GFM alerts
+
+    enum Alert {
+        static let horizontalPadding: CGFloat = 12
+        static let verticalPadding: CGFloat = 10
+        /// VStack spacing between the icon/title row and the body.
+        static let stackSpacing: CGFloat = 6
+        /// HStack spacing between the icon and the title (horizontal — does not
+        /// enter the height, but belongs with the rest of the alert geometry).
+        static let titleRowSpacing: CGFloat = 6
+        static let iconFontSize: CGFloat = 13
+        static let titleFontSize: CGFloat = 14
+        static let accentBarWidth: CGFloat = 3
+        static let cornerRadius: CGFloat = 4
+
+        /// Height of the icon + title row.
+        ///
+        /// EXACT, not an estimate: both children are SwiftUI leaves whose own
+        /// single-line height is not a published function of `NSFont` metrics
+        /// (measured deviations of 0…2 pt from `defaultLineHeight`, in both
+        /// directions, depending on point size), so `AlertBlockView` pins the
+        /// HStack to this value with `.frame(height:)` rather than letting
+        /// SwiftUI choose. `singleLineHeight` is the safe upper bound of what
+        /// SwiftUI would have chosen — see its documentation.
+        static func titleRowHeight(theme: MarkdownTheme, fontScale: CGFloat) -> CGFloat {
+            let title = theme.fonts.appKit(size: titleFontSize * fontScale, weight: .semibold)
+            let icon = NSFont.systemFont(ofSize: iconFontSize * fontScale, weight: .semibold)
+            return max(BlockLayout.singleLineHeight(for: title),
+                       BlockLayout.singleLineHeight(for: icon))
+        }
+    }
+
+    // MARK: Headings
+
+    enum Heading {
+        static let copyButtonSpacing: CGFloat = 6
+        static let copyButtonIconFontSize: CGFloat = 11
+        static let copyButtonIconPadding: CGFloat = 4
+        /// Fitting size of the hover-to-copy button, measured with
+        /// `NSHostingView` (constant across zoom — the icon font is not scaled).
+        static let copyButtonWidth: CGFloat = 21
+        static let copyButtonHeight: CGFloat = 24
+        /// The button's first text baseline, from its top edge (4 pt padding +
+        /// the SF Symbol's ascent at 11 pt), measured with `NSHostingView`.
+        /// Constant across zoom for the same reason as the size.
+        static let copyButtonBaselineOffset: CGFloat = 16
+
+        /// Trailing room the title gives up for the button. The title's text
+        /// view is padded by this much and the button lives in that strip
+        /// (an overlay, never an HStack sibling of the NSViewRepresentable —
+        /// constraints.md, scroll-freeze rule 4); `headingEstimate` wraps the
+        /// title at the same reduced width.
+        static let copyButtonReservedWidth: CGFloat = copyButtonSpacing + copyButtonWidth
+
+        /// Reading Mode hides the copy button (no chrome while reading)…
+        static func showsCopyButton(isReadingMode: Bool) -> Bool { !isReadingMode }
+
+        /// …but NOT its strip: the title is padded by the same width in both
+        /// modes, so its wrap width, this measurer's heights and the row
+        /// heights do not change when the mode toggles.
+        static func titleTrailingPadding(isReadingMode: Bool) -> CGFloat { copyButtonReservedWidth }
+
+        // MARK: Horizontal placement of the copy button
+
+        /// The width the title wraps at inside a heading row `rowWidth` wide —
+        /// the row minus the reserved strip, as the title's padding gives it.
+        static func titleWrapWidth(rowWidth: CGFloat) -> CGFloat {
+            BlockLayout.clampedWidth(rowWidth - copyButtonReservedWidth)
+        }
+
+        /// Leading edge of the copy button, from the row's leading edge.
+        ///
+        /// v1.10's `HStack { Text(title); button; Spacer }` put the button
+        /// `copyButtonSpacing` after the title's widest laid-out line; the
+        /// overlay reproduces that. Clamped to the row's trailing edge (and to
+        /// zero for a row narrower than the button), so a title that fills its
+        /// line lands the button where it sat in v1.11–1.13. The reserved strip
+        /// keeps the title off the button in every case.
+        static func copyButtonLeading(titleUsedWidth: CGFloat, rowWidth: CGFloat) -> CGFloat {
+            max(0, min(titleUsedWidth + copyButtonSpacing, rowWidth - copyButtonWidth))
+        }
+
+        /// Width of the widest line TextKit 1 lays `title` out in at
+        /// `wrapWidth` — the same settings the title's `SelfSizingTextView`
+        /// uses (`lineFragmentPadding = 0`, unbounded height).
+        static func titleUsedWidth(_ title: NSAttributedString, wrapWidth: CGFloat) -> CGFloat {
+            let storage = NSTextStorage(attributedString: title)
+            let layoutManager = NSLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: max(0, wrapWidth),
+                                                        height: CGFloat.greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            container.widthTracksTextView = false
+            container.heightTracksTextView = false
+            layoutManager.addTextContainer(container)
+            storage.addLayoutManager(layoutManager)
+            layoutManager.ensureLayout(for: container)
+            var widest: CGFloat = 0
+            layoutManager.enumerateLineFragments(
+                forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)
+            ) { _, usedRect, _, _, _ in
+                widest = max(widest, usedRect.maxX)
+            }
+            return ceil(widest)
+        }
+
+        /// The cache key for a heading title's layout: exactly the inputs that
+        /// decide its laid-out width — the title, the level, the zoom and the
+        /// document fonts. Colours (theme, light/dark) and the parse version do
+        /// not change a glyph's advance, so they stay out: a reload, a Source
+        /// Edit save or a theme switch keeps hitting the same entry.
+        static func titleLayoutKey(title: String, level: Int, fontScale: CGFloat,
+                                   fonts: DocumentFonts) -> String {
+            "\(level)|\(fontScale)|\(fonts.body ?? "")|\(fonts.code ?? "")|\(title)"
+        }
+
+        /// `titleUsedWidth` behind two caches, for `HeadingBlockView.body`: a
+        /// hover toggle re-evaluates the body and must cost a lookup, and a
+        /// live-resize step must cost one TextKit layout — the converted title
+        /// is width-independent, so it is cached once per `key`
+        /// (`titleLayoutKey`) and only the used width is cached per wrap width.
+        /// `makeTitle` runs when the string is not cached. The cached string
+        /// may carry another theme's colours; it is only ever measured. NSCache
+        /// is thread-safe and evicts under memory pressure.
+        static func titleUsedWidth(cachedAs key: String, wrapWidth: CGFloat,
+                                   makeTitle: () -> NSAttributedString) -> CGFloat {
+            let widthKey = "\(wrapWidth)|\(key)" as NSString
+            if let hit = usedWidthCache.object(forKey: widthKey) {
+                return CGFloat(hit.doubleValue)
+            }
+            let width = titleUsedWidth(cachedTitle(key, makeTitle: makeTitle), wrapWidth: wrapWidth)
+            usedWidthCache.setObject(NSNumber(value: Double(width)), forKey: widthKey)
+            return width
+        }
+
+        /// The converted title cached under `key` (`titleLayoutKey`), made by
+        /// `makeTitle` on a miss — for `HeadingBlockView.body`, whose hover
+        /// toggles must not typeset a title's formulas again.
+        static func cachedTitle(_ key: String, makeTitle: () -> NSAttributedString) -> NSAttributedString {
+            let titleKey = key as NSString
+            if let cached = titleCache.object(forKey: titleKey) { return cached }
+            let title = makeTitle()
+            titleCache.setObject(title, forKey: titleKey)
+            return title
+        }
+
+        private static let titleCache: NSCache<NSString, NSAttributedString> = {
+            let cache = NSCache<NSString, NSAttributedString>()
+            cache.countLimit = 1024
+            return cache
+        }()
+
+        private static let usedWidthCache: NSCache<NSString, NSNumber> = {
+            let cache = NSCache<NSString, NSNumber>()
+            // A few hundred visible headings × a handful of widths per resize.
+            cache.countLimit = 2048
+            return cache
+        }()
+
+        /// Vertical placement of a heading's title and its copy button.
+        ///
+        /// Until v1.11 the heading was `HStack(alignment: .firstTextBaseline)
+        /// { Text(title); button }`, so the row was the UNION of the two views
+        /// aligned on their first baselines. The title is now an NSTextView and
+        /// the button an overlay (which takes no space), so that union is
+        /// reproduced here explicitly:
+        /// - the shared baseline sits at `max(titleBaseline, buttonBaseline)`;
+        /// - the title is pushed down by `titleTopInset` (non-zero only for
+        ///   small headings whose ascent is below the button's baseline, H4–H6);
+        /// - the button is pushed down by `buttonTopInset` (large headings);
+        /// - the row is at least `minimumHeight` — the button's bottom edge.
+        /// With TextKit's first-line baseline this matches the old SwiftUI
+        /// heading to the point for every single-line heading H1–H6 at 100 %
+        /// and 150 % (pinned by `HeadingLayoutTests`).
+        struct TitleGeometry: Equatable {
+            let titleTopInset: CGFloat
+            let buttonTopInset: CGFloat
+            let minimumHeight: CGFloat
+        }
+
+        static func titleGeometry(titleFirstBaseline: CGFloat) -> TitleGeometry {
+            let baseline = max(titleFirstBaseline, copyButtonBaselineOffset)
+            let buttonTop = baseline - copyButtonBaselineOffset
+            return TitleGeometry(titleTopInset: baseline - titleFirstBaseline,
+                                 buttonTopInset: buttonTop,
+                                 minimumHeight: buttonTop + copyButtonHeight)
+        }
+
+        /// TextKit 1's baseline offset for a first line set in `font` — where
+        /// the title's NSTextView draws its first baseline (zero insets, no
+        /// paragraph spacing). nil font (an empty title) aligns the title's
+        /// top with the button's baseline, i.e. no insets at all.
+        static func titleFirstBaseline(font: NSFont?) -> CGFloat {
+            guard let font else { return copyButtonBaselineOffset }
+            // A fresh layout manager, same reason as `singleLineHeight`.
+            return NSLayoutManager().defaultBaselineOffset(for: font)
+        }
+
+        /// The first baseline of `title` as TextKit sets it: the deepest
+        /// baseline offset of the fonts in it (a line's baseline is its
+        /// tallest font's). Since 1.15 a title is not one font — a code span
+        /// is monospaced at 13/14 of the heading size — so `# `make`` has
+        /// its baseline higher than the heading font's; a title in one font
+        /// gives exactly `titleFirstBaseline(font:)` of it. Read from the
+        /// whole title, not only its first line: width-independent, so the
+        /// view and the measurer agree before layout; it differs from the
+        /// laid-out first line only when a code span at the start alone
+        /// fills that line. `headerFont`: for a title with no fonts.
+        static func titleFirstBaseline(of title: AttributedString, headerFont: NSFont) -> CGFloat {
+            var fonts: [NSFont] = []
+            for run in title.runs {
+                if let font = run[AttributeScopes.AppKitAttributes.FontAttribute.self], !fonts.contains(font) {
+                    fonts.append(font)
+                }
+            }
+            guard !fonts.isEmpty else { return titleFirstBaseline(font: headerFont) }
+            return fonts.map { titleFirstBaseline(font: $0) }.max() ?? titleFirstBaseline(font: headerFont)
+        }
+
+        /// `titleFirstBaseline(of:headerFont:)` with the title's formulas: a
+        /// typeset formula taller than the text pushes the line's baseline
+        /// down to its own top (`# $\frac{a}{b}$ Title`), so the copy button
+        /// follows it. `shown` is the title as its text view shows it
+        /// (`BlockTextConverter.headingTitle`), asked for only when the title
+        /// has a formula. Read, like the fonts, from the whole title at its
+        /// natural size — width-independent, so the view and the measurer
+        /// agree before layout; it differs from the laid-out first line only
+        /// when a tall formula sits on a later line or is shrunk to fit.
+        static func titleFirstBaseline(of title: AttributedString, headerFont: NSFont,
+                                       shown: () -> NSAttributedString) -> CGFloat {
+            let fonts = titleFirstBaseline(of: title, headerFont: headerFont)
+            guard BlockTextConverter.needsMath(title) else { return fonts }
+            let string = shown()
+            var ascent: CGFloat = 0
+            string.enumerateAttribute(.attachment, in: NSRange(location: 0, length: string.length)) { value, _, _ in
+                if let attachment = value as? NSTextAttachment { ascent = max(ascent, attachment.bounds.maxY) }
+            }
+            return max(fonts, ascent)
+        }
+    }
+
+    // MARK: Tables
+
+    /// Since v1.13 a table is one NSTextView over an `NSTextTable` built by
+    /// `TableTextBuilder`; the builder (cell paddings, rules, font) and
+    /// `TableTextView` (clip, outline) read these, and the row is `.exact`.
+    enum Table {
+        static let cellHorizontalPadding: CGFloat = 12
+        static let headerCellVerticalPadding: CGFloat = 8
+        static let cellVerticalPadding: CGFloat = 6
+        /// Vertical rule between columns (a cell's trailing border).
+        static let dividerWidth: CGFloat = 1
+        /// Horizontal rule under the header and between rows (a cell's bottom
+        /// border).
+        static let separatorHeight: CGFloat = 1
+        /// The rounded outline around the whole table, centred on its edge.
+        static let borderWidth: CGFloat = 1
+        /// Every cell, header included, at this size × zoom, regular weight:
+        /// the size `MarkdownRenderer.renderInline` stamps on each run, i.e.
+        /// what 1.12 actually drew (its 13 pt / semibold header modifiers lost
+        /// to the runs' own font). The builder gives each cell's terminating
+        /// "\n" this font too, so an empty cell is one line of it.
+        static let cellFontSize: CGFloat = 14
+        static let cornerRadius: CGFloat = 4
+        /// A `.properties` table's key column (widest key + paddings) never
+        /// takes more than this share of the table's width; longer keys wrap.
+        /// Screen (`FullWidthTextTable`) and print (`PrintableTableView`).
+        static let keyColumnMaxFraction: CGFloat = 0.4
+    }
+
+    // MARK: Images
+
+    enum ImageBlock {
+        /// Height of the placeholder shown until the image has loaded (and of
+        /// the remote `ProgressView`). The real height only exists on main once
+        /// the bitmap is decoded, so this is what a measured row starts at.
+        static let placeholderHeight: CGFloat = 100
+        static let maxDisplayWidth: CGFloat = 600
+        /// Between an image and its italic alt-text caption. `ImageBlockView`'s
+        /// body is a two-view tuple, flattened into the row's `VStack`, so this
+        /// is that stack's spacing (the 8 pt the 1.8.0 document stack had).
+        static let captionSpacing: CGFloat = 8
+        /// A linked picture (click = its link) shows the enlarge button on
+        /// hover only when it is at least this wide AND tall as drawn: the
+        /// 21 pt button plus its 6 pt inset would cover a badge, and a badge
+        /// is not worth previewing.
+        static let enlargeButtonMinimumSide: CGFloat = 64
+
+        /// Scale the fitted 100% width, then keep the result inside the column.
+        static func displayWidth(fontScale: CGFloat, contentWidth: CGFloat) -> CGFloat {
+            let available = max(1, contentWidth)
+            return min(available, min(maxDisplayWidth, available) * fontScale)
+        }
+
+        /// The size a picture — a bitmap image (`ImageBlockView`) or an SVG
+        /// (`SVGBlockView`) — is drawn at, from its own size (`NSImage.size`:
+        /// the ORIGINAL pixel size for a bitmap, see `ImageLoader`, the declared
+        /// size for an SVG): `displayWidth`, never wider than its own width ×
+        /// zoom (D4, GitHub parity) or an HTML `<img width>` in its place, at
+        /// its aspect ratio. The height is rounded to whole points, so it is
+        /// pixel-exact at 1× and 2×. The views FRAME the picture with this and
+        /// the measurer sizes the row with it: once a picture's size is known,
+        /// its row is exact at every width and zoom.
+        static func pictureSize(imageSize: CGSize, htmlWidth: ImageWidth?, fontScale: CGFloat,
+                                contentWidth: CGFloat) -> CGSize {
+            let cap = displayWidth(fontScale: fontScale, contentWidth: contentWidth)
+            let width: CGFloat
+            if let htmlWidth {
+                width = htmlWidth.displayWidth(cap: cap, fontScale: fontScale)
+            } else if imageSize.width > 0 {
+                width = min(cap, imageSize.width * fontScale)
+            } else {
+                width = cap
+            }
+            guard imageSize.width > 0, imageSize.height > 0 else {
+                return CGSize(width: width, height: placeholderHeight)
+            }
+            return CGSize(width: width, height: (width * imageSize.height / imageSize.width).rounded())
+        }
+
+        /// The alt-text caption under an image (`ImageCaption`): 12 pt × zoom,
+        /// system italic.
+        static let captionFontSize: CGFloat = 12
+
+        static func captionFont(fontScale: CGFloat) -> NSFont {
+            let size = captionFontSize * fontScale
+            let base = NSFont.systemFont(ofSize: size)
+            return NSFont(descriptor: base.fontDescriptor.withSymbolicTraits(.italic), size: size) ?? base
+        }
+
+        /// The caption's height at `contentWidth`: its lines, broken by TextKit
+        /// as SwiftUI breaks them, × `singleLineHeight` — an upper bound of
+        /// SwiftUI's own line height, which no font metric reproduces.
+        /// `ImageCaption` is at least this tall, so the row is exactly this
+        /// whenever the two agree on the lines, and grows (and reports) if
+        /// they ever don't, rather than clipping. 0 without a caption.
+        static func captionHeight(alt: String, fontScale: CGFloat, contentWidth: CGFloat) -> CGFloat {
+            guard !alt.isEmpty else { return 0 }
+            let font = captionFont(fontScale: fontScale)
+            // A fresh stack per call: TextKit is not thread-safe and this runs
+            // off-main in the measurer.
+            let storage = NSTextStorage(string: alt, attributes: [.font: font])
+            let layoutManager = NSLayoutManager()
+            storage.addLayoutManager(layoutManager)
+            let container = NSTextContainer(size: NSSize(width: BlockLayout.clampedWidth(contentWidth),
+                                                         height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            layoutManager.addTextContainer(container)
+            layoutManager.ensureLayout(for: container)
+            var lines = 0
+            layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: container)) { _, _, _, _, _ in
+                lines += 1
+            }
+            return CGFloat(max(1, lines)) * BlockLayout.singleLineHeight(for: font)
+        }
+
+        /// An image row: the view's body is a two-view tuple (picture, then the
+        /// caption), so the row's vertical padding applies to EACH of them, and
+        /// the row's stack puts `captionSpacing` between them (measured in the
+        /// GUI: a 1024 px icon at 819 pt reports 8 + 600 + 8 + 8 + 8 + 15 + 8 =
+        /// 655). `picture` is `pictureSize(...).height`, or the 100 pt loading
+        /// view while the size is unknown.
+        static func rowHeight(picture: CGFloat, alt: String, fontScale: CGFloat, contentWidth: CGFloat) -> CGFloat {
+            let outer = BlockLayout.Document.imageOuterVerticalPadding
+            guard !alt.isEmpty else { return picture + 2 * outer }
+            return picture + 2 * outer + captionSpacing
+                + captionHeight(alt: alt, fontScale: fontScale, contentWidth: contentWidth) + 2 * outer
+        }
+    }
+
+    // MARK: Display math
+
+    enum Math {
+        static let verticalPadding: CGFloat = 8
+        static let fontSize: CGFloat = 20
+        /// Height a display-math row starts at when the measurement ran without
+        /// the math engine (the off-main `measure(math: nil)` — see the file
+        /// header), until `measureMathRows` replaces it on the main actor. The
+        /// same 100 pt an unloaded image starts at.
+        static let placeholderHeight: CGFloat = 100
+    }
+
+    // MARK: Mermaid
+
+    enum Mermaid {
+        static let verticalPadding: CGFloat = 8
+        /// Space between the diagram's box and its first ink, at 1.0: the
+        /// `diagramPadding` Mermaid puts around a flowchart, class or state
+        /// graph inside its SVG (8 px), drawn at the diagram's scale — the
+        /// zoom, for a diagram narrower than the column. The diagram has no
+        /// frame, so this is where the eye sees it start (measured: 8–9 pt).
+        static let inkInset: CGFloat = 8
+        /// Height a diagram starts at when nothing has measured it yet.
+        static let defaultHeight: CGFloat = 200
+        static let cornerRadius: CGFloat = 6
+        /// The least height of a diagram that did NOT render (Mermaid's error
+        /// text, or nothing): a rendered one is as tall as it is.
+        static let failedRenderMinimumHeight: CGFloat = 50
+
+        /// What a rendered diagram's height follows from, as the inline web view
+        /// posts it (`mermaidGeometry` in mermaid-template.html): the SVG's
+        /// natural size (its viewBox) and what the page adds below it.
+        struct Geometry: Equatable {
+            var naturalWidth: CGFloat
+            var naturalHeight: CGFloat
+            var overhead: CGFloat
+        }
+
+        /// The diagram's height in a web view `contentWidth` wide at
+        /// `fontScale` — the template's `resizeDiagram`: the natural size ×
+        /// zoom, never wider than the view (`window.innerWidth`, whole CSS
+        /// px), plus the page's overhead. No floor: a flat diagram at a small
+        /// zoom is that flat (1.14.4 kept it at least 50 pt, blank below it).
+        static func diagramHeight(_ geometry: Geometry, fontScale: CGFloat, contentWidth: CGFloat) -> CGFloat {
+            let viewport = floor(contentWidth)
+            guard geometry.naturalWidth > 0, geometry.naturalHeight > 0, viewport > 0 else { return defaultHeight }
+            let fit = viewport / geometry.naturalWidth
+            let factor = min(fontScale * min(1, fit), fit)
+            return geometry.naturalHeight * factor + geometry.overhead
+        }
+
+        /// The height a diagram's web view reported, as its row takes it.
+        /// `rendered`: the diagram rendered (its geometry was posted) — the
+        /// height is exact, as `diagramHeight` computes it; a report of
+        /// nothing is ignored (nil). Otherwise the page shows Mermaid's error
+        /// text (or nothing): at least `failedRenderMinimumHeight`.
+        static func acceptedHeight(reported: Double, rendered: Bool) -> CGFloat? {
+            guard reported.isFinite else { return nil }
+            guard rendered else { return max(CGFloat(reported), failedRenderMinimumHeight) }
+            return reported > 0 ? CGFloat(reported) : nil
+        }
+
+        /// A diagram row: the diagram, the view's padding and the row's.
+        static func rowHeight(diagram: CGFloat) -> CGFloat {
+            diagram + 2 * verticalPadding + 2 * BlockLayout.Document.mermaidOuterVerticalPadding
+        }
+    }
+
+    // MARK: - Derived text widths
+
+    /// Clamps a derived text-container width to a positive value.
+    ///
+    /// Every width the measurer lays text out at is `contentWidth` minus some
+    /// chrome, and `contentWidth` can legitimately be tiny (narrow window with
+    /// both sidebars open) or zero (before the first layout). A non-positive
+    /// container width does not throw — TextKit just breaks after every word, so
+    /// a one-line paragraph "measures" hundreds of points tall, and a negative
+    /// one is undefined territory nothing checks. The views can't go there
+    /// either: SwiftUI's padding/frame chain floors the width it proposes at 0.
+    /// 1 pt is the narrowest column that still behaves like a column.
+    ///
+    /// Every derived width goes through here: text, code, alert body,
+    /// `Quote.bodyWidth`, the heading estimate and the table's cells.
+    static func clampedWidth(_ width: CGFloat) -> CGFloat { max(1, width) }
+
+    // MARK: - Single-line height of a SwiftUI `Text`
+
+    /// Upper bound for the height a single-line SwiftUI `Text` takes in `font`.
+    ///
+    /// SwiftUI does not expose its line-height rule and it does not match any
+    /// single `NSFont`/`NSLayoutManager` metric: sampled against
+    /// `NSHostingView.fittingSize` for system-semibold 6…22 pt, the zoom ladder
+    /// 0.8…2.0 and the monospaced label face, `defaultLineHeight` is 0…1 pt too
+    /// small and `ceil(ascender) + ceil(-descender)` is 0…1 pt too small at some
+    /// sizes and 1 pt too large at others. Their maximum was never below the
+    /// real value in any sample, so that is what we use: a row that is a hairline
+    /// too tall shows a hairline gap, a row that is a point too short clips the
+    /// view it hosts. Pinned by
+    /// `BlockHeightMeasurerTests.testSingleLineHeightNeverUnderestimatesSwiftUIText`.
+    ///
+    /// The two rows built on it — the alert's title row and the code block's
+    /// language label — do not merely get estimated with it: the views PIN
+    /// themselves to it (`.frame(height:)`, plus `.lineLimit(1)` for the label),
+    /// so those rows are exact by construction and the only residue of the
+    /// mismatch is at most a hairline of extra space inside the row.
+    static func singleLineHeight(for font: NSFont) -> CGFloat {
+        // A fresh layout manager per call: NSLayoutManager is not thread-safe and
+        // this runs off-main. Chrome heights are computed once per document in
+        // `measure`, so the allocation is not on a hot path.
+        let byLayoutManager = NSLayoutManager().defaultLineHeight(for: font)
+        let byMetrics = ceil(font.ascender) + ceil(-font.descender)
+        return max(byLayoutManager, byMetrics)
+    }
+}
+
+// MARK: - Math seam
+
+/// The two things measurement needs from the math engine. Injected rather than
+/// called directly so this file stays free of the vendored SwiftMath sources
+/// (see the file header): production installs `MathRendering.swiftMath`
+/// (`MathBlockView.swift`), the parity tests install a deterministic stub.
+///
+/// `MathRendering.swiftMath` is MAIN-ACTOR-ONLY — see the thread rule in the
+/// file header. An off-main `measure` takes `math: nil` and defers those rows.
+struct MathRendering {
+    /// Renders one inline `$…$` segment for an `NSTextAttachment` at
+    /// `fontSize` points (the text around it: 14 × zoom in paragraphs, quotes
+    /// and table cells, the heading's size in a heading), in the theme's text
+    /// colour, or nil when the LaTeX does not typeset (the caller then falls
+    /// back to an italic literal).
+    let inlineImage: (_ latex: String, _ theme: MarkdownTheme, _ fontSize: CGFloat) -> NSImage?
+    /// Height `MTMathUILabel` will take for a display-math block.
+    let displayHeight: (_ latex: String, _ theme: MarkdownTheme, _ fontScale: CGFloat) -> CGFloat
+    /// False when the engine cannot typeset this display formula at all (an
+    /// unsupported command such as `\not\le`). `MTMathUILabel` would draw an
+    /// empty row for it, so `substitutingUntypesettableMath` shows the source
+    /// instead. Defaults to "always typesets" so stubs keep their old behaviour.
+    var typesets: (_ latex: String) -> Bool = { _ in true }
+    /// Renders a display formula inside a quote or alert body
+    /// (`DisplayMathAttribute`) at `fontSize` points, display style, or nil
+    /// when it does not typeset. nil = `inlineImage` stands in (stubs, the
+    /// search placeholder: only the attachment character matters there).
+    var displayImage: ((_ latex: String, _ theme: MarkdownTheme, _ fontSize: CGFloat) -> NSImage?)?
+    /// Renders one inline formula as `inlineImage` does, in `color` instead of
+    /// the theme's text colour: a formula that is link text (`[$x$](u)`) takes
+    /// the link's colour (v1.16). The colour is an INPUT of the image, so the
+    /// engine is not touched. nil = `inlineImage` stands in (stubs, the search
+    /// placeholder: only the attachment character matters there).
+    var inlineImageInColor: ((_ latex: String, _ fontSize: CGFloat, _ color: NSColor) -> NSImage?)?
+
+    /// The image an inline formula is drawn with: in `color` when it is link
+    /// text (`inlineImageInColor`), else in the theme's text colour.
+    func formulaImage(_ latex: String, theme: MarkdownTheme, fontSize: CGFloat, color: NSColor?) -> NSImage? {
+        if let color, let inColor = inlineImageInColor { return inColor(latex, fontSize, color) }
+        return inlineImage(latex, theme, fontSize)
+    }
+
+    /// No math engine: inline math degrades to the italic-literal fallback and
+    /// display math to zero intrinsic height. Only for tests and previews.
+    static let none = MathRendering(inlineImage: { _, _, _ in nil },
+                                    displayHeight: { _, _, _ in 0 })
+
+    /// `blocks` with every `.mathBlock` this engine cannot typeset turned into a
+    /// ```` ```latex ```` code block of the same LaTeX — same `id` (ids are
+    /// positional) and same `sourceLine`.
+    ///
+    /// Why a block substitution and not a fallback inside `MathBlockView`: the
+    /// row would then have to be a code block for the view, the measurer
+    /// (`.exact` height), search, selection/copy, Source Edit landing and
+    /// print/PDF alike — six places that would each need their own "failed
+    /// math" branch. Swapping the block once per parse, before anything is laid
+    /// out, gives all of them the existing code-block path.
+    ///
+    /// Same thread rule as `measure(math:)`: the engine behind `.swiftMath` is
+    /// main-thread only, so call this on the main thread with it (the parse
+    /// task's main-actor step, `PDFExportManager.generateMultiPagePDF` for
+    /// print and PDF). Documents without display math return without consulting
+    /// the engine.
+    func substitutingUntypesettableMath(in blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        guard blocks.contains(where: { if case .mathBlock = $0.content { return true } else { return false } })
+        else { return blocks }
+        return blocks.map { block in
+            guard case .mathBlock(let latex) = block.content, !typesets(latex) else { return block }
+            return MarkdownBlock(id: block.id,
+                                 content: .codeBlock(code: latex, language: "latex"),
+                                 sourceLine: block.sourceLine, substitutesFormula: true)
+        }
+    }
+}
+
+// MARK: - Formula attachments
+
+/// The attachment a typeset formula is embedded as (inline and quote display
+/// formulas, every kind). An attachment cannot wrap, so the width it may take
+/// is the line it sits on — the line fragment TextKit offers (the text's or
+/// the table cell's width) minus the paragraph's head and tail indents (list
+/// items, definitions: TextKit 1 proposes the whole container and places the
+/// attachment at the indent). Then:
+/// - it fits: drawn at its natural size;
+/// - it is wider: scaled down, aspect kept — but never below `minimumScale`
+///   (50 %; subscripts of a matrix scaled further are unreadable);
+/// - even 50 % does not fit: it shows its SOURCE (`source`: what an
+///   untypesettable formula of its kind shows — the italic LaTeX, or the
+///   code-font LaTeX of a display formula), wrapped to that width, as one
+///   box. Never past the line, never into a neighbouring cell.
+/// Decided in layout from the same string, so the measurer and the view agree
+/// at every width; centred on `capHeight` like any formula. Copy and search
+/// still see the formula (its attachment character and source tag).
+final class FittingMathAttachment: NSTextAttachment {
+    static let minimumScale: CGFloat = 0.5
+
+    private let capHeight: CGFloat
+    private let source: NSAttributedString
+
+    /// The underline of the link text a formula is part of (`[$x$](u)`):
+    /// the link's colour and underline style, and the font of the text
+    /// around it, which decides where AppKit puts that text's underline.
+    struct LinkUnderline {
+        let font: NSFont
+        let color: NSColor
+        let style: Int
+    }
+
+    /// nil = not link text. An unlinked formula draws exactly as before 1.16.
+    let linkUnderline: LinkUnderline?
+
+    /// `linkUnderline`: the formula is underlined link text (v1.16) — see
+    /// `drawLinkUnderline`. Its image already comes in the link's colour.
+    init(image: NSImage, capHeight: CGFloat, source: NSAttributedString, linkUnderline: LinkUnderline? = nil) {
+        self.capHeight = capHeight
+        self.source = source
+        self.linkUnderline = linkUnderline
+        super.init(data: nil, ofType: nil)
+        self.image = image
+        bounds = Self.bounds(for: image.size, capHeight: capHeight, availableWidth: .greatestFiniteMagnitude)
+    }
+
+    required init?(coder: NSCoder) {
+        capHeight = 0
+        source = NSAttributedString()
+        linkUnderline = nil
+        super.init(coder: coder)
+    }
+
+    /// `size` scaled to fit `availableWidth` (never up), centred on `capHeight`.
+    static func bounds(for size: NSSize, capHeight: CGFloat, availableWidth: CGFloat) -> CGRect {
+        let scale = size.width > availableWidth && availableWidth > 0 ? availableWidth / size.width : 1
+        let width = size.width * scale, height = size.height * scale
+        return CGRect(x: 0, y: (capHeight - height) / 2, width: width, height: height)
+    }
+
+    /// Whether a formula `width` wide shows its source in `availableWidth`.
+    static func showsSource(width: CGFloat, availableWidth: CGFloat) -> Bool {
+        availableWidth > 0 && width * minimumScale > availableWidth
+    }
+
+    /// At most this many lines of source: a long matrix in a narrow cell
+    /// would otherwise make a row of dozens of lines. The last one shown ends
+    /// with "…"; a copy still writes the whole source.
+    static let maximumSourceLines = 8
+
+    /// The source box `available` wide at most: its wrapped text (capped at
+    /// `maximumSourceLines`), the box's bottom on the last line's descent.
+    private func sourceBounds(availableWidth: CGFloat) -> CGRect {
+        let text = source.boundingRect(with: NSSize(width: availableWidth, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let font = source.length > 0 ? source.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
+        let line = NSAttributedString(string: "X", attributes: font.map { [.font: $0] } ?? [:])
+            .boundingRect(with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        let height = min(ceil(text.height), ceil(line * CGFloat(Self.maximumSourceLines)))
+        return CGRect(x: 0, y: font?.descender ?? 0, width: min(availableWidth, ceil(text.width)), height: height)
+    }
+
+    /// The width this attachment may take on the line at `charIndex`.
+    static func availableWidth(lineFragment: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> CGFloat {
+        var width = lineFragment.width
+        if let storage = textContainer?.layoutManager?.textStorage, characterIndex < storage.length,
+           let style = storage.attribute(.paragraphStyle, at: characterIndex, effectiveRange: nil) as? NSParagraphStyle {
+            width -= max(style.headIndent, style.firstLineHeadIndent)
+            width -= style.tailIndent <= 0 ? -style.tailIndent : max(0, lineFragment.width - style.tailIndent)
+        }
+        return floor(max(0, width))
+    }
+
+    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect,
+                                   glyphPosition position: CGPoint, characterIndex charIndex: Int) -> CGRect {
+        guard let size = image?.size else { return bounds }
+        let available = Self.availableWidth(lineFragment: lineFrag, textContainer: textContainer,
+                                            characterIndex: charIndex)
+        if Self.showsSource(width: size.width, availableWidth: available) {
+            return sourceBounds(availableWidth: available)
+        }
+        return Self.bounds(for: size, capHeight: capHeight, availableWidth: available)
+    }
+
+    /// The formula's image — or, for a box laid out as its source (its
+    /// aspect is not the image's), the source text drawn into it.
+    override func image(forBounds imageBounds: CGRect, textContainer: NSTextContainer?,
+                        characterIndex charIndex: Int) -> NSImage? {
+        guard let image, image.size.width > 0, image.size.height > 0 else { return image }
+        guard showsSource(laidOutAs: imageBounds.size) else { return image }
+        let source = self.source
+        return NSImage(size: imageBounds.size, flipped: true) { rect in
+            // Cut at the box (`maximumSourceLines`), the last line with "…".
+            source.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine])
+            return true
+        }
+    }
+
+    /// Whether a box laid out `size` big is the source box: its aspect is
+    /// not the image's (a scaled formula keeps it).
+    private func showsSource(laidOutAs size: CGSize) -> Bool {
+        guard let image, image.size.width > 0, image.size.height > 0 else { return false }
+        return abs(size.width * image.size.height - size.height * image.size.width)
+            > max(size.width, size.height) * 0.01
+    }
+
+    // MARK: Link underline (v1.16)
+
+    /// Draws the underline of a formula that is link text, as the link text
+    /// beside it is underlined. TextKit 1 underlines the text runs of a link
+    /// but skips an attachment's run (`underlineGlyphRange` is never called
+    /// for it), so the formula carried `.underlineStyle` and showed none.
+    /// Called after the glyphs by the layout manager of every view that shows
+    /// these strings (`DocumentSelectionLayoutManager.drawGlyphs`): TextKit
+    /// draws an image attachment only inside its own box (`image(forBounds:)`;
+    /// an `attachmentCell` is never asked to draw while the attachment has an
+    /// image), and the text's underline lies below that box.
+    ///
+    /// Drawing only, inside the line the formula sits on: the attachment's
+    /// bounds, the fit rule and every measured height stay as they were.
+    /// - The line is AppKit's own: a layout manager underlines one long
+    ///   no-break space in the link's font, clipped to the formula's width
+    ///   (`drawTextUnderline`, laid out once per font). AppKit's position is not the font's
+    ///   `underlinePosition` (measured: Menlo 13 says 0.8 pt, AppKit draws
+    ///   1.1–1.75 pt), so only AppKit's own drawing meets the text's
+    ///   underline on either side exactly, at every scale.
+    /// - Where AppKit's line would not lie inside the formula's line, the
+    ///   underline lies at the bottom of that line instead, as thick as the
+    ///   text's: a formula that reaches deeper than the text's descenders (a
+    ///   fraction, a sum with limits — it would be struck through), or a line
+    ///   with no text below the baseline (a formula alone on its line or in
+    ///   a table cell: the line ends at the baseline). A shallower formula in
+    ///   a line of text is crossed as the text's own descenders are.
+    /// - The source box (a formula too wide even at half size) draws none
+    ///   here: its text is link text with its own underline
+    ///   (`inlineFallback(link:)`).
+    ///
+    /// - Parameters:
+    ///   - frame: the formula's laid-out box in the drawing coordinates
+    ///     (flipped, as a text view draws).
+    ///   - baseline: the line's baseline, same coordinates.
+    ///   - lineBottom: the bottom of the line's used rect, same coordinates.
+    func drawLinkUnderline(frame: CGRect, baseline: CGFloat, lineBottom: CGFloat) {
+        guard let linkUnderline, frame.width > 0, !showsSource(laidOutAs: frame.size) else { return }
+        let descender = -linkUnderline.font.descender   // `descender` is negative
+        // A line of text ends its descent in whole points (TextKit rounds:
+        // a 26 pt heading's line keeps 5 of 5.48), so `floor` is "the line
+        // holds the text's descent"; a formula alone on its line keeps none.
+        let lineHoldsDescent = lineBottom - baseline >= floor(descender)
+        if frame.maxY <= baseline + descender && lineHoldsDescent {
+            Self.drawTextUnderline(linkUnderline, x: frame.minX, width: frame.width, baseline: baseline)
+        } else {
+            Self.drawLineBottomUnderline(linkUnderline, x: frame.minX, width: frame.width, lineBottom: lineBottom)
+        }
+    }
+
+    /// A line `underline.font.underlineThickness` thick (whole device
+    /// pixels, rounded up, as AppKit's) whose bottom is the line's bottom.
+    private static func drawLineBottomUnderline(_ underline: LinkUnderline, x: CGFloat, width: CGFloat,
+                                                lineBottom: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let thickness = underline.font.underlineThickness
+        // Orientation-agnostic: snap the bottom edge to a device pixel and
+        // grow whole pixels towards the line's inside.
+        let bottom = context.convertToDeviceSpace(CGPoint(x: x, y: lineBottom))
+        let top = context.convertToDeviceSpace(CGPoint(x: x, y: lineBottom - thickness))
+        let right = context.convertToDeviceSpace(CGPoint(x: x + width, y: lineBottom))
+        let pixels = max(1, ceil(abs(top.y - bottom.y) - 0.001))
+        let edge = bottom.y.rounded()
+        let inner = edge + (top.y < bottom.y ? -pixels : pixels)
+        let device = CGRect(x: bottom.x.rounded(), y: min(edge, inner),
+                            width: max(1, right.x.rounded() - bottom.x.rounded()), height: pixels)
+        context.saveGState()
+        context.setFillColor(underline.color.cgColor)
+        context.fill(context.convertToUserSpace(device).standardized)
+        context.restoreGState()
+    }
+
+    /// AppKit's underline of `width` points of text in `underline.font`,
+    /// starting at `x` on `baseline` (flipped drawing coordinates), drawn by
+    /// the same layout manager code as the link text's: a scratch stack
+    /// (`UnderlineScratch`) laid out once per font, style and colour, its
+    /// long underline clipped to the formula's width. Per draw this is one
+    /// clip and one glyph's underline — no layout, no allocation.
+    private static func drawTextUnderline(_ underline: LinkUnderline, x: CGFloat, width: CGFloat,
+                                          baseline: CGFloat) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let scratch = UnderlineScratch.scratch(for: underline)
+        context.saveGState()
+        context.clip(to: CGRect(x: x, y: baseline - 10_000, width: width, height: 20_000))
+        scratch.layoutManager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: 1),
+                                         at: NSPoint(x: x, y: baseline - scratch.baseline))
+        context.restoreGState()
+    }
+
+    /// One no-break space in `LinkUnderline`'s font, colour and underline
+    /// style, kerned to `width` points, laid out once in its own TextKit 1
+    /// stack: the space draws nothing, its underline is AppKit's. Kept per
+    /// (font, style, colour) — a handful in a session (body and heading
+    /// sizes × zoom × theme) — and dropped wholesale past `limit`. Drawing
+    /// runs on the main thread only, so is this cache.
+    private final class UnderlineScratch {
+        let layoutManager: NSLayoutManager
+        /// The space's baseline in its own container.
+        let baseline: CGFloat
+        private let storage: NSTextStorage
+
+        /// Wider than any line a formula can sit on.
+        static let width: CGFloat = 100_000
+        static let limit = 64
+        private static var cache: [Key: UnderlineScratch] = [:]
+
+        #if DEBUG
+        /// Stacks built so far (tests: one per distinct key, never one per
+        /// formula or per draw).
+        static var builtForTesting = 0
+        #endif
+
+        private struct Key: Hashable {
+            let font: NSFont
+            let style: Int
+            let color: NSColor
+        }
+
+        static func scratch(for underline: LinkUnderline) -> UnderlineScratch {
+            let key = Key(font: underline.font, style: underline.style, color: underline.color)
+            if let hit = cache[key] { return hit }
+            if cache.count >= limit { cache.removeAll() }
+            let made = UnderlineScratch(underline)
+            cache[key] = made
+            return made
+        }
+
+        private init(_ underline: LinkUnderline) {
+            let space = "\u{00A0}"
+            let advance = (space as NSString).size(withAttributes: [.font: underline.font]).width
+            storage = NSTextStorage(string: space, attributes: [
+                .font: underline.font, .foregroundColor: underline.color, .underlineStyle: underline.style,
+                .kern: Self.width - advance,
+            ])
+            layoutManager = NSLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                                         height: CGFloat.greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            layoutManager.addTextContainer(container)
+            storage.addLayoutManager(layoutManager)
+            layoutManager.ensureLayout(for: container)
+            baseline = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).minY
+                + layoutManager.location(forGlyphAt: 0).y
+            #if DEBUG
+            Self.builtForTesting += 1
+            #endif
+        }
+    }
+
+    #if DEBUG
+    /// Tests: how many underline scratch stacks were built (`UnderlineScratch`).
+    static var underlineScratchesBuiltForTesting: Int { UnderlineScratch.builtForTesting }
+    #endif
+
+    /// Every linked formula's underline among `glyphRange`, drawn by a
+    /// layout manager after its glyphs (`DocumentSelectionLayoutManager`):
+    /// `origin` is the text container's origin, as `drawGlyphs` gets it.
+    static func drawLinkUnderlines(of layoutManager: NSLayoutManager, forGlyphRange glyphRange: NSRange,
+                                   at origin: NSPoint) {
+        guard let storage = layoutManager.textStorage, glyphRange.length > 0 else { return }
+        let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        storage.enumerateAttribute(.attachment, in: characters) { value, range, _ in
+            guard let formula = value as? FittingMathAttachment, formula.linkUnderline != nil else { return }
+            for index in range.location..<NSMaxRange(range) {
+                let glyph = layoutManager.glyphIndexForCharacter(at: index)
+                guard glyph < layoutManager.numberOfGlyphs else { continue }
+                // The size layout gave it. The source box underlines its own
+                // text: skip it before any geometry.
+                let size = layoutManager.attachmentSize(forGlyphAt: glyph)
+                guard size.width > 0, !formula.showsSource(laidOutAs: size) else { continue }
+                let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+                let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                // An attachment glyph's location is its box's bottom-left
+                // corner (not the baseline, as for a character); a typeset
+                // box is centred on the cap height (`bounds(for:)`).
+                let location = layoutManager.location(forGlyphAt: glyph)
+                let bottom = origin.y + fragment.minY + location.y
+                let frame = CGRect(x: origin.x + fragment.minX + location.x, y: bottom - size.height,
+                                   width: size.width, height: size.height)
+                formula.drawLinkUnderline(frame: frame, baseline: bottom + (formula.capHeight - size.height) / 2,
+                                          lineBottom: origin.y + used.maxY)
+            }
+        }
+    }
+}
+
+// MARK: - AttributedString → NSAttributedString
+
+/// The conversions that decide a block's laid-out text. Shared by the views that
+/// display the text and the measurer that predicts its height — the two MUST
+/// operate on byte-identical strings.
+enum BlockTextConverter {
+
+    /// Does this paragraph contain inline `$…$` math?
+    ///
+    /// Same test the parse task applies when it fills `TextBlockMeta`, so a
+    /// measurement taken without meta classifies the paragraph identically.
+    /// `$` alone is cheap to reject, which most paragraphs are.
+    ///
+    /// The segmenter's own answer (`InlineMathSegmenter.hasMath`: a formula
+    /// atom the renderer drew): true exactly when the converter will embed a
+    /// formula. Until v1.15 this was a looser regex, so "$5 and $10" sent a
+    /// row to the main actor to typeset nothing.
+    static func containsInlineMath(_ attributed: AttributedString) -> Bool {
+        InlineMathSegmenter.hasMath(attributed)
+    }
+
+    /// The same rule on plain source text — for callers that only have
+    /// characters (tests).
+    static func containsInlineMath(_ plain: String) -> Bool {
+        !InlineMathSegmenter.formulas(in: plain).isEmpty
+    }
+
+    /// Converts the renderer's dual-scope AttributedString into the
+    /// NSAttributedString an `NSTextView`-backed block installs. For paragraphs
+    /// containing inline `$...$` math the math segments are rendered to images
+    /// and embedded as `NSTextAttachment` — which NSTextView renders natively
+    /// (the old SwiftUI `Text` pipeline dropped attachments; that constraint no
+    /// longer applies).
+    ///
+    /// `mathFontSize`: the size formulas are typeset at and centred against —
+    /// nil is the body text's, 14 × `fontScale` (paragraphs, quotes, table
+    /// cells); a heading passes its own (`makeMathString`).
+    static func makeNSAttributedString(from attributed: AttributedString,
+                                       hasInlineMath: Bool,
+                                       theme: MarkdownTheme,
+                                       fontScale: CGFloat,
+                                       mathFontSize: CGFloat? = nil,
+                                       math: MathRendering) -> NSAttributedString {
+        let mathFontSize = mathFontSize ?? 14 * fontScale
+        guard hasInlineMath else {
+            return (try? NSAttributedString(attributed, including: \.appKit))
+                ?? NSAttributedString(string: String(attributed.characters))
+        }
+
+        let result = NSMutableAttributedString()
+        var attrIndex = attributed.startIndex
+
+        for piece in InlineMathSegmenter.pieces(of: attributed) {
+            switch piece.segment {
+            case .text(let str):
+                if let end = attributed.characters.index(attrIndex, offsetBy: piece.length,
+                                                         limitedBy: attributed.endIndex) {
+                    let slice = AttributedString(attributed[attrIndex..<end])
+                    if let ns = try? NSAttributedString(slice, including: \.appKit) {
+                        result.append(ns)
+                    } else {
+                        result.append(NSAttributedString(string: str))
+                    }
+                    attrIndex = end
+                }
+
+            case .math(let latex):
+                // Skip past the $latex$ in the source AttributedString
+                var link: LinkLook?
+                if let end = attributed.characters.index(attrIndex, offsetBy: piece.length,
+                                                         limitedBy: attributed.endIndex) {
+                    link = LinkLook(of: attributed[attrIndex..<end])
+                    attrIndex = end
+                }
+
+                if let image = math.formulaImage(latex, theme: theme, fontSize: mathFontSize, color: link?.color) {
+                    // Centred against the cap height of the text around it
+                    // (14 pt body × zoom, or the heading's); scaled down when
+                    // wider than the line, its source when even half its size
+                    // does not fit (`FittingMathAttachment`).
+                    let attachment = FittingMathAttachment(
+                        image: image, capHeight: theme.fonts.appKit(size: mathFontSize).capHeight,
+                        source: inlineFallback(latex, theme: theme, fontSize: mathFontSize, link: link),
+                        linkUnderline: link?.underline(fontSize: mathFontSize, theme: theme))
+                    // Tagged with its source so a copy can write `$latex$`
+                    // instead of U+FFFC (DocumentCopyBuilder). Draws nothing,
+                    // lays out nothing — the measured height is unchanged.
+                    let embedded = NSMutableAttributedString(attachment: attachment)
+                    embedded.addAttribute(.qmdInlineMathSource, value: latex,
+                                          range: NSRange(location: 0, length: embedded.length))
+                    if piece.delimiter != "$" {
+                        // An in-text `$$…$$` copies back with its own delimiter.
+                        embedded.addAttribute(.qmdInlineMathDelimiter, value: piece.delimiter,
+                                              range: NSRange(location: 0, length: embedded.length))
+                    }
+                    // A formula in link text is part of the link: clickable,
+                    // in the link's colour (its image) and underlined like
+                    // the text around it — TextKit draws no underline under
+                    // an attachment, so the attachment draws it
+                    // (`drawLinkUnderline`, from the view's layout manager).
+                    link?.apply(to: embedded, colors: false)
+                    result.append(embedded)
+                } else {
+                    // Fallback: italic literal, same as the legacy pipeline
+                    result.append(inlineFallback(latex, theme: theme, fontSize: mathFontSize, link: link))
+                }
+            }
+        }
+
+        return result
+    }
+
+    /// How an inline formula that does not typeset shows: its LaTeX as an
+    /// italic literal in the text's size and colour. Also what a typeset one
+    /// shows when even half its size does not fit its line
+    /// (`FittingMathAttachment`).
+    static func inlineFallback(_ latex: String, theme: MarkdownTheme, fontSize: CGFloat,
+                               link: LinkLook? = nil) -> NSAttributedString {
+        var attr = AttributedString(latex)
+        attr.setDualFont(size: fontSize, italic: true, fonts: theme.fonts)
+        attr.setDualForeground(theme.textColor)
+        let fallback = (try? NSAttributedString(attr, including: \.appKit)) ?? NSAttributedString(string: latex)
+        guard let link else { return fallback }
+        let linked = NSMutableAttributedString(attributedString: fallback)
+        link.apply(to: linked, colors: true)
+        return linked
+    }
+
+    /// The link a formula's run sits in (the renderer's `finish` gave the
+    /// formula atom the link's URL, colour and underline), carried onto the
+    /// attachment that replaces it and onto its source fallback — so a
+    /// formula in link text (`[$x$](u)`) is clickable like the text.
+    struct LinkLook {
+        let url: URL
+        let color: NSColor?
+        let underline: Int?
+        /// The font of the formula's run: the link text's, whose underline
+        /// metrics the formula's underline takes.
+        let font: NSFont?
+
+        /// Nil when the formula is not in a link.
+        init?(of source: AttributedSubstring) {
+            guard let run = source.runs.first, let url = run.link else { return nil }
+            self.url = url
+            color = run[AttributeScopes.AppKitAttributes.ForegroundColorAttribute.self]
+            underline = run[AttributeScopes.AppKitAttributes.UnderlineStyleAttribute.self]?.rawValue
+            font = run[AttributeScopes.AppKitAttributes.FontAttribute.self]
+        }
+
+        /// The underline a typeset formula in this link draws (v1.16), or nil
+        /// when the link is not underlined. `fontSize`/`theme` stand in for a
+        /// run without a font (text set by hand).
+        func underline(fontSize: CGFloat, theme: MarkdownTheme) -> FittingMathAttachment.LinkUnderline? {
+            guard let underline, underline != 0 else { return nil }
+            return FittingMathAttachment.LinkUnderline(font: font ?? theme.fonts.appKit(size: fontSize),
+                                                       color: color ?? NSColor(theme.linkColor), style: underline)
+        }
+
+        /// `colors`: also the link's colour (text, the fallback) — an
+        /// attachment draws its own image, so it takes the URL and underline.
+        func apply(to string: NSMutableAttributedString, colors: Bool) {
+            let range = NSRange(location: 0, length: string.length)
+            string.addAttribute(.link, value: url, range: range)
+            if let underline { string.addAttribute(.underlineStyle, value: underline, range: range) }
+            if colors, let color { string.addAttribute(.foregroundColor, value: color, range: range) }
+        }
+    }
+
+    /// How a quote's display formula that does not typeset shows: its LaTeX
+    /// in the code font (as a `$$` block becomes a ```latex block).
+    static func displayFallback(_ latex: String, theme: MarkdownTheme, fontScale: CGFloat) -> NSAttributedString {
+        NSAttributedString(string: latex, attributes: [
+            .font: theme.fonts.appKit(size: BlockLayout.Code.codeFontSize * fontScale, monospaced: true),
+            .foregroundColor: NSColor(theme.textColor),
+        ])
+    }
+
+    // MARK: Math in quotes, alerts, headings and table cells (v1.15)
+
+    /// Does this quote or alert body, heading title or table cell need the
+    /// math engine: an inline `$…$` formula (`containsInlineMath`, the
+    /// paragraphs' test) or a display formula `renderQuotedBody` marked.
+    /// Runs are walked, not characters.
+    static func needsMath(_ attributed: AttributedString) -> Bool {
+        attributed.runs.contains { $0[InlineFormulaAttribute.self] != nil || $0[DisplayMathAttribute.self] != nil }
+    }
+
+    /// The string a quote or alert body, a heading title or a table cell
+    /// shows — view, measurer, selection, copy and search alike: the plain
+    /// conversion when `needsMath` says no (byte-identical to 1.14), else
+    /// every formula typeset.
+    ///
+    /// Inline math is found LINE BY LINE with the paragraphs' segmenter
+    /// (`makeNSAttributedString`, `InlineMathSegmenter` — one `$` rule
+    /// everywhere): a quote's lines are its paragraphs and hard breaks, and a
+    /// formula never spans two of them (a `$` at the end of one paragraph
+    /// must not pair with one in the next). A line carrying
+    /// `DisplayMathAttribute` is one display formula: centred, typeset at
+    /// `BlockLayout.Math.fontSize` × zoom like a `$$` block, its source on the
+    /// attachment for copy (`.qmdDisplayMathSource`); one that does not
+    /// typeset shows its LaTeX in the code font, as a `$$` block that does
+    /// not typeset becomes a ```latex block. Lines without `$` are converted
+    /// in runs, as one string.
+    ///
+    /// `mathFontSize`: inline formulas' size (nil = body text; a heading
+    /// passes its own). Same thread rule as every converter call: pass the
+    /// real engine only on the main thread.
+    static func makeMathString(from attributed: AttributedString,
+                               mathFontSize: CGFloat? = nil,
+                               theme: MarkdownTheme,
+                               fontScale: CGFloat,
+                               math: MathRendering) -> NSAttributedString {
+        guard needsMath(attributed) else {
+            return makeNSAttributedString(from: attributed, hasInlineMath: false, theme: theme,
+                                          fontScale: fontScale, math: math)
+        }
+        let result = NSMutableAttributedString()
+        let characters = attributed.characters
+        func appendPlain(_ range: Range<AttributedString.Index>) {
+            guard !range.isEmpty else { return }
+            result.append(makeNSAttributedString(from: AttributedString(attributed[range]), hasInlineMath: false,
+                                                 theme: theme, fontScale: fontScale, math: math))
+        }
+        var plainStart = attributed.startIndex
+        var lineStart = attributed.startIndex
+        var previousWasDisplay = false
+        while lineStart < attributed.endIndex {
+            let lineEnd = characters[lineStart...].firstIndex(of: "\n") ?? attributed.endIndex
+            let line = AttributedString(attributed[lineStart..<lineEnd])
+            let linePlain = String(line.characters)
+            var isDisplay = false
+            if linePlain.contains("$") {
+                let display = line.runs.first(where: { $0[DisplayMathAttribute.self] != nil })?[DisplayMathAttribute.self]
+                if display != nil || containsInlineMath(line) {
+                    appendPlain(plainStart..<lineStart)
+                    if let display {
+                        isDisplay = true
+                        result.append(displayFormula(display, theme: theme, fontScale: fontScale,
+                                                     followsDisplay: previousWasDisplay, math: math))
+                    } else {
+                        result.append(makeNSAttributedString(from: line, hasInlineMath: true, theme: theme,
+                                                             fontScale: fontScale, mathFontSize: mathFontSize,
+                                                             math: math))
+                    }
+                    plainStart = lineEnd
+                }
+            }
+            previousWasDisplay = isDisplay
+            guard lineEnd < attributed.endIndex else { break }
+            lineStart = characters.index(after: lineEnd)
+        }
+        appendPlain(plainStart..<attributed.endIndex)
+        return result
+    }
+
+    /// A quote or alert body as its text view shows it: `renderQuotedBody`'s
+    /// output (`attributed`) through `makeMathString` at the body size.
+    static func quotedBody(_ attributed: AttributedString, renderer: MarkdownRenderer,
+                           math: MathRendering) -> NSAttributedString {
+        makeMathString(from: attributed, theme: renderer.theme, fontScale: renderer.fontScale, math: math)
+    }
+
+    /// A heading title as its text view shows it: `renderHeader`'s output
+    /// (`attributed`) through `makeMathString`, formulas at the heading's size.
+    static func headingTitle(_ attributed: AttributedString, level: Int, renderer: MarkdownRenderer,
+                             math: MathRendering) -> NSAttributedString {
+        makeMathString(from: attributed, mathFontSize: renderer.headerFontSize(level: level),
+                       theme: renderer.theme, fontScale: renderer.fontScale, math: math)
+    }
+
+    /// One display formula of a quote or alert body (see `makeMathString`).
+    private static func displayFormula(_ latex: String, theme: MarkdownTheme, fontScale: CGFloat,
+                                       followsDisplay: Bool, math: MathRendering) -> NSAttributedString {
+        let render = math.displayImage ?? math.inlineImage
+        // Fallback limits (accepted, as for a `$$` block that becomes a
+        // ```latex block): the LaTeX keeps its own line breaks, so one body
+        // line can show as several; the search fallback before the first
+        // layout (`DocumentSearch.searchMathPlaceholder`) counts it as ONE
+        // attachment character instead of its text; a copy writes the bare
+        // LaTeX (no `$$`), as the paragraphs' italic fallback copies its
+        // LaTeX without `$`.
+        guard let image = render(latex, theme, BlockLayout.Math.fontSize * fontScale) else {
+            return displayFallback(latex, theme: theme, fontScale: fontScale)
+        }
+        // Centred on the body text's cap height, as an inline formula: the
+        // line is as tall as the formula, whatever its depth.
+        let bodyFont = theme.fonts.appKit(size: 14 * fontScale)
+        let attachment = FittingMathAttachment(image: image, capHeight: bodyFont.capHeight,
+                                               source: displayFallback(latex, theme: theme, fontScale: fontScale))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        // The air a `$$` block keeps around its formula (`MathBlockView`'s
+        // `.padding(.vertical, Math.verticalPadding)`, unscaled there too),
+        // as paragraph spacing of the formula's own line: it is part of the
+        // string, so the measurer lays it out exactly as the view does.
+        // Print gives the printed formula the same padding
+        // (`PrintableQuotedFormula`).
+        // Right after another display formula the gap is ONE padding, not
+        // two (its spacing after already gives it).
+        paragraph.paragraphSpacingBefore = followsDisplay ? 0 : BlockLayout.Math.verticalPadding
+        paragraph.paragraphSpacing = BlockLayout.Math.verticalPadding
+        let embedded = NSMutableAttributedString(attachment: attachment)
+        let range = NSRange(location: 0, length: embedded.length)
+        embedded.addAttributes([.qmdDisplayMathSource: latex, .paragraphStyle: paragraph,
+                                .font: bodyFont], range: range)
+        return embedded
+    }
+
+    /// Base font + text color only. This is what `CodeBlockView` installs while
+    /// the syntax highlight is still being computed in the background — and the
+    /// string the measurer uses, because the highlight only changes colours, so
+    /// the laid-out height is independent of it.
+    static func plainCode(_ code: String, theme: MarkdownTheme, fontScale: CGFloat) -> NSAttributedString {
+        let result = NSMutableAttributedString(string: code)
+        let fullRange = NSRange(location: 0, length: (code as NSString).length)
+        result.addAttribute(.font,
+                            value: theme.fonts.appKit(size: BlockLayout.Code.codeFontSize * fontScale,
+                                                      monospaced: true),
+                            range: fullRange)
+        result.addAttribute(.foregroundColor, value: NSColor(theme.textColor), range: fullRange)
+        return result
+    }
+
+    /// Info strings that mean "plain text": the block shows no token colours.
+    /// `text` is GitHub Linguist's "Text" language (`tm_scope: none`), and
+    /// `fundamental` / `parindent` its one-word aliases; `plaintext` is the
+    /// plain-text id of highlight.js, Prism and VS Code. GitHub draws all four
+    /// uncoloured (`gh api markdown`: `<pre lang="text"><code>…` with no
+    /// `pl-*` spans). Deliberately NOT here: `txt` (GitHub colours it as
+    /// Linguist's "Adblock Filter List"), `console` (shell session), and
+    /// unknown words / no info string, which keep the generic colouring.
+    static let plainTextLanguages: Set<String> = ["text", "plaintext", "fundamental", "parindent"]
+
+    /// Whether a fenced block with info string `language` gets token colours.
+    /// The language is the info string's first word, case-insensitive
+    /// (Linguist matches names and aliases that way; ```` ```text title=x ````
+    /// is still text).
+    static func colorsCodeTokens(language: String) -> Bool {
+        let word = language.split(whereSeparator: { $0 == " " || $0 == "\t" }).first ?? ""
+        return !plainTextLanguages.contains(word.lowercased())
+    }
+
+    /// `plainCode` with the generic token colours (strings, comments, numbers,
+    /// keywords, type names) — what `CodeBlockView` installs once its
+    /// background task has built it. Colours only: the characters and fonts
+    /// are `plainCode`'s, so the measured height and search are unchanged.
+    /// A plain-text language (`colorsCodeTokens`) gets `plainCode` as is.
+    static func highlightedCode(_ code: String, language: String,
+                                theme: MarkdownTheme, fontScale: CGFloat) -> NSAttributedString {
+        let plain = plainCode(code, theme: theme, fontScale: fontScale)
+        guard colorsCodeTokens(language: language) else { return plain }
+        let result = NSMutableAttributedString(attributedString: plain)
+        let fullRange = NSRange(location: 0, length: (code as NSString).length)
+
+        // IndexSet keeps overlap checks O(log n) per match; the previous
+        // array-of-ranges scan was quadratic on match-heavy blocks.
+        var colored = IndexSet()
+
+        func apply(regex: NSRegularExpression, color: Color) {
+            let nsColor = NSColor(color)
+            for match in regex.matches(in: code, range: fullRange) {
+                guard let range = Range(match.range), !range.isEmpty else { continue }
+                guard !colored.intersects(integersIn: range) else { continue }
+                result.addAttribute(.foregroundColor, value: nsColor, range: match.range)
+                colored.insert(integersIn: range)
+            }
+        }
+
+        // Same priority as v1.4: strings > comments > others
+        apply(regex: CodeHighlightRegex.string, color: theme.stringColor)
+        apply(regex: CodeHighlightRegex.comment, color: theme.commentColor)
+        apply(regex: CodeHighlightRegex.number, color: theme.numberColor)
+        apply(regex: CodeHighlightRegex.keyword, color: theme.keywordColor)
+        apply(regex: CodeHighlightRegex.type, color: theme.typeColor)
+        return result
+    }
+}
+
+// MARK: - Static Regex Patterns (compiled once, reused)
+// File-scope (not members of a View) so they are not swept into a View's
+// implicit @MainActor isolation — the highlight runs on a background task.
+private enum CodeHighlightRegex {
+    static let comment = try! NSRegularExpression(pattern: #"(//.*|#.*|--.*)"#)
+    static let string = try! NSRegularExpression(pattern: #"\"[^\"]*\"|'[^']*'"#)
+    static let number = try! NSRegularExpression(pattern: #"\b\d+\.?\d*\b"#)
+    static let keyword = try! NSRegularExpression(pattern: #"\b(func|function|def|class|struct|enum|let|var|const|if|else|for|while|return|import|from|pub|fn|async|await|try|catch|throw|new|self|this|nil|null|true|false|None|True|False)\b"#)
+    static let type = try! NSRegularExpression(pattern: #"\b[A-Z][a-zA-Z0-9]*\b"#)
+}
+
+// MARK: - Read-only NSTextView configuration
+
+extension NSTextView {
+    /// One-time setup for a read-only, externally-sized text view (used by every
+    /// NSTextView-hosted block, and by the parity tests to reproduce a block's
+    /// layout exactly).
+    ///
+    /// SwiftUI owns the frame: `isVerticallyResizable` is off so the text view
+    /// never re-sizes itself after layout (an AppKit-side frame change would
+    /// invalidate the SwiftUI host, which reassigns the frame, and the two
+    /// ping-pong at 100 % CPU — constraints.md, "Block heights are synchronous").
+    /// `lineFragmentPadding = 0` + zero inset are what make an independent
+    /// TextKit stack (`BlockHeightMeasurer.exactHeight`) wrap identically.
+    func configureForSelfSizing() {
+        isEditable = false
+        isSelectable = true
+        drawsBackground = false
+        textContainerInset = .zero
+        textContainer?.lineFragmentPadding = 0
+        textContainer?.widthTracksTextView = true
+        isHorizontallyResizable = false
+        isVerticallyResizable = false
+        autoresizingMask = []
+        allowsUndo = false
+        usesFindBar = false
+        // Touch the TextKit 1 layout manager up front (macOS 12+ text views
+        // start in TextKit 2 and switch on first access) so display and
+        // measurement share one text storage from the start.
+        _ = layoutManager
+    }
+}
+
+// MARK: - Document cell text view
+
+/// The base of every text view the document list hosts (`SelfSizingTextView`,
+/// `TableTextView`): a text view that never scrolls the document because it
+/// was resized.
+///
+/// NSTextView keeps the part of itself that is visible visible while it
+/// resizes: `_setFrameSize:forceScroll:` → `scrollRectToVisible:` on the
+/// enclosing clip view. A text view lying in the list's top content inset is
+/// visible to it but not to `scrollRectToVisible:`, which measures against the
+/// inset-adjusted area — so any width change (Reading Mode, a sidebar, a window
+/// resize) with a text row under the top inset scrolled the DOCUMENT until that
+/// row's text sat at the content top (seen: -24.5 and -37.5 pt on leaving
+/// Reading Mode, which moved the reader). These views are cells of the list,
+/// and the list owns the scroll position. An explicit request (VoiceOver's
+/// scroll to element) still scrolls.
+///
+/// Here rather than next to `SelfSizingTextView` so the unit tests, which
+/// compile this file, run the very class.
+class DocumentCellTextView: NSTextView {
+    /// Nesting depth of `setFrameSize` — AppKit re-enters it from inside, so a
+    /// flag would be cleared by the inner call before the outer one scrolls.
+    private var frameSizeChanges = 0
+
+    override func setFrameSize(_ newSize: NSSize) {
+        frameSizeChanges += 1
+        defer { frameSizeChanges -= 1 }
+        super.setFrameSize(newSize)
+    }
+
+    override func scrollToVisible(_ rect: NSRect) -> Bool {
+        if frameSizeChanges > 0 { return false }
+        return super.scrollToVisible(rect)
+    }
+}
+
+// MARK: - Image caption
+
+/// The italic alt-text line under an image (`ImageBlockView`). Here rather
+/// than in the view's file so the unit tests host the very view the measurer
+/// sizes (`BlockLayout.ImageBlock.captionHeight`): at least that tall, so the
+/// row is exact whenever SwiftUI breaks the caption into the lines TextKit
+/// counted.
+struct ImageCaption: View {
+    let alt: String
+    let color: Color
+    let fontScale: CGFloat
+    let contentWidth: CGFloat
+
+    var body: some View {
+        Text(alt)
+            .font(.system(size: BlockLayout.ImageBlock.captionFontSize * fontScale))
+            .foregroundColor(color)
+            .italic()
+            .frame(minHeight: BlockLayout.ImageBlock.captionHeight(alt: alt, fontScale: fontScale,
+                                                                   contentWidth: contentWidth),
+                   alignment: .topLeading)
+    }
+}
+
+// MARK: - Block Height Cache
+
+/// Remembers the last measured height of each block, keyed by block id.
+/// LazyVStack destroys and recreates views during scroll; without this a
+/// recreated view starts at a placeholder height and "jumps" when its real
+/// height arrives, making upward scrolling stutter. Since 1.8.0 text and code
+/// blocks size synchronously (`SelfSizingTextView.size(fitting:)`) and no longer
+/// need it — Mermaid diagrams (height arrives from the WebView) still do.
+///
+/// Main-thread only BY CONVENTION (all reads/writes happen from SwiftUI view
+/// inits / height callbacks dispatched to main). Deliberately NOT @MainActor:
+/// view initializers are nonisolated on older SDKs where the SwiftUI View
+/// protocol annotates only `body`, and an isolated init call there is a hard
+/// compile error (caught by CI on the GitHub runner toolchain).
+final class BlockHeightCache {
+    private var heights: [String: CGFloat] = [:]
+    /// The size of every image this document has shown (`NSImage.size`, the
+    /// original pixel size), by its link as written. An `NSString` key, like
+    /// `ImageLoader`'s caches: a multi-megabyte `data:` link hashes in
+    /// constant time. Per document, because a relative link names another file
+    /// in another folder. A re-parse keeps them: they are keyed by the link.
+    private var imageSizes: [NSString: CGSize] = [:]
+
+    func height(for id: String) -> CGFloat? { heights[id] }
+    func set(_ height: CGFloat, for id: String) { heights[id] = height }
+    /// Forgets the block-id heights (a re-parse: ids are positional).
+    func removeAll() { heights.removeAll() }
+
+    func setImageSize(_ size: CGSize, for url: String) {
+        guard size.width > 0, size.height > 0 else { return }
+        imageSizes[url as NSString] = size
+    }
+    func imageSize(for url: String) -> CGSize? { imageSizes[url as NSString] }
+
+    /// A value copy for `BlockHeightMeasurer.measure(heightSeeds:)` — the
+    /// measurer runs off-main and must not read this reference type from there.
+    var snapshot: [String: CGFloat] { heights }
+    /// The same for `measure(imageSizes:)`.
+    var imageSizesSnapshot: [NSString: CGSize] { imageSizes }
+}
+
+// MARK: - Mermaid geometry
+
+/// The geometry (`BlockLayout.Mermaid.Geometry`) of every diagram a web view
+/// has rendered, by theme and source. With it a diagram that rendered once
+/// never starts at the 200 pt default again: the measurer and the view's
+/// first frame compute its height at any width and zoom. Process-wide, like
+/// `MermaidSnapshotStore`, because a diagram re-created from a snapshot never
+/// runs its web view — in this document or another. Locked: the measurer
+/// reads it off-main.
+enum MermaidGeometryStore {
+    private static let lock = NSLock()
+    private static var geometries: [NSString: BlockLayout.Mermaid.Geometry] = [:]
+    /// Entries are tiny; the cap only keeps a session-long store bounded.
+    static let limit = 1024
+
+    private static func key(source: String, isDark: Bool) -> NSString { "\(isDark)|\(source)" as NSString }
+
+    static func set(_ geometry: BlockLayout.Mermaid.Geometry, source: String, isDark: Bool) {
+        guard geometry.naturalWidth > 0, geometry.naturalHeight > 0 else { return }
+        let key = key(source: source, isDark: isDark)
+        lock.lock()
+        defer { lock.unlock() }
+        if geometries.count >= limit, geometries[key] == nil { geometries.removeAll() }
+        geometries[key] = geometry
+    }
+
+    static func geometry(source: String, isDark: Bool) -> BlockLayout.Mermaid.Geometry? {
+        let key = key(source: source, isDark: isDark)
+        lock.lock()
+        defer { lock.unlock() }
+        return geometries[key]
+    }
+
+    /// The diagram's height at `fontScale` and `contentWidth`, if it ever
+    /// rendered in this theme.
+    static func diagramHeight(source: String, isDark: Bool, fontScale: CGFloat,
+                              contentWidth: CGFloat) -> CGFloat? {
+        geometry(source: source, isDark: isDark).map {
+            BlockLayout.Mermaid.diagramHeight($0, fontScale: fontScale, contentWidth: contentWidth)
+        }
+    }
+}
+
+// MARK: - Mermaid snapshots
+
+/// Shared store of rendered-diagram snapshots, keyed by (isDark, source).
+/// Written by the inline MermaidBlockView after each successful render; read
+/// back by MermaidBlockView on re-creation AND by the PDF exporter
+/// (MermaidPDFRenderer) as a fast path before spinning up an offscreen
+/// WebView. NSCache evicts under memory pressure. Here rather than in the
+/// view's file so the unit tests compile it. Behind `ImageCache` only for its
+/// Debug test seam (same NSCache, no limits, in Release).
+enum MermaidSnapshotStore {
+    private static let cache = ImageCache<NSImage>()
+
+    #if DEBUG
+    /// Unit tests only: see `ImageCache.retainEntriesForTesting`. A test that
+    /// asserts a snapshot IS stored must not depend on NSCache keeping it.
+    static func retainSnapshotsForTesting(_ retain: Bool) {
+        cache.retainEntriesForTesting(retain)
+    }
+    #endif
+
+    private static func key(source: String, isDark: Bool) -> NSString {
+        "\(isDark)|\(source)" as NSString
+    }
+
+    static func image(source: String, isDark: Bool) -> NSImage? {
+        cache.object(forKey: key(source: source, isDark: isDark))
+    }
+
+    static func set(_ image: NSImage, source: String, isDark: Bool) {
+        cache.setObject(image, forKey: key(source: source, isDark: isDark))
+    }
+
+    /// The latest snapshot of `diagram` in this theme at ANY zoom and width:
+    /// what a view without a snapshot of its own shows while its web view
+    /// renders, instead of an empty box.
+    static func latest(diagram: String, isDark: Bool) -> NSImage? {
+        cache.object(forKey: key(source: "latest|" + diagram, isDark: isDark))
+    }
+
+    static func setLatest(_ image: NSImage, diagram: String, isDark: Bool) {
+        cache.setObject(image, forKey: key(source: "latest|" + diagram, isDark: isDark))
+    }
+}
+
+// MARK: - Height table
+
+/// How a row's height was obtained, and therefore whether the placed view is
+/// allowed to correct it (v1.9 D3).
+enum RowKind: Equatable {
+    /// Laid out here with the real string at the real width — the placed view
+    /// cannot know better, and its height reports are ignored.
+    case exact
+    /// An estimate. The placed view reports its real height once, and the
+    /// coordinator applies the correction.
+    case reported
+}
+
+/// One height per block, in block order, for a specific content width.
+struct BlockHeightTable: Equatable {
+    /// The BLOCK's height: what its view lays out at, what a `.reported` row
+    /// reports and what the parity tests pin. The list row is taller by
+    /// `spacingAbove` (see `rowHeight`).
+    let heights: [CGFloat]
+    let kinds: [RowKind]
+    /// The width the heights were measured at. A row height is only valid for
+    /// this width — the list re-measures when it changes.
+    let contentWidth: CGFloat
+    /// The space above each block (`BlockLayout.Spacing`; row 0: 0). Part of
+    /// the block's list row, above its view.
+    let spacingAbove: [CGFloat]
+
+    var count: Int { heights.count }
+
+    /// The space above row `row`'s block; 0 outside the table.
+    func spacing(_ row: Int) -> CGFloat {
+        row >= 0 && row < spacingAbove.count ? spacingAbove[row] : 0
+    }
+
+    /// The list row's height: the space above the block, then the block.
+    func rowHeight(_ row: Int) -> CGFloat {
+        row >= 0 && row < heights.count ? spacing(row) + heights[row] : 0
+    }
+
+    /// This table with row `row`'s block height replaced — a `.reported` row
+    /// measured itself. Only the block changes: its space above, and every
+    /// other row, stay as measured.
+    func replacingHeight(_ height: CGFloat, at row: Int) -> BlockHeightTable {
+        guard row >= 0, row < heights.count else { return self }
+        var heights = heights
+        heights[row] = height
+        return BlockHeightTable(heights: heights, kinds: kinds, contentWidth: contentWidth,
+                                spacingAbove: spacingAbove)
+    }
+
+    static let empty = BlockHeightTable(heights: [], kinds: [], contentWidth: 0, spacingAbove: [])
+}
+
+/// `measure`'s output: the height table plus the NSAttributedStrings that had to
+/// be built to produce it, so the views don't build them again on main (D12).
+///
+/// `@unchecked Sendable` because `NSAttributedString` is a reference type and the
+/// value crosses back from the parse/measure task to the main actor. The strings
+/// are built inside `measure` and never mutated afterwards, so this is a
+/// single-ownership hand-off — the same pattern `CodeBlockView` uses for its
+/// highlighted string. (Boxing here rather than storing the string on
+/// `TextBlockMeta` keeps that struct's plain `Sendable` conformance intact.)
+struct MeasuredBlocks: @unchecked Sendable {
+    let table: BlockHeightTable
+    /// Keyed by `MarkdownBlock.id`, for the blocks whose text renders through
+    /// `TextBlockView` (paragraphs/footnotes, quote bodies, alert bodies, and
+    /// heading titles — what `HeadingBlockView` converts, kept so a copy and a
+    /// search of a heading-heavy document never convert them again).
+    let converted: [String: NSAttributedString]
+    /// Keyed by `MarkdownBlock.id`, for every `.table` block: the string and
+    /// cell layout the row was measured with, which `TableTextView` installs
+    /// as is (same D12 hand-off as `converted`).
+    let tables: [String: TableText]
+    /// Rows whose height could not be computed because `measure` was called
+    /// without the math engine (`math: nil` — the off-main call, see the file
+    /// header): paragraphs containing inline `$…$` and `.mathBlock` rows. Their
+    /// `heights` entry is a placeholder and `converted` has no entry for them.
+    /// The caller MUST hand them to `BlockHeightMeasurer.measureMathRows` on the
+    /// main actor before using the table for layout. Empty whenever `measure`
+    /// got a real engine.
+    let mathPendingRows: [Int]
+    /// Every row's input to `BlockLayout.Spacing` — what `table.spacingAbove`
+    /// was derived from, kept so `measureMathRows` can update the rows it
+    /// finishes and derive the column again without measuring anything else.
+    let rhythm: [BlockLayout.Spacing.Row]
+
+    /// This measurement with row `row`'s block height replaced (see
+    /// `BlockHeightTable.replacingHeight`).
+    func replacingHeight(_ height: CGFloat, at row: Int) -> MeasuredBlocks {
+        MeasuredBlocks(table: table.replacingHeight(height, at: row), converted: converted,
+                       tables: tables, mathPendingRows: mathPendingRows, rhythm: rhythm)
+    }
+
+    static let empty = MeasuredBlocks(table: .empty, converted: [:], tables: [:], mathPendingRows: [],
+                                      rhythm: [])
+}
+
+// MARK: - Measurer
+
+/// Computes a whole document's `BlockHeightTable` off the main thread.
+///
+/// Exact for the NSTextView-backed kinds (`.text`, `.blockquote`, `.alert`,
+/// `.codeBlock`, and since v1.13 `.table`): the same string, the same width, the
+/// same TextKit 1 settings. An estimate for the kinds whose size only exists once
+/// a view is placed (`.heading`, `.mathBlock`, `.image`, `.mermaidDiagram`) —
+/// those rows are `.reported` and get corrected once by the placed view.
+enum BlockHeightMeasurer {
+
+    /// Height of `ns` laid out at `width` by a standalone TextKit 1 stack.
+    ///
+    /// Deliberately the same recipe `SelfSizingTextView.measuredHeight` runs on
+    /// its measuring layout manager: `lineFragmentPadding = 0`, an unbounded
+    /// container height, `ensureLayout`, `ceil(usedRect.height)`. Anything else
+    /// here breaks parity.
+    static func exactHeight(text ns: NSAttributedString, width: CGFloat) -> CGFloat {
+        autoreleasepool {
+            let (layoutManager, container, storage) = laidOut(ns, width: width)
+            return withExtendedLifetime(storage) { ceil(layoutManager.usedRect(for: container).height) }
+        }
+    }
+
+    /// `exactHeight`, plus where the text's ink starts and ends — the edges
+    /// `BlockLayout.Spacing` measures optical gaps from. ONE layout pass: the
+    /// baselines are read from the layout `exactHeight` computes anyway.
+    ///
+    /// Both run in their own autorelease pool: TextKit autoreleases parts of
+    /// every stack it lays out, and one measure pass lays out every text row —
+    /// thousands in a prose document, whose peak memory grew with the row
+    /// count (5000 paragraphs: 37.7 MB → 26.1 MB, no time cost).
+    static func textInk(text ns: NSAttributedString, width: CGFloat) -> BlockLayout.Spacing.TextInk {
+        autoreleasepool { textInkInPool(text: ns, width: width) }
+    }
+
+    private static func textInkInPool(text ns: NSAttributedString, width: CGFloat) -> BlockLayout.Spacing.TextInk {
+        let (layoutManager, container, storage) = laidOut(ns, width: width)
+        return withExtendedLifetime(storage) {
+            let height = ceil(layoutManager.usedRect(for: container).height)
+            let glyphCount = layoutManager.numberOfGlyphs
+            guard glyphCount > 0 else {
+                return .init(height: height, firstBaseline: 0, firstCapHeight: 0, lastBaseline: height)
+            }
+            func baseline(ofGlyph glyph: Int) -> CGFloat {
+                layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+                    + layoutManager.location(forGlyphAt: glyph).y
+            }
+            var firstLine = NSRange()
+            _ = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &firstLine)
+            let firstCharacters = layoutManager.characterRange(forGlyphRange: firstLine, actualGlyphRange: nil)
+            var capHeight: CGFloat = 0
+            storage.enumerateAttribute(.font, in: firstCharacters, options: []) { value, _, _ in
+                if let font = value as? NSFont { capHeight = max(capHeight, font.capHeight) }
+            }
+            return .init(height: height, firstBaseline: baseline(ofGlyph: 0), firstCapHeight: capHeight,
+                         lastBaseline: baseline(ofGlyph: glyphCount - 1))
+        }
+    }
+
+    /// The TextKit 1 stack both functions above lay `ns` out on. The storage
+    /// is returned too, and the caller must keep it alive while it reads the
+    /// layout: the layout manager does not retain it.
+    private static func laidOut(_ ns: NSAttributedString, width: CGFloat)
+        -> (NSLayoutManager, NSTextContainer, NSTextStorage) {
+        let storage = NSTextStorage(attributedString: ns)
+        let layoutManager = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: max(0, width),
+                                                    height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = false
+        container.heightTracksTextView = false
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+        layoutManager.ensureLayout(for: container)
+        return (layoutManager, container, storage)
+    }
+
+    /// Measures every block for one `(blocks, theme, fontScale, contentWidth)`
+    /// tuple.
+    ///
+    /// - Parameters:
+    ///   - contentWidth: the width `MarkdownView.blockView(for:)` output gets —
+    ///     the list column width minus `2 * Document.contentHorizontalPadding`.
+    ///   - heightSeeds: last-known heights (`BlockHeightCache`) used to seed
+    ///     Mermaid rows so a re-created diagram doesn't start at the default.
+    ///   - imageSizes: the sizes of the images this document has shown
+    ///     (`BlockHeightCache.imageSizesSnapshot`): such an image's row is
+    ///     computed (`BlockLayout.ImageBlock`) instead of starting at the
+    ///     loading view. SVG sizes come from `SVGImageDecoder`, diagram
+    ///     geometry from `MermaidGeometryStore`.
+    ///   - reusing: strings a PREVIOUS measurement of the same parse built,
+    ///     keyed by block id — the caller's last `MeasuredBlocks.converted`.
+    ///     Quote and alert bodies found here are laid out again as they are:
+    ///     a paragraph's string is stored in its block, a quote's is rendered
+    ///     from its source (`renderQuotedBody`), and that render is the whole
+    ///     cost of a long quote (a 5,000-line one: ~370 ms of ~530). A width
+    ///     change does not change a character, so the render is done once per
+    ///     parse. Pass it ONLY for the same content, theme and zoom (the
+    ///     `measureMathRows` contract); a new parse passes nothing.
+    ///   - math: the math engine, or `nil` when the call is NOT on the main
+    ///     thread — see the thread rule in the file header. With `nil`, rows
+    ///     that need the engine come back at a placeholder height, listed in
+    ///     `MeasuredBlocks.mathPendingRows`, for `measureMathRows` to finish on
+    ///     main. `kinds` never depends on this: a row is classified the same way
+    ///     either side of that split. Not defaulted on purpose — an implicit
+    ///     `.none` would silently mis-measure math instead of deferring it.
+    ///
+    /// Whether a paragraph has inline math is decided HERE, with
+    /// `BlockTextConverter.containsInlineMath` — the same function the parse task
+    /// applies for `TextBlockMeta`. The measurer used to accept that flag as a
+    /// parameter, which made it possible for the caller to hand in an answer that
+    /// disagreed with the one the view computes, i.e. to measure a different
+    /// string than the one displayed.
+    static func measure(blocks: [MarkdownBlock],
+                        theme: MarkdownTheme,
+                        fontScale: CGFloat,
+                        contentWidth: CGFloat,
+                        heightSeeds: [String: CGFloat] = [:],
+                        imageSizes: [NSString: CGSize] = [:],
+                        reusing: [String: NSAttributedString] = [:],
+                        math: MathRendering?) -> MeasuredBlocks {
+        #if DEBUG
+        let signpostID = heightSignpost.makeSignpostID()
+        let signpostState = heightSignpost.beginInterval("measureHeights", id: signpostID,
+                                                         "blocks=\(blocks.count) width=\(Int(contentWidth))")
+        let started = DispatchTime.now()
+        #endif
+
+        // Chrome that depends only on the theme + zoom: compute once per
+        // document, not once per block (each one allocates a layout manager).
+        let alertTitleRowHeight = BlockLayout.Alert.titleRowHeight(theme: theme, fontScale: fontScale)
+        let codeChromeWithLanguage = BlockLayout.Code.verticalChrome(hasLanguage: true, fontScale: fontScale)
+        let codeChromeWithoutLanguage = BlockLayout.Code.verticalChrome(hasLanguage: false, fontScale: fontScale)
+        let mathChrome = 2 * BlockLayout.Math.verticalPadding
+            + 2 * BlockLayout.Document.mathOuterVerticalPadding
+        // Stand-in for a paragraph deferred by `math: nil` — one body line, so a
+        // pending row is at least the right order of magnitude on screen if it is
+        // ever shown before `measureMathRows` runs.
+        let pendingParagraphHeight = BlockLayout.singleLineHeight(
+            for: theme.fonts.appKit(size: 14 * fontScale))
+        let renderer = MarkdownRenderer(theme: theme, fontScale: fontScale)
+
+        // Derived widths, clamped once (see `BlockLayout.clampedWidth`).
+        let textWidth = BlockLayout.clampedWidth(contentWidth)
+        let alertBodyWidth = BlockLayout.clampedWidth(contentWidth - 2 * BlockLayout.Alert.horizontalPadding)
+
+        // `makeNSAttributedString` takes an engine even for strings that have no
+        // math in them; those calls never reach it (`hasInlineMath: false`, and
+        // paragraphs that do have math are deferred instead when `math` is nil).
+        let engine = math ?? .none
+
+        var heights: [CGFloat] = []
+        var kinds: [RowKind] = []
+        var rhythm: [BlockLayout.Spacing.Row] = []
+        var converted: [String: NSAttributedString] = [:]
+        var tables: [String: TableText] = [:]
+        var mathPendingRows: [Int] = []
+        heights.reserveCapacity(blocks.count)
+        kinds.reserveCapacity(blocks.count)
+        rhythm.reserveCapacity(blocks.count)
+
+        for block in blocks {
+            // Text and headings have their edges measured below; every other
+            // kind's are fixed by its view (`boxRhythm`) — a quote's from its
+            // text's ink.
+            var textEdges: BlockLayout.Spacing.Edges?
+            var quoteInk: BlockLayout.Spacing.TextInk?
+            switch block.content {
+
+            case .text(let attributed):
+                let hasMath = BlockTextConverter.containsInlineMath(attributed)
+                if hasMath, math == nil {
+                    // Building the string means rendering `$…$` segments through
+                    // the math engine, which this thread may not touch. The
+                    // edges are a placeholder too, until `measureMathRows`.
+                    mathPendingRows.append(heights.count)
+                    heights.append(pendingParagraphHeight)
+                    kinds.append(.exact)
+                    textEdges = .box(top: 0, bottom: 0)
+                } else {
+                    let ns = BlockTextConverter.makeNSAttributedString(
+                        from: attributed, hasInlineMath: hasMath,
+                        theme: theme, fontScale: fontScale, math: engine)
+                    converted[block.id] = ns
+                    let ink = textInk(text: ns, width: textWidth)
+                    heights.append(ink.height)
+                    kinds.append(.exact)
+                    textEdges = .text(ink)
+                }
+
+            case .blockquote(let content, let level):
+                // The quote body is rendered exactly as BlockquoteView renders
+                // it (`quotedBodyString`). A body with formulas needs the math
+                // engine (v1.15): deferred like a math paragraph. A string the
+                // previous measurement built is only laid out again
+                // (`reusing`) — off-main only when it holds no formula image.
+                guard let ns = quotedBodyString(content, block: block, renderer: renderer,
+                                                reusing: reusing, math: math) else {
+                    mathPendingRows.append(heights.count)
+                    heights.append(pendingParagraphHeight + 2 * BlockLayout.Quote.verticalPadding)
+                    kinds.append(.exact)
+                    break
+                }
+                converted[block.id] = ns
+                let width = BlockLayout.Quote.bodyWidth(contentWidth: contentWidth, level: level)
+                let ink = textInk(text: ns, width: width)
+                quoteInk = ink
+                heights.append(ink.height + 2 * BlockLayout.Quote.verticalPadding)
+                kinds.append(.exact)
+
+            case .alert(_, let content), .thinkCard(let content):
+                var height = alertTitleRowHeight
+                    + 2 * BlockLayout.Alert.verticalPadding
+                    + 2 * BlockLayout.Document.alertOuterVerticalPadding
+                if !content.isEmpty {
+                    // As a quote body (deferred when it has formulas).
+                    if let ns = quotedBodyString(content, block: block, renderer: renderer,
+                                                 reusing: reusing, math: math) {
+                        converted[block.id] = ns
+                        height += BlockLayout.Alert.stackSpacing
+                            + exactHeight(text: ns, width: alertBodyWidth)
+                    } else {
+                        mathPendingRows.append(heights.count)
+                        height += BlockLayout.Alert.stackSpacing + pendingParagraphHeight
+                    }
+                }
+                heights.append(height)
+                kinds.append(.exact)
+
+            case .codeBlock(let code, let language):
+                heights.append(codeRowHeight(code: code, theme: theme, fontScale: fontScale,
+                                             codeWidth: BlockLayout.Code.textWidth(contentWidth: contentWidth,
+                                                                                   listIndent: block.listIndent),
+                                             chrome: language.isEmpty ? codeChromeWithoutLanguage
+                                                                      : codeChromeWithLanguage))
+                kinds.append(.exact)
+
+            case .heading(let level, let title, _):
+                // A title with formulas needs the engine (v1.15): without it,
+                // the row gets the title's height with the formulas' source
+                // as an estimate (the row reports anyway) and no string.
+                let attributed = renderer.renderHeader(title, level: level)
+                let deferred = math == nil && BlockTextConverter.needsMath(attributed)
+                let heading = headingRow(attributed, level: level, renderer: renderer,
+                                         contentWidth: contentWidth, math: engine)
+                if deferred {
+                    mathPendingRows.append(heights.count)
+                } else {
+                    converted[block.id] = heading.string
+                }
+                heights.append(heading.height)
+                kinds.append(.reported)
+                textEdges = heading.edges
+
+            case .table(let headers, let rows, let alignments, let style):
+                // The string `TableTextView` installs (it is handed this very
+                // instance), at the width its frame gets: the whole column.
+                // A `.properties` key column's 40 % cap depends on that width,
+                // so it is part of this measurement like wrapping is.
+                // A table with a formula in a cell is built on the main
+                // actor (v1.15): the cells' formulas need the engine.
+                if math == nil, TableTextBuilder.needsMath(headers: headers, rows: rows, style: style,
+                                                           renderer: renderer) {
+                    mathPendingRows.append(heights.count)
+                    heights.append(pendingParagraphHeight + 2 * BlockLayout.Document.tableOuterVerticalPadding)
+                    kinds.append(.exact)
+                    break
+                }
+                let table = TableTextBuilder.build(headers: headers, rows: rows, alignments: alignments,
+                                                   style: style, theme: theme, fontScale: fontScale,
+                                                   math: engine)
+                tables[block.id] = table
+                heights.append(TableTextBuilder.height(of: table.string, width: textWidth)
+                               + 2 * BlockLayout.Document.tableOuterVerticalPadding)
+                kinds.append(.exact)
+
+            case .mathBlock(let latex):
+                if let math {
+                    heights.append(math.displayHeight(latex, theme, fontScale) + mathChrome)
+                } else {
+                    mathPendingRows.append(heights.count)
+                    heights.append(BlockLayout.Math.placeholderHeight + mathChrome)
+                }
+                kinds.append(.reported)
+
+            case .image(let url, let alt, let htmlWidth, _):
+                // An image this document has shown has a known size, and the
+                // row is what the view draws for it (`ImageBlock.rowHeight`) at
+                // any width and zoom. Until then: the loading view, 100 pt
+                // plus the caption — also exact, until the image arrives. Still
+                // `.reported`: a link whose file changed, or failed, reports.
+                let picture = imageSizes[url as NSString].map {
+                    BlockLayout.ImageBlock.pictureSize(imageSize: $0, htmlWidth: htmlWidth, fontScale: fontScale,
+                                                       contentWidth: contentWidth).height
+                } ?? BlockLayout.ImageBlock.placeholderHeight
+                heights.append(BlockLayout.ImageBlock.rowHeight(picture: picture, alt: alt, fontScale: fontScale,
+                                                                contentWidth: contentWidth))
+                kinds.append(.reported)
+
+            case .imageRow(let images):
+                // The same line breaking `ImageFlowLayout` draws with, over
+                // the pictures this document has shown (their sizes) and
+                // loading squares for the rest; `.reported` like an image,
+                // so each picture that arrives or fails corrects the row.
+                heights.append(BlockLayout.ImageRow.rowHeight(images: images, imageSizes: imageSizes,
+                                                              fontScale: fontScale, contentWidth: contentWidth))
+                kinds.append(.reported)
+
+            case .svgImage(let source):
+                // The markup is in the block, so its size is known here: decoded
+                // once (off-main safe) and cached by `SVGImageDecoder`, where the
+                // view finds it too. Markup that does not decode shows a notice
+                // and reports.
+                let picture = SVGImageDecoder.size(of: source).map {
+                    BlockLayout.ImageBlock.pictureSize(imageSize: $0, htmlWidth: nil, fontScale: fontScale,
+                                                       contentWidth: contentWidth).height
+                } ?? BlockLayout.ImageBlock.placeholderHeight
+                heights.append(picture + 2 * BlockLayout.Document.imageOuterVerticalPadding)
+                kinds.append(.reported)
+
+            case .mermaidDiagram(let source):
+                // A diagram that rendered once (in either document, from either
+                // its web view or the snapshot that came of it) has its height
+                // computed for this width and zoom; else this block's last
+                // height (a width-only re-measure), else the default.
+                let diagram = MermaidGeometryStore.diagramHeight(source: source, isDark: theme.isDark,
+                                                                 fontScale: fontScale, contentWidth: contentWidth)
+                    ?? heightSeeds[block.id]
+                    ?? BlockLayout.Mermaid.defaultHeight
+                heights.append(BlockLayout.Mermaid.rowHeight(diagram: diagram))
+                kinds.append(.reported)
+            }
+            rhythm.append(textEdges.map { rhythmRow(block, edges: $0) }
+                          ?? boxRhythm(block, fontScale: fontScale, quoteInk: quoteInk))
+        }
+
+        #if DEBUG
+        let elapsedMS = Double(DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+        heightSignpost.endInterval("measureHeights", signpostState)
+        heightLog.debug("measureHeights: \(blocks.count) blocks, width=\(contentWidth, format: .fixed(precision: 1)), \(mathPendingRows.count) math rows deferred, \(elapsedMS, format: .fixed(precision: 2)) ms")
+        #endif
+
+        return MeasuredBlocks(
+            table: BlockHeightTable(heights: heights, kinds: kinds, contentWidth: contentWidth,
+                                    spacingAbove: BlockLayout.Spacing.column(rhythm, fontScale: fontScale)),
+            converted: converted,
+            tables: tables,
+            mathPendingRows: mathPendingRows,
+            rhythm: rhythm)
+    }
+
+    // MARK: - Rhythm inputs
+
+    /// A text or heading row's rhythm input, from its measured edges.
+    private static func rhythmRow(_ block: MarkdownBlock, edges: BlockLayout.Spacing.Edges)
+        -> BlockLayout.Spacing.Row {
+        let role: BlockLayout.Spacing.Role
+        if case .heading(let level, _, _) = block.content {
+            role = .heading(level: level)
+        } else {
+            role = .text
+        }
+        return BlockLayout.Spacing.Row(role: role, edges: edges, joinsPrevious: block.joinsPrevious)
+    }
+
+    /// The rhythm input of a row whose edges its view fixes: the vertical
+    /// padding between the row's edge and the visible box (or the picture) —
+    /// where the eye sees the block start. Two blocks have no visible box: a
+    /// quote is read by its text (`quoteInk`, its edges are a paragraph's,
+    /// `Edges.text(_:padding:)`), a diagram by its first ink
+    /// (`Mermaid.inkInset`). A display formula's picture IS its ink (measured:
+    /// within 1.5 pt). Front matter (either form) is the parser's call.
+    private static func boxRhythm(_ block: MarkdownBlock, fontScale: CGFloat,
+                                  quoteInk: BlockLayout.Spacing.TextInk? = nil) -> BlockLayout.Spacing.Row {
+        typealias Document = BlockLayout.Document
+        let role: BlockLayout.Spacing.Role = block.isFrontMatter ? .frontMatter : .box
+        let pad: CGFloat
+        switch block.content {
+        case .blockquote:
+            pad = BlockLayout.Quote.verticalPadding
+            if let quoteInk {
+                return BlockLayout.Spacing.Row(role: role, edges: .text(quoteInk, padding: pad),
+                                               joinsPrevious: block.joinsPrevious)
+            }
+        case .alert, .thinkCard: pad = Document.alertOuterVerticalPadding
+        case .codeBlock: pad = Document.codeOuterVerticalPadding
+        case .table:
+            pad = Document.tableOuterVerticalPadding
+        case .mathBlock: pad = Document.mathOuterVerticalPadding + BlockLayout.Math.verticalPadding
+        case .mermaidDiagram:
+            pad = Document.mermaidOuterVerticalPadding + BlockLayout.Mermaid.verticalPadding
+                + BlockLayout.Mermaid.inkInset * fontScale
+        case .image, .imageRow, .svgImage: pad = Document.imageOuterVerticalPadding
+        case .text, .heading: pad = 0  // measured, never here
+        }
+        return BlockLayout.Spacing.Row(role: role, edges: .box(top: pad, bottom: pad),
+                                       joinsPrevious: block.joinsPrevious)
+    }
+
+    /// One `.codeBlock` row: the code laid out at `codeWidth` plus `chrome`
+    /// (`BlockLayout.Code.verticalChrome` for the block's language state —
+    /// passed in so `measure` computes it once per document, not per block).
+    /// Shared by `measure` and `measureMathRows` (a display formula the engine
+    /// cannot typeset becomes a code row there).
+    private static func codeRowHeight(code: String, theme: MarkdownTheme, fontScale: CGFloat,
+                                      codeWidth: CGFloat, chrome: CGFloat) -> CGFloat {
+        let ns = BlockTextConverter.plainCode(code, theme: theme, fontScale: fontScale)
+        let stack = exactHeight(text: ns, width: codeWidth) + chrome
+        // The always-present copy button is the ZStack's other child, so it is
+        // a floor under the row — see `Code.copyButtonFloorHeight`.
+        return max(stack, BlockLayout.Code.copyButtonFloorHeight)
+            + 2 * BlockLayout.Document.codeOuterVerticalPadding
+    }
+
+    /// Finishes the rows an off-main `measure(math: nil)` deferred.
+    ///
+    /// `@MainActor` because this is the only place in the measurement path
+    /// allowed to touch the math engine (thread rule in the file header). The
+    /// caller runs it after the background pass lands, before the table is used
+    /// for layout.
+    ///
+    /// Nothing else about the table changes — same `kinds` (bar a substituted
+    /// formula, see `blocks`), same `contentWidth`, every other height and
+    /// converted string carried over — so
+    /// `measureMathRows(m.mathPendingRows, in: m, …, math: engine)` equals a
+    /// straight `measure(…, math: engine)`, row for row.
+    ///
+    /// - Parameters:
+    ///   - pending: normally `measured.mathPendingRows`. Indices outside the
+    ///     table, and rows that don't need the engine, are ignored.
+    ///   - blocks: the same array `measured` was produced from (row *i* is
+    ///     `blocks[i]`), or that array after
+    ///     `MathRendering.substitutingUntypesettableMath`: a deferred
+    ///     `.mathBlock` row that became a `.codeBlock` is measured as a code row
+    ///     here and its kind turns `.exact`, exactly what `measure` gives it.
+    ///   - contentWidth: MUST be the width `measured` was produced at.
+    ///   - reusing: strings a PREVIOUS measurement of the same content already
+    ///     built, keyed by block id — normally the caller's last
+    ///     `MeasuredBlocks.converted`. A width change re-measures the whole
+    ///     document, but it does not change a single character, a font or a math
+    ///     image: only where the text wraps. So for a paragraph found here, the
+    ///     string is taken as-is and only laid out again at the new width,
+    ///     which skips the expensive part — rendering every `$…$` segment
+    ///     through the math engine on the main thread. Pass it ONLY when the
+    ///     content is unchanged (same `contentVersion`, theme and zoom); a new
+    ///     parse must rebuild, so pass nothing.
+    @MainActor
+    static func measureMathRows(_ pending: [Int],
+                                in measured: MeasuredBlocks,
+                                blocks: [MarkdownBlock],
+                                theme: MarkdownTheme,
+                                fontScale: CGFloat,
+                                contentWidth: CGFloat,
+                                math: MathRendering,
+                                reusing: [String: NSAttributedString] = [:],
+                                reusingTables: [String: TableText] = [:]) -> MeasuredBlocks {
+        guard !pending.isEmpty else {
+            return MeasuredBlocks(table: measured.table, converted: measured.converted,
+                                  tables: measured.tables, mathPendingRows: [], rhythm: measured.rhythm)
+        }
+
+        #if DEBUG
+        let signpostID = heightSignpost.makeSignpostID()
+        let signpostState = heightSignpost.beginInterval("measureMathRows", id: signpostID,
+                                                         "rows=\(pending.count)")
+        defer { heightSignpost.endInterval("measureMathRows", signpostState) }
+        #endif
+
+        var heights = measured.table.heights
+        var kinds = measured.table.kinds
+        var converted = measured.converted
+        var tables = measured.tables
+        let renderer = MarkdownRenderer(theme: theme, fontScale: fontScale)
+        // Row for row with `blocks` whenever `measured` came from them; the
+        // guard only keeps a mismatched call from trapping.
+        var rhythm = measured.rhythm.count == blocks.count
+            ? measured.rhythm
+            : blocks.map { boxRhythm($0, fontScale: fontScale) }
+        let textWidth = BlockLayout.clampedWidth(contentWidth)
+
+        for index in pending {
+            guard index >= 0, index < heights.count, index < blocks.count else { continue }
+            let block = blocks[index]
+            switch block.content {
+            case .text(let attributed):
+                if let existing = reusing[block.id] {
+                    // Same characters, same theme, same zoom (the caller only
+                    // reuses within one content version) — so the attachments in
+                    // this string are still the right images and only the wrap
+                    // has to be recomputed.
+                    converted[block.id] = existing
+                    let ink = textInk(text: existing, width: textWidth)
+                    heights[index] = ink.height
+                    rhythm[index] = rhythmRow(block, edges: .text(ink))
+                    continue
+                }
+                // Re-derive the flag rather than assuming it: the row is pending
+                // *because* this test was true, and re-running it guarantees the
+                // same string `measure` would have built with a live engine.
+                let hasMath = BlockTextConverter.containsInlineMath(attributed)
+                let ns = BlockTextConverter.makeNSAttributedString(
+                    from: attributed, hasInlineMath: hasMath,
+                    theme: theme, fontScale: fontScale, math: math)
+                converted[block.id] = ns
+                let ink = textInk(text: ns, width: textWidth)
+                heights[index] = ink.height
+                rhythm[index] = rhythmRow(block, edges: .text(ink))
+
+            case .blockquote(let content, let level):
+                // A body with formulas (v1.15) — as `measure` with a live engine.
+                let ns = reusing[block.id]
+                    ?? BlockTextConverter.quotedBody(renderer.renderQuotedBody(content), renderer: renderer,
+                                                     math: math)
+                converted[block.id] = ns
+                let ink = textInk(text: ns, width: BlockLayout.Quote.bodyWidth(contentWidth: contentWidth,
+                                                                               level: level))
+                heights[index] = ink.height + 2 * BlockLayout.Quote.verticalPadding
+                rhythm[index] = boxRhythm(block, fontScale: fontScale, quoteInk: ink)
+
+            case .alert(_, let content), .thinkCard(let content):
+                let ns = reusing[block.id]
+                    ?? BlockTextConverter.quotedBody(renderer.renderQuotedBody(content), renderer: renderer,
+                                                     math: math)
+                converted[block.id] = ns
+                heights[index] = BlockLayout.Alert.titleRowHeight(theme: theme, fontScale: fontScale)
+                    + 2 * BlockLayout.Alert.verticalPadding
+                    + 2 * BlockLayout.Document.alertOuterVerticalPadding
+                    + BlockLayout.Alert.stackSpacing
+                    + exactHeight(text: ns, width: BlockLayout.clampedWidth(
+                        contentWidth - 2 * BlockLayout.Alert.horizontalPadding))
+
+            case .heading(let level, let title, _):
+                let heading = headingRow(renderer.renderHeader(title, level: level), level: level,
+                                         renderer: renderer, contentWidth: contentWidth, math: math,
+                                         built: reusing[block.id])
+                converted[block.id] = heading.string
+                heights[index] = heading.height
+                rhythm[index] = rhythmRow(block, edges: heading.edges)
+
+            case .table(let headers, let rows, let alignments, let style):
+                // A table with formulas (v1.15): built here, where the engine
+                // may run — or the previous pass's, when it is this very table
+                // (a width change re-wraps, it does not re-typeset).
+                let table = reusingTables[block.id].flatMap {
+                    $0.matches(headers: headers, rows: rows, alignments: alignments, style: style,
+                               theme: theme, fontScale: fontScale) ? $0 : nil
+                } ?? TableTextBuilder.build(headers: headers, rows: rows, alignments: alignments, style: style,
+                                            theme: theme, fontScale: fontScale, math: math)
+                tables[block.id] = table
+                heights[index] = TableTextBuilder.height(of: table.string, width: textWidth)
+                    + 2 * BlockLayout.Document.tableOuterVerticalPadding
+
+            case .mathBlock(let latex):
+                heights[index] = math.displayHeight(latex, theme, fontScale)
+                    + 2 * BlockLayout.Math.verticalPadding
+                    + 2 * BlockLayout.Document.mathOuterVerticalPadding
+
+            case .codeBlock(let code, let language):
+                // Only a substituted formula gets here (a parsed code block is
+                // never pending). Rare, so the chrome is computed per row.
+                heights[index] = codeRowHeight(
+                    code: code, theme: theme, fontScale: fontScale,
+                    codeWidth: BlockLayout.Code.textWidth(contentWidth: contentWidth, listIndent: block.listIndent),
+                    chrome: BlockLayout.Code.verticalChrome(hasLanguage: !language.isEmpty, fontScale: fontScale))
+                kinds[index] = .exact
+                rhythm[index] = boxRhythm(block, fontScale: fontScale)
+
+            default:
+                continue
+            }
+        }
+
+        // The finished rows' edges may have changed (a formula on the first
+        // line, a formula that became a code row), and with them the space
+        // around them: derive the column again — arithmetic only.
+        return MeasuredBlocks(
+            table: BlockHeightTable(heights: heights, kinds: kinds,
+                                    contentWidth: measured.table.contentWidth,
+                                    spacingAbove: BlockLayout.Spacing.column(rhythm, fontScale: fontScale)),
+            converted: converted,
+            tables: tables,
+            mathPendingRows: [],
+            rhythm: rhythm)
+    }
+
+    // MARK: - Quote and alert bodies
+
+    /// The string a quote or alert body shows (`BlockTextConverter.quotedBody`),
+    /// or nil when building it needs the math engine and `math` is nil (the
+    /// off-main pass: the row is deferred to `measureMathRows`). A string the
+    /// previous measurement built (`reusing`) is taken as it is — unless it
+    /// holds formula images and this pass is off-main: then the main-actor
+    /// step lays it out (`measureMathRows` reuses it too).
+    private static func quotedBodyString(_ content: String, block: MarkdownBlock, renderer: MarkdownRenderer,
+                                         reusing: [String: NSAttributedString],
+                                         math: MathRendering?) -> NSAttributedString? {
+        if let reused = reusing[block.id] {
+            return math == nil && reused.containsAttachments ? nil : reused
+        }
+        let attributed = renderer.renderQuotedBody(content)
+        guard let math else {
+            return BlockTextConverter.needsMath(attributed) ? nil
+                : BlockTextConverter.quotedBody(attributed, renderer: renderer, math: .none)
+        }
+        return BlockTextConverter.quotedBody(attributed, renderer: renderer, math: math)
+    }
+
+    // MARK: - Headings
+
+    /// `.heading` — the height `HeadingBlockView` lays out at and the edges of
+    /// its title. Since v1.11 the title IS an NSTextView laid out with this
+    /// string at the title's width, pushed down by the title inset that lines
+    /// its first baseline up with the hover-to-copy button's
+    /// (`BlockLayout.Heading.titleGeometry`), and the row is at least as tall
+    /// as the button's bottom edge. The row stays `.reported`: the placed view
+    /// still has the last word.
+    /// `string` is the title exactly as the view shows and the selection
+    /// copies it: `BlockTextConverter.headingTitle` of the same `renderHeader`
+    /// output (formulas typeset at the heading's size since v1.15; without
+    /// one it is the plain conversion). `attributed` is that output.
+    /// `built`: the title string a previous pass of the same content built
+    /// (`reusing` — a width change re-wraps a title, it never re-typesets it).
+    private static func headingRow(_ title: AttributedString, level: Int,
+                                   renderer: MarkdownRenderer, contentWidth: CGFloat, math: MathRendering,
+                                   built: NSAttributedString? = nil)
+        -> (height: CGFloat, edges: BlockLayout.Spacing.Edges, string: NSAttributedString) {
+        let ns = built ?? BlockTextConverter.headingTitle(title, level: level, renderer: renderer, math: math)
+        // The baseline reads the title's fonts (code in a title is smaller and
+        // monospaced) and its formulas (`HeadingBlockView` makes the same call).
+        let geometry = BlockLayout.Heading.titleGeometry(
+            titleFirstBaseline: BlockLayout.Heading.titleFirstBaseline(
+                of: title, headerFont: renderer.headerAppKitFont(level: level), shown: { ns }))
+        let ink = textInk(text: ns, width: BlockLayout.Heading.titleWrapWidth(rowWidth: contentWidth))
+        let height = max(geometry.titleTopInset + ink.height, geometry.minimumHeight)
+        return (height, .text(ink, top: geometry.titleTopInset, rowHeight: height), ns)
+    }
+
+}
