@@ -703,20 +703,16 @@ final class SharedSpacesTests: XCTestCase {
     }
 
     @MainActor
-    func testFeatureGateDefaultsFalseAndMakesZeroNetworkCallsWhenDisabled() async throws {
-        // Compile-time default MUST remain false until Phase 4 flip_gate_approved
-        XCTAssertFalse(SharedSpacesFeatureGate.enabled)
+    func testFeatureGateEnabledAndMakesZeroNetworkCallsWhenDisabledEmptyClientOrSignedOutBoot() async throws {
+        // Post-flip_gate_approved: Shared Spaces feature gate is enabled by default
+        XCTAssertTrue(SharedSpacesFeatureGate.enabled)
 
         let tempDefaults = try TemporaryDefaults("FeatureGate")
         defer { tempDefaults.remove() }
-        XCTAssertFalse(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
-        tempDefaults.defaults.set(true, forKey: SharedSpacesFeatureGate.devOverrideDefaultsKey)
         XCTAssertTrue(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
-        tempDefaults.defaults.set(false, forKey: SharedSpacesFeatureGate.devOverrideDefaultsKey)
-        XCTAssertFalse(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
 
-        // Wire URLProtocol mock that MUST receive 0 requests when gate is disabled
-        let (store, engine, sessionID, _) = try makeMockStore(
+        // 1. Explicit disabled gate closure MUST throw .featureDisabled with ZERO network calls
+        let (_, disabledEngine, disabledSessionID, _) = try makeMockStore(
             subDirectory: "gate-disabled",
             token: "gho_should_never_be_sent",
             isFeatureActive: { false },
@@ -725,40 +721,38 @@ final class SharedSpacesTests: XCTestCase {
                 return mockEmptyResponse(url: req.url, status: 500)
             }
         )
-        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+        defer { MockSharedSpacesURLProtocol.unregister(disabledSessionID) }
 
-        // Auth calls must throw .featureDisabled without hitting URLProtocol
         do {
-            _ = try await engine.auth.requestDeviceCode(publicOnly: false)
+            _ = try await disabledEngine.auth.requestDeviceCode(publicOnly: false)
             XCTFail("Expected SharedSpaceError.featureDisabled")
         } catch let error as SharedSpaceError {
             XCTAssertEqual(error, .featureDisabled)
         }
 
         do {
-            _ = try await engine.auth.pollAccessTokenOnce(deviceCode: "dev-123")
-            XCTFail("Expected SharedSpaceError.featureDisabled")
-        } catch let error as SharedSpaceError {
-            XCTAssertEqual(error, .featureDisabled)
-        }
-
-        // GitHubClient read & write calls must throw .featureDisabled with ZERO requests
-        do {
-            _ = try await engine.client.fetchAuthenticatedUser()
+            _ = try await disabledEngine.auth.pollAccessTokenOnce(deviceCode: "dev-123")
             XCTFail("Expected SharedSpaceError.featureDisabled")
         } catch let error as SharedSpaceError {
             XCTAssertEqual(error, .featureDisabled)
         }
 
         do {
-            _ = try await engine.client.fetchRepository(owner: "Akifulutas", repo: "physiology-1")
+            _ = try await disabledEngine.client.fetchAuthenticatedUser()
             XCTFail("Expected SharedSpaceError.featureDisabled")
         } catch let error as SharedSpaceError {
             XCTAssertEqual(error, .featureDisabled)
         }
 
         do {
-            _ = try await engine.client.commitFiles(
+            _ = try await disabledEngine.client.fetchRepository(owner: "Akifulutas", repo: "physiology-1")
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        do {
+            _ = try await disabledEngine.client.commitFiles(
                 owner: "Akifulutas",
                 repo: "physiology-1",
                 branch: "main",
@@ -773,17 +767,59 @@ final class SharedSpacesTests: XCTestCase {
             XCTAssertEqual(error, .featureDisabled)
         }
 
-        // Store lifecycle operations must stay completely inert when gate is off
-        await store.refreshGitHubAccountIfSignedIn()
-        await store.syncAllSharedSpaces()
-        store.flushSharedSpacesOnBackground()
-        XCTAssertFalse(store.handleIncomingURL(URL(string: "claritypad://space/gh/Akifulutas/physiology-1")!))
-        XCTAssertFalse(store.handleIncomingURL(URL(string: "claritypad2://space/gh/Akifulutas/physiology-1")!))
-
         XCTAssertEqual(
-            MockSharedSpacesURLProtocol.recordedRequests(for: sessionID).count,
+            MockSharedSpacesURLProtocol.recordedRequests(for: disabledSessionID).count,
             0,
             "Zero network requests are permitted when SharedSpacesFeatureGate is disabled"
+        )
+
+        // 2. Empty clientID MUST fail cleanly with .notConfigured and ZERO network calls
+        let (emptyClientSession, emptyClientSessionID) = MockSharedSpacesURLProtocol.makeSession { req in
+            XCTFail("Network request leaked with empty GITHUB_CLIENT_ID: \(req.method) \(req.url)")
+            return mockEmptyResponse(url: req.url, status: 500)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(emptyClientSessionID) }
+        let unconfiguredAuth = DeviceFlowAuth(
+            clientID: "",
+            session: emptyClientSession,
+            tokenStore: InMemorySpaceTokenStore(),
+            isFeatureActive: { true }
+        )
+        do {
+            _ = try await unconfiguredAuth.requestDeviceCode(publicOnly: false)
+            XCTFail("Expected SharedSpaceError.notConfigured")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .notConfigured)
+        }
+        XCTAssertEqual(MockSharedSpacesURLProtocol.recordedRequests(for: emptyClientSessionID).count, 0)
+
+        // 3. Enabled gate on fresh signed-out boot + local-only workspace MUST make ZERO network calls (zero telemetry)
+        let (signedOutStore, _, bootSessionID, _) = try makeMockStore(
+            subDirectory: "gate-enabled-signedout-boot",
+            token: nil,
+            account: nil,
+            isFeatureActive: { true },
+            handler: { req in
+                XCTFail("Unexpected telemetry/network request on fresh signed-out boot: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 500)
+            }
+        )
+        defer { MockSharedSpacesURLProtocol.unregister(bootSessionID) }
+
+        XCTAssertTrue(signedOutStore.isEmptyWorkspace)
+        XCTAssertFalse(signedOutStore.isSignedInToGitHub)
+        await signedOutStore.refreshGitHubAccountIfSignedIn()
+        await signedOutStore.syncAllSharedSpaces()
+        signedOutStore.flushSharedSpacesOnBackground()
+        XCTAssertFalse(signedOutStore.handleIncomingURL(URL(string: "claritypad://unknown/path")!))
+        let localFolder = signedOutStore.createFolder(name: "Local Notes")
+        _ = signedOutStore.createNote(in: localFolder.id, content: "# Private Local Note\nZero network.")
+        signedOutStore.flushPendingSaves()
+
+        XCTAssertEqual(
+            MockSharedSpacesURLProtocol.recordedRequests(for: bootSessionID).count,
+            0,
+            "Fresh signed-out boot and local-only notes MUST make zero network requests even with SharedSpacesFeatureGate enabled"
         )
     }
 

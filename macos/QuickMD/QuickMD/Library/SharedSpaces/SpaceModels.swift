@@ -5,8 +5,8 @@ import Foundation
 /// Compile-time and UserDefaults feature gate for Shared Spaces.
 /// Keeps Shared Spaces completely invisible and makes zero network calls until enabled.
 enum SharedSpacesFeatureGate {
-    /// Flipped to `true` ONLY after cross-platform Phase 4 verification (`flip_gate_approved`).
-    static let enabled: Bool = false
+    /// Enabled after cross-platform Phase 4 verification (`flip_gate_approved` on SYNC_BOARD.jsonl).
+    static let enabled: Bool = true
 
     /// Developer override key: `defaults write pl.falami.studio.ClarityPad2 SharedSpacesDev -bool YES`
     static let devOverrideDefaultsKey: String = "SharedSpacesDev"

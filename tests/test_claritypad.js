@@ -4324,28 +4324,42 @@ function runAllTests(htmlFilePath) {
     const fixturesDir = path.join(__dirname, "fixtures", "shared-spaces");
     const loadFixture = (name) => JSON.parse(fs.readFileSync(path.join(fixturesDir, name), "utf8"));
 
-    // 26.1 Inert Feature Gate & Zero-Network Guarantee
+    // 26.1 Default-On Zero-Network Boot + Explicit Disabled Gate + Empty clientId Inert Guarantee
+    const defaultBootIdb = createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] });
+    const defaultBootVm = bootSpacesSandbox({ mockIdb: defaultBootIdb });
+    for (let i = 0; i < 60 && !defaultBootVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await new Promise(r => setTimeout(r, 20));
+    const spDefault = defaultBootVm.sb.window.__claritySpaces;
+    const defaultZeroNetworkOk =
+      spDefault.SHARED_SPACES_ENABLED === true &&
+      spDefault.GITHUB_CLIENT_ID === "Ov23li6YBCBkquBUgdR1" &&
+      spDefault.GITHUB_AUTH_RELAY_URL === "" &&
+      spDefault.isSharedSpacesEnabled() === true &&
+      spDefault.isSpacesNetworkAllowed() === true &&
+      defaultBootVm.fetchCalls.length === 0 &&
+      defaultBootVm.elements.sharedFoldersSection.hidden === true &&
+      defaultBootVm.elements.spaceSyncDot.hidden === true &&
+      !defaultBootVm.sb.window.__clarityBackup.providers.has("github") &&
+      !defaultBootVm.sb.window.__clarityBackup.providers.has("shared-spaces");
+
+    // Explicit disabled gate (enabled: false) renders zero Shared UI and makes zero network calls even with #space= hash
     const inertIdb = createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] });
     const inertVm = bootSpacesSandbox({
       mockIdb: inertIdb,
+      testConfig: { enabled: false },
       locationOverrides: { hash: "#space=gh:Akifulutas/physiology-1" }
     });
     for (let i = 0; i < 60 && !inertVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
     await new Promise(r => setTimeout(r, 20));
     const spInert = inertVm.sb.window.__claritySpaces;
     const inertGateOk =
-      spInert.SHARED_SPACES_ENABLED === false &&
-      spInert.GITHUB_CLIENT_ID === "Ov23li6YBCBkquBUgdR1" &&
-      spInert.GITHUB_AUTH_RELAY_URL === "" &&
       spInert.isSharedSpacesEnabled() === false &&
       spInert.isSpacesNetworkAllowed() === false &&
       inertVm.fetchCalls.length === 0 &&
       inertVm.elements.sharedFoldersSection.hidden === true &&
       inertVm.elements.joinSpaceRailBtn.hidden === true &&
       inertVm.elements.settingsGitHubSection.hidden === true &&
-      inertVm.elements.spaceSyncDot.hidden === true &&
-      !inertVm.sb.window.__clarityBackup.providers.has("github") &&
-      !inertVm.sb.window.__clarityBackup.providers.has("shared-spaces");
+      inertVm.elements.spaceSyncDot.hidden === true;
 
     // Empty clientId with enabled: true must also be inert with zero network calls
     const emptyClientVm = bootSpacesSandbox({
@@ -4360,7 +4374,7 @@ function runAllTests(htmlFilePath) {
       emptyClientVm.sb.window.__claritySpaces.isSpacesNetworkAllowed() === false &&
       emptyClientVm.fetchCalls.length === 0;
 
-    // Dev overrides (localStorage & ?spaces=1) activate feature cleanly
+    // Dev overrides (localStorage & ?spaces=1) stay supported cleanly
     const lsOverrideVm = bootSpacesSandbox({
       seedLs: { "claritypad.dev.sharedSpaces": "1" },
       mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] })
@@ -4373,9 +4387,9 @@ function runAllTests(htmlFilePath) {
       lsOverrideVm.sb.window.__claritySpaces.isSharedSpacesEnabled() === true &&
       qsOverrideVm.sb.window.__claritySpaces.isSharedSpacesEnabled() === true;
 
-    test("Shared Spaces inert feature gate (default false & empty clientId) renders zero UI, makes zero network calls, stays out of backupProviders, and supports dev overrides",
-      inertGateOk && emptyClientInertOk && overridesOk,
-      `inert=${inertGateOk}, emptyClient=${emptyClientInertOk}, overrides=${overridesOk}, fetches=${inertVm.fetchCalls.length}/${emptyClientVm.fetchCalls.length}`
+    test("Shared Spaces enabled by default with zero network on boot, stays out of backupProviders, and stays inert when disabled or clientId is empty",
+      defaultZeroNetworkOk && inertGateOk && emptyClientInertOk && overridesOk,
+      `default=${defaultZeroNetworkOk}, inert=${inertGateOk}, emptyClient=${emptyClientInertOk}, overrides=${overridesOk}, fetches=${defaultBootVm.fetchCalls.length}/${inertVm.fetchCalls.length}/${emptyClientVm.fetchCalls.length}`
     );
 
     // 26.2 Fixture 1: blob-sha.json (6/6 vectors)

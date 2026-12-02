@@ -255,41 +255,69 @@ async function selectSharedFolder(app, name) {
 
 export function buildTier5Tests() {
   return [
-    // ================= INERT FEATURE GATE & ZERO-NETWORK TESTS =================
+    // ================= FEATURE GATE & ZERO-NETWORK BOOT INTEGRITY TESTS =================
     {
       id: 'T5-01',
       tier: 5,
       feature: 'F9-Gate',
-      title: 'Inert feature gate (SHARED_SPACES_ENABLED=false, no ?spaces=1): zero Shared UI, zero network, 3-column boot intact',
+      title: 'Feature gate default-on (SHARED_SPACES_ENABLED=true): 3-column boot intact + zero network on boot + explicit disabled gate inert',
       async run({ createPage }) {
         const gh = await startFakeGitHubServer();
-        const { app, page, close } = await createPage();
         try {
-          await app.open('/');
-          await app.waitForLibraries();
+          // Part A: Default production boot (no ?spaces=1) — Shared Spaces enabled, zero network calls until user acts
+          const defaultCtx = await createPage();
+          try {
+            await defaultCtx.app.open('/');
+            await defaultCtx.app.waitForLibraries();
 
-          // 3-column empty boot must be completely unaffected
-          await app.requireVisible('#appShell', 'Main 3-column app shell');
-          await app.requireVisible('#librarySidebar', 'Folders + Notes sidebar');
-          await app.requireVisible('#workspaceEmptyState', 'Workspace empty state inside Stage');
-          await app.requireHidden('#wrap', 'Editor/Preview wrap hidden on empty boot');
+            // 3-column empty boot must be completely unaffected
+            await defaultCtx.app.requireVisible('#appShell', 'Main 3-column app shell');
+            await defaultCtx.app.requireVisible('#librarySidebar', 'Folders + Notes sidebar');
+            await defaultCtx.app.requireVisible('#workspaceEmptyState', 'Workspace empty state inside Stage');
+            await defaultCtx.app.requireHidden('#wrap', 'Editor/Preview wrap hidden on empty boot');
 
-          // Zero Shared Spaces UI visible
-          await app.requireHidden('#sharedFoldersSection', 'Shared folders section hidden when gate is off');
-          await app.requireHidden('#joinSpaceRailBtn', 'Join a Space button hidden when gate is off');
-          await app.requireHidden('#spaceSyncDot', 'Sync status dot hidden when gate is off');
+            // Contextual Shared Spaces chrome: Shared section stays hidden when 0 spaces; Join button & Settings row available
+            await defaultCtx.app.requireHidden('#sharedFoldersSection', 'Shared folders section hidden when 0 spaces exist');
+            await defaultCtx.app.requireHidden('#spaceSyncDot', 'Sync status dot hidden when no note selected');
+            await defaultCtx.app.requireVisible('#joinSpaceRailBtn', 'Join a Space button available on default boot');
 
-          // Settings must not expose GitHub section when feature gate is inactive
-          await app.openMoreMenu();
-          await app.requireHidden('#settingsGitHubSection', 'Settings GitHub section hidden when gate is off');
-          await app.assertZeroSelects('Settings modal (gate off)');
-          await app.pressShortcut('Escape');
+            await defaultCtx.app.openMoreMenu();
+            await defaultCtx.app.requireVisible('#settingsGitHubSection', 'Settings GitHub account row available on default boot');
+            await defaultCtx.app.assertZeroSelects('Settings modal (default gate on)');
+            await assertNoGitJargon(defaultCtx.page, ['#settingsGitHubSection', '#joinSpaceRailBtn'], 'Default boot Shared Spaces chrome', { allowGitHubAccount: true });
+            await defaultCtx.app.pressShortcut('Escape');
 
-          // Zero outbound GitHub / relay network traffic
-          assertNoGitHubNetwork(page, gh, 'inert feature gate boot');
-          app.assertZeroPageErrors();
+            // Zero telemetry / zero outbound GitHub or relay network traffic on idle boot
+            assertNoGitHubNetwork(defaultCtx.page, gh, 'default boot (SHARED_SPACES_ENABLED=true)');
+            defaultCtx.app.assertZeroPageErrors();
+          } finally {
+            await defaultCtx.close();
+          }
+
+          // Part B: Explicitly disabled gate (enabled: false) — completely inert, zero Shared UI, zero network
+          const disabledCtx = await createPage({
+            initScripts: [buildSpacesConfigInitScript({ enabled: false, apiBaseUrl: gh.apiBaseUrl, relayUrl: gh.relayUrl, rawBaseUrl: gh.rawBaseUrl })],
+          });
+          try {
+            await disabledCtx.app.open('/');
+            await disabledCtx.app.waitForLibraries();
+
+            await disabledCtx.app.requireVisible('#appShell', 'App shell intact when gate disabled');
+            await disabledCtx.app.requireVisible('#workspaceEmptyState', '3-column empty boot intact when gate disabled');
+            await disabledCtx.app.requireHidden('#sharedFoldersSection', 'Shared section hidden when gate disabled');
+            await disabledCtx.app.requireHidden('#joinSpaceRailBtn', 'Join button hidden when gate disabled');
+            await disabledCtx.app.requireHidden('#spaceSyncDot', 'Sync dot hidden when gate disabled');
+
+            await disabledCtx.app.openMoreMenu();
+            await disabledCtx.app.requireHidden('#settingsGitHubSection', 'Settings GitHub section hidden when gate disabled');
+            await disabledCtx.app.pressShortcut('Escape');
+
+            assertNoGitHubNetwork(disabledCtx.page, gh, 'explicitly disabled feature gate');
+            disabledCtx.app.assertZeroPageErrors();
+          } finally {
+            await disabledCtx.close();
+          }
         } finally {
-          await close();
           await gh.close();
         }
       },
