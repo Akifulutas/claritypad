@@ -47,7 +47,11 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var githubAccount: GitHubAccountSession?
     @Published private(set) var activeDeviceChallenge: DeviceCodeChallenge?
     @Published private(set) var isSigningInToGitHub: Bool = false
+    @Published private(set) var authError: SharedSpaceError?
     @Published private(set) var authErrorMessage: String?
+    @Published var pendingAuthAction: PendingAuthAction?
+    @Published var isSignInSheetPresented: Bool = false
+    @Published private(set) var lastResumedAuthAction: PendingAuthAction?
     @Published var pendingSpaceJoinTarget: SpaceJoinTarget?
     @Published private(set) var pendingSpaceJoinPreview: SpaceJoinPreview?
     @Published private(set) var isLoadingJoinPreview: Bool = false
@@ -97,6 +101,9 @@ final class LibraryStore: ObservableObject {
     /// Optional UI save-location prompt invoked when leaving an unsaved `needsSaveLocation` draft.
     @MainActor var saveDestinationHandler: ((LibraryNote, String) -> URL?)?
 
+    /// Optional UI callback invoked whenever a `PendingAuthAction` resumes after sign-in (§5.1-A).
+    @MainActor var pendingAuthActionHandler: ((PendingAuthAction) -> Void)?
+
     // MARK: Computed Views
 
     var isEmptyWorkspace: Bool {
@@ -136,6 +143,11 @@ final class LibraryStore: ObservableObject {
 
     var isSignedInToGitHub: Bool {
         spaceSyncEngine.auth.isSignedIn
+    }
+
+    /// Account chip session state (`login`, `handle`, `avatarNSURL`, `initials`, `manageAccessURL`) for Column 1 (§4.2).
+    var githubAccountSession: GitHubAccountSession? {
+        githubAccount
     }
 
     var activeFolder: LibraryFolder? {
@@ -231,6 +243,7 @@ final class LibraryStore: ObservableObject {
         let defaultBaseCacheDir = resolvedRoot
             .appendingPathComponent(".quickmd", isDirectory: true)
             .appendingPathComponent("shared-base", isDirectory: true)
+        let hasInjectedEngine = (spaceSyncEngine != nil)
         self.spaceSyncEngine = spaceSyncEngine ?? SpaceSyncEngine(baseCacheDirectory: defaultBaseCacheDir)
         self.index = LibraryWorkspaceIndex()
         ensureRootDirectories()
@@ -241,6 +254,10 @@ final class LibraryStore: ObservableObject {
             cacheContent(activeContent, for: activeId)
         }
         if SharedSpacesFeatureGate.isActive {
+            let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            if hasInjectedEngine || !isRunningTests {
+                self.githubAccount = self.spaceSyncEngine.auth.currentSession()
+            }
             startWatchersForMaterializedSpaces()
         }
     }
@@ -2598,12 +2615,49 @@ final class LibraryStore: ObservableObject {
         )
     }
 
-    // MARK: Shared Spaces — Auth
+    // MARK: Shared Spaces — Auth & Pending Action Resumption (§4.2, §5.1-A)
+
+    /// Initiates sign-in for a gated action so completing sign-in automatically continues the flow
+    /// instead of leaving the user at a dead end (§5.1-A). If already signed in and an action is provided,
+    /// resumes the action immediately without showing the sign-in sheet.
+    func requestSignIn(for action: PendingAuthAction? = nil) {
+        authError = nil
+        authErrorMessage = nil
+        lastResumedAuthAction = nil
+        if isSignedInToGitHub, let action {
+            pendingAuthAction = action
+            Task { @MainActor [weak self] in
+                _ = await self?.resumePendingAuthAction()
+            }
+            return
+        }
+        pendingAuthAction = action
+        isSignInSheetPresented = true
+    }
+
+    func dismissSignInPrompt() {
+        cancelGitHubDeviceSignIn()
+        isSignInSheetPresented = false
+        pendingAuthAction = nil
+        authError = nil
+        authErrorMessage = nil
+    }
+
+    func clearPendingAuthAction() {
+        pendingAuthAction = nil
+    }
+
+    func clearLastResumedAuthAction() {
+        lastResumedAuthAction = nil
+    }
 
     func refreshGitHubAccountIfSignedIn() async {
         guard SharedSpacesFeatureGate.isActive, spaceSyncEngine.auth.isSignedIn else {
             if !spaceSyncEngine.auth.isSignedIn { githubAccount = nil }
             return
+        }
+        if githubAccount == nil, let cached = spaceSyncEngine.auth.currentSession() {
+            githubAccount = cached
         }
         do {
             let session = try await spaceSyncEngine.client.fetchAuthenticatedUser()
@@ -2611,17 +2665,19 @@ final class LibraryStore: ObservableObject {
             if let token = spaceSyncEngine.auth.currentToken() {
                 try? spaceSyncEngine.auth.storeCredentials(token: token, session: session)
             }
+            authError = nil
             authErrorMessage = nil
         } catch SharedSpaceError.unauthorized {
-            spaceSyncEngine.auth.signOut()
-            githubAccount = nil
+            signOutGitHub()
+            authError = .unauthorized
             authErrorMessage = SharedSpaceError.unauthorized.localizedDescription
         } catch {
-            authErrorMessage = error.localizedDescription
+            // Preserve cached offline session for Column 1 account chip on transient network failure.
         }
     }
 
     func startGitHubDeviceSignIn(publicOnly: Bool = false) async throws -> DeviceCodeChallenge {
+        authError = nil
         authErrorMessage = nil
         isSigningInToGitHub = true
         do {
@@ -2630,29 +2686,50 @@ final class LibraryStore: ObservableObject {
             return challenge
         } catch {
             isSigningInToGitHub = false
-            authErrorMessage = error.localizedDescription
+            if !Self.isCancellationError(error) {
+                let mapped = Self.mapAuthError(error)
+                authError = mapped
+                authErrorMessage = mapped.localizedDescription
+            }
             throw error
         }
     }
 
+    func retryGitHubDeviceSignIn(publicOnly: Bool = false) async throws -> DeviceCodeChallenge {
+        cancelGitHubDeviceSignIn()
+        return try await startGitHubDeviceSignIn(publicOnly: publicOnly)
+    }
+
+    @discardableResult
     func pollGitHubDeviceSignIn(
         challenge: DeviceCodeChallenge,
-        publicOnly: Bool = false
+        publicOnly: Bool = false,
+        autoResumePendingAction: Bool = true
     ) async throws -> GitHubAccountSession {
         isSigningInToGitHub = true
+        authError = nil
         authErrorMessage = nil
         defer {
             isSigningInToGitHub = false
             activeDeviceChallenge = nil
         }
         do {
-            let (token, _) = try await spaceSyncEngine.auth.pollForAccessToken(challenge: challenge, publicOnly: publicOnly)
-            let account = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            let (token, scopes) = try await spaceSyncEngine.auth.pollForAccessToken(challenge: challenge, publicOnly: publicOnly)
+            let fetched = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            let account = Self.mergeAccountSession(fetched, grantedScopes: scopes, publicOnly: publicOnly)
             try? spaceSyncEngine.auth.storeCredentials(token: token, session: account)
-            githubAccount = account
+            finalizeSignedInSession(account)
+            if autoResumePendingAction {
+                isSignInSheetPresented = false
+                _ = await resumePendingAuthAction()
+            }
             return account
         } catch {
-            authErrorMessage = error.localizedDescription
+            if !Self.isCancellationError(error) {
+                let mapped = Self.mapAuthError(error)
+                authError = mapped
+                authErrorMessage = mapped.localizedDescription
+            }
             throw error
         }
     }
@@ -2664,21 +2741,84 @@ final class LibraryStore: ObservableObject {
         activeDeviceChallenge = nil
     }
 
-    func signInWithPersonalAccessToken(_ token: String, publicOnly: Bool = false) async throws -> GitHubAccountSession {
+    @discardableResult
+    func signInWithPersonalAccessToken(
+        _ token: String,
+        publicOnly: Bool = false,
+        autoResumePendingAction: Bool = true
+    ) async throws -> GitHubAccountSession {
+        authError = nil
         authErrorMessage = nil
         isSigningInToGitHub = true
         defer { isSigningInToGitHub = false }
         do {
-            try spaceSyncEngine.auth.signInWithPersonalAccessToken(token, publicOnly: publicOnly)
-            let account = try await spaceSyncEngine.client.fetchAuthenticatedUser()
-            try? spaceSyncEngine.auth.storeCredentials(token: token, session: account)
-            githubAccount = account
+            let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            try spaceSyncEngine.auth.signInWithPersonalAccessToken(trimmedToken, publicOnly: publicOnly)
+            let fetched = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            let fallbackScopes = publicOnly ? ["public_repo"] : []
+            let account = Self.mergeAccountSession(fetched, grantedScopes: fallbackScopes, publicOnly: publicOnly)
+            try? spaceSyncEngine.auth.storeCredentials(token: trimmedToken, session: account)
+            finalizeSignedInSession(account)
+            if autoResumePendingAction {
+                isSignInSheetPresented = false
+                _ = await resumePendingAuthAction()
+            }
             return account
         } catch {
             spaceSyncEngine.auth.signOut()
             githubAccount = nil
-            authErrorMessage = error.localizedDescription
+            if !Self.isCancellationError(error) {
+                let mapped = Self.mapAuthError(error)
+                authError = mapped
+                authErrorMessage = mapped.localizedDescription
+            }
             throw error
+        }
+    }
+
+    /// Consumes and resumes the stored `pendingAuthAction` after sign-in succeeds (§5.1-A).
+    @discardableResult
+    func resumePendingAuthAction() async -> PendingAuthAction? {
+        guard isSignedInToGitHub, let action = pendingAuthAction else { return nil }
+        pendingAuthAction = nil
+
+        switch action {
+        case .share(let folderId), .invite(let folderId):
+            guard index.folders.contains(where: { $0.id == folderId }) else { return nil }
+            lastResumedAuthAction = action
+            pendingAuthActionHandler?(action)
+            return action
+
+        case .suggest(let noteId):
+            guard let note = index.notes.first(where: { $0.id == noteId }) else { return nil }
+            if let folderIdx = index.folders.firstIndex(where: { $0.id == note.folderId }),
+               let space = index.folders[folderIdx].sharedSpace,
+               space.visibility == .public && space.role == .reader {
+                index.folders[folderIdx].sharedSpace?.role = .contributor
+                saveIndexAtomically()
+            }
+            if let remote = note.remote {
+                let localSha = GitBlobHash.sha1Hex(of: contentForNote(id: note.id))
+                if remote.baseBlobSha != localSha {
+                    pendingContributorNoteIds.insert(note.id)
+                }
+            }
+            lastResumedAuthAction = action
+            pendingAuthActionHandler?(action)
+            return action
+
+        case .join(let target):
+            pendingSpaceJoinTarget = target
+            spaceJoinErrorMessage = nil
+            lastResumedAuthAction = action
+            pendingAuthActionHandler?(action)
+            _ = try? await inspectJoinTarget(target)
+            return action
+
+        case .newSharedFolder:
+            lastResumedAuthAction = action
+            pendingAuthActionHandler?(action)
+            return action
         }
     }
 
@@ -2686,8 +2826,71 @@ final class LibraryStore: ObservableObject {
         cancelGitHubDeviceSignIn()
         spaceSyncEngine.auth.signOut()
         githubAccount = nil
+        authError = nil
         authErrorMessage = nil
+        pendingAuthAction = nil
+        lastResumedAuthAction = nil
+        isSignInSheetPresented = false
+
+        var changedRoles = false
+        for idx in index.folders.indices {
+            if let space = index.folders[idx].sharedSpace,
+               space.visibility == .public && space.role == .contributor {
+                index.folders[idx].sharedSpace?.role = .reader
+                changedRoles = true
+            }
+        }
+        pendingContributorNoteIds.removeAll()
+        if changedRoles {
+            saveIndexAtomically()
+        }
         Task { await spaceSyncEngine.client.clearETagCache() }
+    }
+
+    private func finalizeSignedInSession(_ account: GitHubAccountSession) {
+        githubAccount = account
+        authError = nil
+        authErrorMessage = nil
+        var changed = false
+        for idx in index.folders.indices {
+            if let space = index.folders[idx].sharedSpace,
+               space.visibility == .public && space.role == .reader {
+                index.folders[idx].sharedSpace?.role = .contributor
+                changed = true
+            }
+        }
+        if changed {
+            saveIndexAtomically()
+        }
+    }
+
+    private static func mergeAccountSession(
+        _ fetched: GitHubAccountSession,
+        grantedScopes: [String],
+        publicOnly: Bool
+    ) -> GitHubAccountSession {
+        let scopes = fetched.scopes.isEmpty ? grantedScopes : fetched.scopes
+        let isPublic = fetched.isPublicOnly || (publicOnly && !scopes.contains("repo"))
+        return GitHubAccountSession(
+            login: fetched.login,
+            name: fetched.name,
+            avatarURL: fetched.avatarURL,
+            scopes: scopes,
+            isPublicOnly: isPublic
+        )
+    }
+
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let shared = error as? SharedSpaceError, shared == .cancelled { return true }
+        return false
+    }
+
+    private static func mapAuthError(_ error: Error) -> SharedSpaceError {
+        if let shared = error as? SharedSpaceError {
+            return shared
+        }
+        return .networkError(error.localizedDescription)
     }
 
     // MARK: Shared Spaces — URL Scheme & Join
@@ -2716,7 +2919,7 @@ final class LibraryStore: ObservableObject {
         pendingSpaceJoinTarget = target
         spaceJoinErrorMessage = nil
         Task {
-            _ = try? await inspectSpaceLink(url.absoluteString)
+            _ = try? await inspectJoinTarget(target)
         }
         return true
     }
@@ -2727,6 +2930,11 @@ final class LibraryStore: ObservableObject {
             spaceJoinErrorMessage = SharedSpaceError.invalidJoinLink.localizedDescription
             throw SharedSpaceError.invalidJoinLink
         }
+        return try await inspectJoinTarget(target)
+    }
+
+    @discardableResult
+    func inspectJoinTarget(_ target: SpaceJoinTarget) async throws -> SpaceJoinPreview {
         pendingSpaceJoinTarget = target
         isLoadingJoinPreview = true
         spaceJoinErrorMessage = nil

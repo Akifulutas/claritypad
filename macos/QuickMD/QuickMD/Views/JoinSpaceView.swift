@@ -14,7 +14,6 @@ struct JoinSpaceView: View {
     @State private var selectedPreviewNotePath: String?
     @State private var isJoining: Bool = false
     @State private var joinError: String?
-    @State private var showSignInSheet: Bool = false
     @State private var copiedUsername: Bool = false
 
     private var palette: ClarityGlassPalette {
@@ -58,11 +57,6 @@ struct JoinSpaceView: View {
         }
         .onChange(of: store.pendingSpaceJoinPreview?.target.fullName) { _ in
             selectFirstPreviewNoteIfNeeded()
-        }
-        .sheet(isPresented: $showSignInSheet) {
-            GitHubSignInSheet {
-                Task { await reinspectCurrentTarget() }
-            }
         }
     }
 
@@ -260,7 +254,7 @@ struct JoinSpaceView: View {
             } else if preview.role != .noAccess {
                 if !store.isSignedInToGitHub && preview.visibility == .public {
                     Button(l10n[.signIn]) {
-                        showSignInSheet = true
+                        store.requestSignIn(for: .join(target: preview.target))
                     }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 32))
                     .help(l10n[.signInToSuggest])
@@ -319,7 +313,7 @@ struct JoinSpaceView: View {
                         .multilineTextAlignment(.center)
 
                     Button(l10n[.signInWithGitHub]) {
-                        showSignInSheet = true
+                        store.requestSignIn(for: .join(target: preview.target))
                     }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
                 }

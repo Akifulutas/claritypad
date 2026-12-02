@@ -294,10 +294,6 @@ final class DeviceFlowAuth: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw SharedSpaceError.networkError("Invalid response from GitHub.")
         }
-        guard (200...299).contains(http.statusCode) else {
-            let msg = parseOAuthErrorDescription(from: data) ?? "Sign-in polling failed."
-            throw SharedSpaceError.unexpectedResponse(http.statusCode, msg)
-        }
 
         struct RawTokenResponse: Decodable {
             let access_token: String?
@@ -305,6 +301,27 @@ final class DeviceFlowAuth: @unchecked Sendable {
             let error: String?
             let error_description: String?
             let interval: Int?
+        }
+
+        if !(200...299).contains(http.statusCode) {
+            if let decodedError = try? JSONDecoder().decode(RawTokenResponse.self, from: data),
+               let oauthError = decodedError.error {
+                switch oauthError {
+                case "authorization_pending":
+                    return .pending
+                case "slow_down":
+                    let nextInterval = max(currentInterval + 5, decodedError.interval ?? (currentInterval + 5))
+                    return .slowDown(newInterval: nextInterval)
+                case "expired_token":
+                    throw SharedSpaceError.deviceFlowExpired
+                case "access_denied":
+                    throw SharedSpaceError.deviceFlowDenied
+                default:
+                    break
+                }
+            }
+            let msg = parseOAuthErrorDescription(from: data) ?? "Sign-in polling failed."
+            throw SharedSpaceError.unexpectedResponse(http.statusCode, msg)
         }
 
         let decoded = try JSONDecoder().decode(RawTokenResponse.self, from: data)

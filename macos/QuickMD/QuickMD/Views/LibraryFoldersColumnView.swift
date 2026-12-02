@@ -58,6 +58,10 @@ struct LibraryFoldersColumnView: View {
     var onLeaveSharedFolder: ((String) -> Void)? = nil
     var onStopSharingFolder: ((String) -> Void)? = nil
     var onJoinSpace: (() -> Void)? = nil
+    var githubAccount: GitHubAccountSession? = nil
+    var onSignIn: (() -> Void)? = nil
+    var onManageGitHubAccount: (() -> Void)? = nil
+    var onSignOut: (() -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingFolderId: String?
@@ -134,6 +138,22 @@ struct LibraryFoldersColumnView: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
+
+            if SharedSpacesFeatureGate.isActive {
+                SidebarAccountChipView(
+                    account: githubAccount,
+                    palette: palette,
+                    onSignIn: { onSignIn?() },
+                    onManageGitHubAccount: {
+                        if let onManageGitHubAccount {
+                            onManageGitHubAccount()
+                        } else if let githubAccount {
+                            NSWorkspace.shared.open(githubAccount.manageAccessURL)
+                        }
+                    },
+                    onSignOut: { onSignOut?() }
+                )
+            }
         }
         .background {
             VisualEffectSurface(material: .sidebar, blendingMode: .behindWindow, isDark: palette.isDark)
@@ -499,5 +519,118 @@ private struct FolderMoveDropDelegate: DropDelegate {
             }
         }
         return true
+    }
+}
+
+private struct SidebarAccountChipView: View {
+    let account: GitHubAccountSession?
+    let palette: ClarityGlassPalette
+    let onSignIn: () -> Void
+    let onManageGitHubAccount: () -> Void
+    let onSignOut: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(palette.border.opacity(0.65))
+                .frame(height: 0.5)
+
+            Group {
+                if let account {
+                    Menu {
+                        Text(l10n.signedInAs(account.login))
+                        Divider()
+                        Button(l10n[.manageOnGitHub], action: onManageGitHubAccount)
+                        Divider()
+                        Button(l10n[.signOut], role: .destructive, action: onSignOut)
+                    } label: {
+                        HStack(spacing: 8) {
+                            avatarView(for: account)
+                            Text(account.handle)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.textPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 4)
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.textMuted)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .background(
+                            isHovered ? palette.glassSurface.opacity(0.65) : .clear,
+                            in: .rect(cornerRadius: 8, style: .continuous)
+                        )
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .accessibilityLabel(l10n.signedInAs(account.login))
+                    .accessibilityIdentifier("library-account-chip")
+                } else {
+                    Button(action: onSignIn) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "person.crop.circle")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.textMuted)
+                            Text(l10n[.signIn])
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.textSecondary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .background(
+                            isHovered ? palette.glassSurface.opacity(0.65) : .clear,
+                            in: .rect(cornerRadius: 8, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n[.continueGitHub])
+                    .accessibilityLabel(l10n[.signIn])
+                    .accessibilityIdentifier("library-account-sign-in")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func avatarView(for account: GitHubAccountSession) -> some View {
+        if let url = account.avatarNSURL {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    initialsBadge(account.initials)
+                }
+            }
+            .frame(width: 20, height: 20)
+            .clipShape(Circle())
+        } else {
+            initialsBadge(account.initials)
+        }
+    }
+
+    private func initialsBadge(_ initials: String) -> some View {
+        Circle()
+            .fill(palette.accentSurface)
+            .frame(width: 20, height: 20)
+            .overlay {
+                Text(initials.isEmpty ? "?" : initials)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+            }
     }
 }

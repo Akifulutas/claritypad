@@ -5292,6 +5292,149 @@ function runAllTests(htmlFilePath) {
       `plus=${plusActions.join(",")}, owner=${ownerMenuOk}, member=${memberMenuOk}, blockDel=${sharedDeleteBlockedOk}, stop=${stopSharingOk}, leave=${leaveNeverDeletesRepoOk}, guide=${guideOk}, cmdF=${findBarOpenedInSplit}, altCmdF=${searchFocused}, shiftCmdN=${shiftCmdNOk}`
     );
 
+    // 26.10 UX-2: Two-Step Sign-In Sheet (§5.1-A), Guided 3-Step Fallback (§5.1-B), Auto-Copy/Open, Pending-Action Resumption, Plain Expired/Denied Errors & Column 1 Account Chip (§4.2)
+    let copiedClipboard = "";
+    let ux2RelayMode = "ok"; // "ok" | "expired_once" | "denied"
+    let ux2PollTicks = 0;
+    const ux2Fetch = async (url, init = {}) => {
+      const u = new URL(url);
+      if (u.origin === "http://127.0.0.1:8787" && u.pathname === "/login/device/code") {
+        ux2PollTicks = 0;
+        return makeJsonResp({ device_code: "dev_ux2", user_code: "UX22-9988", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 });
+      }
+      if (u.origin === "http://127.0.0.1:8787" && u.pathname === "/login/oauth/access_token") {
+        ux2PollTicks++;
+        if (ux2RelayMode === "expired_once") {
+          ux2RelayMode = "ok";
+          return makeJsonResp({ error: "expired_token" }, 200);
+        }
+        if (ux2RelayMode === "denied") {
+          return makeJsonResp({ error: "access_denied" }, 200);
+        }
+        if (ux2PollTicks === 1) return makeJsonResp({ error: "authorization_pending" }, 200);
+        return makeJsonResp({ access_token: "gho_ux2_token_777", token_type: "bearer", scope: "repo" }, 200);
+      }
+      if (u.pathname === "/user") {
+        return makeJsonResp({ login: "Akifulutas", name: "Levent Aydogan", avatar_url: "https://avatars.githubusercontent.com/u/1?v=4" }, 200);
+      }
+      return makeJsonResp({ message: "Not Found" }, 404);
+    };
+
+    const ux2Vm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      fetchFn: ux2Fetch,
+      testConfig: {
+        enabled: true,
+        clientId: "Ov23li6YBCBkquBUgdR1",
+        apiBaseUrl: "http://127.0.0.1:9999",
+        relayUrl: "http://127.0.0.1:8787",
+        pollIntervalMs: 10,
+        authSuccessDelayMs: 0
+      }
+    });
+    ux2Vm.sb.navigator.clipboard.writeText = async (txt) => { copiedClipboard = String(txt || ""); };
+    for (let i = 0; i < 60 && !ux2Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spUx2 = ux2Vm.sb.window.__claritySpaces;
+
+    // A. Sidebar account chip hidden when gate disabled; signed-out state shows Sign in with 0 network
+    const chipDisabledHiddenOk = inertVm.sb.document.getElementById("sidebarAccountFooter").hidden === true;
+    const chipSignedOutOk =
+      ux2Vm.sb.document.getElementById("sidebarAccountFooter").hidden === false &&
+      ux2Vm.sb.document.getElementById("sidebarAccountSignInBtn").hidden === false &&
+      ux2Vm.sb.document.getElementById("sidebarAccountChipBtn").hidden === true &&
+      ux2Vm.fetchCalls.length === 0;
+
+    // B. Step 1 disclosures start collapsed; expired code preserves pendingAuthAction; retry resumes action & auto-copies code
+    let resumedActionAcct = null;
+    ux2RelayMode = "expired_once";
+    spUx2.requestSignInForAction({ type: "share", folderId: "fld_demo" }, (acct) => { resumedActionAcct = acct; });
+    const step1CleanOk =
+      ux2Vm.sb.document.getElementById("githubWhyBody").hidden === true &&
+      ux2Vm.sb.document.getElementById("githubPatForm").hidden === true &&
+      ux2Vm.sb.document.getElementById("githubDeviceStartSection").hidden === false &&
+      ux2Vm.sb.document.getElementById("githubAuthErrorBanner").hidden === true;
+
+    await spUx2.startGithubDeviceSignInUi();
+    const expiredHandledOk =
+      ux2Vm.sb.document.getElementById("githubAuthErrorBanner").textContent === "The code expired." &&
+      ux2Vm.sb.document.getElementById("githubAuthErrorActions").hidden === false &&
+      spUx2.runtime.pendingAuthAction?.type === "share" &&
+      resumedActionAcct === null &&
+      copiedClipboard === "UX22-9988" &&
+      spUx2.runtime.lastOpenedVerifyUrl === "https://github.com/login/device";
+
+    // Retry preserves pendingAuthAction -> completes sign-in -> resumes action -> updates account chip!
+    await spUx2.startGithubDeviceSignInUi();
+    const retryResumedOk =
+      resumedActionAcct?.login === "Akifulutas" &&
+      spUx2.runtime.lastResumedAuthAction?.type === "share" &&
+      ux2Vm.sb.document.getElementById("githubAuthSuccessText").textContent === "Signed in as @Akifulutas" &&
+      ux2Vm.sb.document.getElementById("sidebarAccountChipBtn").hidden === false &&
+      ux2Vm.sb.document.getElementById("sidebarAccountHandle").textContent === "@Akifulutas";
+
+    // Account chip menu renders Signed in as @Akifulutas, Manage on GitHub, Sign out
+    const chipBtnEl = ux2Vm.sb.document.getElementById("sidebarAccountChipBtn");
+    const chipMenuEl = ux2Vm.sb.document.getElementById("folderActionMenu");
+    spUx2.openSidebarAccountMenu(chipBtnEl);
+    const chipMenuActs = (chipMenuEl.children || []).map(c => c.getAttribute && c.getAttribute("data-action")).filter(Boolean);
+    const chipMenuLabel = (chipMenuEl.children || []).find(c => c.getAttribute && c.getAttribute("data-role") === "account-signed-in-label")?.textContent || "";
+    const chipMenuOk =
+      chipMenuLabel === "Signed in as @Akifulutas" &&
+      chipMenuActs.includes("account-manage") &&
+      chipMenuActs.includes("account-sign-out");
+
+    // Sign out -> chip reverts to Sign in; test access_denied plain error
+    await spUx2.deviceFlowAuth.signOut();
+    const chipSignedOutAfterSignOutOk =
+      ux2Vm.sb.document.getElementById("sidebarAccountSignInBtn").hidden === false &&
+      ux2Vm.sb.document.getElementById("sidebarAccountChipBtn").hidden === true;
+
+    ux2RelayMode = "denied";
+    spUx2.openGithubAuthModal();
+    await spUx2.startGithubDeviceSignInUi();
+    const deniedHandledOk =
+      ux2Vm.sb.document.getElementById("githubAuthErrorBanner").textContent === "Sign-in was cancelled on GitHub." &&
+      ux2Vm.sb.document.getElementById("githubDeviceStartSection").hidden === false;
+
+    // C. Guided 3-step fallback (§5.1-B) when relayUrl === "" (zero "relay" jargon, pre-filled URL, zero network until submit, resumes pending action)
+    const guidedVm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      fetchFn: ux2Fetch,
+      testConfig: {
+        enabled: true,
+        clientId: "Ov23li6YBCBkquBUgdR1",
+        apiBaseUrl: "http://127.0.0.1:9999",
+        relayUrl: "",
+        authSuccessDelayMs: 0
+      }
+    });
+    for (let i = 0; i < 60 && !guidedVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spGuided = guidedVm.sb.window.__claritySpaces;
+    let guidedResumed = false;
+    spGuided.requestSignInForAction({ type: "join", target: { owner: "a", repo: "b" } }, () => { guidedResumed = true; });
+    const guidedOpenCleanOk =
+      guidedVm.sb.document.getElementById("githubAuthErrorBanner").hidden === true &&
+      guidedVm.sb.document.getElementById("githubDeviceStartSection").hidden === false &&
+      guidedVm.fetchCalls.length === 0;
+    await spGuided.startGithubDeviceSignInUi();
+    const guidedStepShownOk =
+      guidedVm.sb.document.getElementById("githubGuidedFallbackSection").hidden === false &&
+      guidedVm.sb.document.getElementById("githubDeviceStartSection").hidden === true &&
+      guidedVm.sb.document.getElementById("githubGuidedOpenBtn").href === "https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad" &&
+      guidedVm.fetchCalls.length === 0;
+    guidedVm.sb.document.getElementById("githubGuidedCodeInput").value = "ghp_guided_test_token_123";
+    await spGuided.submitGithubGuidedSignIn();
+    const guidedSubmitResumedOk =
+      guidedResumed === true &&
+      spGuided.deviceFlowAuth.isSignedIn() === true &&
+      guidedVm.sb.document.getElementById("githubGuidedCodeInput").value === "" &&
+      spGuided.runtime.lastResumedAuthAction?.type === "join";
+
+    test("UX-2 Sign-in & Account Chip: two-step §5.1-A (auto-copy/open, expired retry + denied plain errors, pending-action resume), §5.1-B guided 3-step fallback (0 relay jargon), and §4.2 bottom account chip",
+      chipDisabledHiddenOk && chipSignedOutOk && step1CleanOk && expiredHandledOk && retryResumedOk && chipMenuOk && chipSignedOutAfterSignOutOk && deniedHandledOk && guidedOpenCleanOk && guidedStepShownOk && guidedSubmitResumedOk,
+      `disChip=${chipDisabledHiddenOk}, outChip=${chipSignedOutOk}, step1=${step1CleanOk}, exp=${expiredHandledOk}, retry=${retryResumedOk}, menu=${chipMenuOk}, signOutChip=${chipSignedOutAfterSignOutOk}, denied=${deniedHandledOk}, gOpen=${guidedOpenCleanOk}, gStep=${guidedStepShownOk}, gSub=${guidedSubmitResumedOk}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

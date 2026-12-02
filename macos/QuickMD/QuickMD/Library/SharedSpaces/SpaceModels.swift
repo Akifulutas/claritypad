@@ -475,6 +475,40 @@ struct GitHubAccountSession: Codable, Equatable, Sendable {
     let avatarURL: String?
     let scopes: [String]
     let isPublicOnly: Bool
+
+    var handle: String { "@\(login)" }
+
+    var avatarNSURL: URL? {
+        guard let avatarURL, !avatarURL.isEmpty else { return nil }
+        return URL(string: avatarURL)
+    }
+
+    var displayLabel: String {
+        if let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            return trimmed
+        }
+        return login
+    }
+
+    var initials: String {
+        let source = displayLabel
+        let words = source.split { $0.isWhitespace || $0 == "-" || $0 == "_" }
+        if words.count >= 2 {
+            let first = words[0].first.map(String.init) ?? ""
+            let second = words[1].first.map(String.init) ?? ""
+            let combined = (first + second).uppercased()
+            if !combined.isEmpty { return combined }
+        }
+        return String(source.prefix(2)).uppercased()
+    }
+
+    var profileURL: URL? {
+        URL(string: "https://github.com/\(login)")
+    }
+
+    var manageAccessURL: URL {
+        URL(string: "https://github.com/settings/applications")!
+    }
 }
 
 struct DeviceCodeChallenge: Codable, Equatable, Sendable {
@@ -483,6 +517,19 @@ struct DeviceCodeChallenge: Codable, Equatable, Sendable {
     let verificationURI: String
     let expiresIn: Int
     let interval: Int
+
+    var verificationURL: URL? {
+        URL(string: verificationURI)
+    }
+}
+
+/// Action initiated while signed out that resumes automatically after sign-in succeeds (§5.1-A).
+enum PendingAuthAction: Equatable, Sendable {
+    case share(folderId: String)
+    case invite(folderId: String)
+    case join(target: SpaceJoinTarget)
+    case suggest(noteId: String)
+    case newSharedFolder
 }
 
 struct SpaceCommit: Identifiable, Codable, Equatable, Sendable {
@@ -1465,7 +1512,7 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
         case .invalidJoinLink:
             return "Enter a valid ClarityPad invite link or owner/name."
         case .deviceFlowExpired:
-            return "The code expired. Please get a new code."
+            return "The code expired."
         case .deviceFlowDenied:
             return "Sign-in was cancelled on GitHub."
         case .cancelled:
@@ -1478,6 +1525,25 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
             return Self.sanitizeUserFacingDetail(msg, fallback: "Connection error. Please try again.")
         case .unexpectedResponse(let status, let msg):
             return Self.sanitizeUserFacingDetail(msg, fallback: "Sync request failed (status \(status)).")
+        }
+    }
+
+    func localizedDescription(for language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.deviceFlowExpired, .english):
+            return "The code expired."
+        case (.deviceFlowExpired, .turkish):
+            return "Kodun süresi doldu."
+        case (.deviceFlowExpired, .german):
+            return "Der Code ist abgelaufen."
+        case (.deviceFlowDenied, .english):
+            return "Sign-in was cancelled on GitHub."
+        case (.deviceFlowDenied, .turkish):
+            return "GitHub'da oturum açma iptal edildi."
+        case (.deviceFlowDenied, .german):
+            return "Anmeldung bei GitHub abgebrochen."
+        default:
+            return errorDescription ?? ""
         }
     }
 }

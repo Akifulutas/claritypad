@@ -514,6 +514,10 @@ final class ClarityL10n: ObservableObject {
         case stopSharingDeleteHint
         case leftSharedFolderToast
         case stoppedSharingToast
+        case copyAgain
+        case openGitHubPageAgain
+        case getNewCode
+        case manageOnGitHub
     }
 
     private struct Translations {
@@ -2428,6 +2432,30 @@ final class ClarityL10n: ObservableObject {
                 en: "Stopped sharing folder",
                 tr: "Klasör paylaşımı durduruldu",
                 de: "Ordnerfreigabe beendet"
+            )
+        case .copyAgain:
+            return Translations(
+                en: "Copy again",
+                tr: "Tekrar kopyala",
+                de: "Erneut kopieren"
+            )
+        case .openGitHubPageAgain:
+            return Translations(
+                en: "Open GitHub page again",
+                tr: "GitHub sayfasını tekrar aç",
+                de: "GitHub-Seite erneut öffnen"
+            )
+        case .getNewCode:
+            return Translations(
+                en: "Get a new code",
+                tr: "Yeni kod al",
+                de: "Neuen Code anfordern"
+            )
+        case .manageOnGitHub:
+            return Translations(
+                en: "Manage on GitHub",
+                tr: "GitHub'da yönet",
+                de: "Auf GitHub verwalten"
             )
         }
     }

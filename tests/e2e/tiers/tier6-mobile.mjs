@@ -203,9 +203,33 @@ export function buildTier6Tests() {
           await app.assertZeroSelects('Mobile sign-in modal');
           await assertNoHorizontalOverflow(page, 'mobile sign-in modal');
 
-          // Complete sign-in via fake device flow
+          // UX-2 Step 1 mobile layout check: fits inside 375x812 without scrolling & disclosures collapsed
+          const signInFit = await page.evaluate(() => {
+            const modal = document.getElementById('githubAuthModal');
+            const whyBody = document.getElementById('githubWhyBody');
+            const patForm = document.getElementById('githubPatForm');
+            if (!modal) return null;
+            const r = modal.getBoundingClientRect();
+            return {
+              scrollHeight: modal.scrollHeight,
+              clientHeight: modal.clientHeight,
+              height: r.height,
+              whyHidden: Boolean(whyBody && whyBody.hidden),
+              patHidden: Boolean(patForm && patForm.hidden),
+            };
+          });
+          assert.ok(signInFit && signInFit.height <= 800, `Expected mobile sign-in Step 1 to fit in 812px viewport, got ${JSON.stringify(signInFit)}`);
+          assert.ok(signInFit.scrollHeight <= signInFit.clientHeight + 2, `Expected mobile sign-in Step 1 without vertical scroll, got ${JSON.stringify(signInFit)}`);
+          assert.equal(signInFit.whyHidden, true);
+          assert.equal(signInFit.patHidden, true);
+
+          // Complete sign-in via fake device flow & verify account chip appears
           await app.click('#githubStartDeviceBtn', 'Continue with GitHub');
           await waitForHidden(app, '#githubAuthBackdrop', 'Sign-in modal closes on phone', 10000);
+          if (!(await app.isVisible('#librarySidebar'))) {
+            await app.toggleSidebarViaButton();
+          }
+          await waitForVisible(app, '#sidebarAccountChipBtn', 'Signed-in account chip on phone');
 
           // Open Share flow for Physiology I
           if (!(await app.isVisible('#librarySidebar'))) {

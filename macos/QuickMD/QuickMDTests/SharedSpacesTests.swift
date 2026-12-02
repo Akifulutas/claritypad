@@ -3221,6 +3221,373 @@ final class SharedSpacesTests: XCTestCase {
         XCTAssertGreaterThan(pack.estimatedWords, 0)
     }
 
+    // =========================================================================
+    // MARK: - 8. UX-2 Two-Step Sign-In, Pending Action Resumption & Account Chip
+    // =========================================================================
+
+    @MainActor
+    func testUX2PendingAuthActionResumptionAccountChipAndSignOut() async throws {
+        let userJSON: [String: Any] = [
+            "login": "levent",
+            "name": "Levent Aydogan",
+            "avatar_url": "https://avatars.githubusercontent.com/u/42?v=4",
+        ]
+        let noteText = "# Heart Sounds\n\nS1 and S2."
+        let editedNoteText = "# Heart Sounds\n\nS1, S2, and S3 gallop."
+        let noteSha = GitBlobHash.sha1Hex(of: noteText)
+
+        let (initialStore, _, sessionID, _) = try makeMockStore(
+            subDirectory: "ux2-auth-resumption",
+            token: nil,
+            account: nil
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("POST", "/login/device/code"):
+                return mockJSONResponse(url: req.url, json: [
+                    "device_code": "ux2_dev_123",
+                    "user_code": "UX22-9988",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 1,
+                ])
+            case ("POST", "/login/oauth/access_token"):
+                return mockJSONResponse(url: req.url, json: [
+                    "access_token": "gho_ux2_token_abc",
+                    "token_type": "bearer",
+                    "scope": "repo",
+                ])
+            case ("GET", "/user"):
+                let scopeHeader = req.header("Authorization")?.contains("ghp_test_fallback_pat") == true ? "public_repo" : "repo"
+                return mockJSONResponse(url: req.url, headers: ["X-OAuth-Scopes": scopeHeader], json: userJSON)
+            case ("GET", "/repos/Akifulutas/anatomy"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 444,
+                    "name": "anatomy",
+                    "full_name": "Akifulutas/anatomy",
+                    "owner": ["login": "Akifulutas"],
+                    "private": true,
+                    "default_branch": "main",
+                    "permissions": ["admin": false, "maintain": false, "push": true, "pull": true],
+                ])
+            case ("GET", "/user/repository_invitations"):
+                return mockJSONResponse(url: req.url, json: [])
+            case ("GET", "/repos/Akifulutas/anatomy/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "anat_head_1"]])
+            case ("GET", "/repos/Akifulutas/anatomy/git/commits/anat_head_1"):
+                return mockJSONResponse(url: req.url, json: ["sha": "anat_head_1", "message": "Init", "tree": ["sha": "anat_tree_1"]])
+            case ("GET", "/repos/Akifulutas/anatomy/git/trees/anat_tree_1"):
+                return mockJSONResponse(url: req.url, json: ["tree": []])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let localFolder = store.createFolder(name: "Local Bio")
+        let publicFolder = store.createFolder(name: "Public Course")
+        let publicNote = store.createNote(in: publicFolder.id, title: "Heart Sounds", content: editedNoteText)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: publicFolder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "public-course",
+                role: .reader,
+                visibility: .public,
+                lastSyncedCommitSha: "pub_1",
+                status: .synced
+            ),
+            noteId: publicNote.id,
+            remote: SharedNoteRemote(path: "heart-sounds.md", baseBlobSha: noteSha)
+        )
+
+        var handledActions: [PendingAuthAction] = []
+        store.pendingAuthActionHandler = { action in
+            handledActions.append(action)
+        }
+
+        // 1. Signed out -> requestSignIn opens sheet and stores pending action
+        XCTAssertNil(store.githubAccountSession)
+        store.requestSignIn(for: .share(folderId: localFolder.id))
+        XCTAssertTrue(store.isSignInSheetPresented)
+        XCTAssertEqual(store.pendingAuthAction, .share(folderId: localFolder.id))
+
+        // Dismiss clears pending action & sheet cleanly
+        store.dismissSignInPrompt()
+        XCTAssertFalse(store.isSignInSheetPresented)
+        XCTAssertNil(store.pendingAuthAction)
+
+        // 2. Two-step Device Flow with deferred resumption (UI shows 1s success check, then calls resumePendingAuthAction)
+        store.requestSignIn(for: .share(folderId: localFolder.id))
+        let challenge = try await store.startGitHubDeviceSignIn(publicOnly: false)
+        XCTAssertEqual(challenge.userCode, "UX22-9988")
+        XCTAssertEqual(challenge.verificationURL?.absoluteString, "https://github.com/login/device")
+
+        let account = try await store.pollGitHubDeviceSignIn(
+            challenge: challenge,
+            publicOnly: false,
+            autoResumePendingAction: false
+        )
+        // Session & Account Chip helpers populated immediately
+        XCTAssertEqual(account.login, "levent")
+        XCTAssertEqual(account.handle, "@levent")
+        XCTAssertEqual(account.displayLabel, "Levent Aydogan")
+        XCTAssertEqual(account.initials, "LA")
+        XCTAssertEqual(account.avatarNSURL?.absoluteString, "https://avatars.githubusercontent.com/u/42?v=4")
+        XCTAssertEqual(account.profileURL?.absoluteString, "https://github.com/levent")
+        XCTAssertEqual(account.manageAccessURL, DeviceFlowAuth.revokeApplicationsURL)
+        XCTAssertEqual(store.githubAccountSession, account)
+
+        // With autoResumePendingAction: false, pending action waits for explicit UI dismissal + resume
+        XCTAssertEqual(store.pendingAuthAction, .share(folderId: localFolder.id))
+        let resumedShare = await store.resumePendingAuthAction()
+        XCTAssertEqual(resumedShare, .share(folderId: localFolder.id))
+        XCTAssertNil(store.pendingAuthAction)
+        XCTAssertEqual(store.lastResumedAuthAction, .share(folderId: localFolder.id))
+        XCTAssertEqual(handledActions, [.share(folderId: localFolder.id)])
+
+        // Note: signing in also upgraded public .reader folder -> .contributor
+        XCTAssertEqual(store.sharedSpace(forFolderId: publicFolder.id)?.role, .contributor)
+
+        // 3. When already signed in, requestSignIn(for:) immediately resumes without presenting sign-in sheet
+        store.isSignInSheetPresented = false
+        let joinTarget = SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "anatomy", notePath: nil)
+        store.requestSignIn(for: .join(target: joinTarget))
+        try await Task.sleep(nanoseconds: 80_000_000)
+        XCTAssertFalse(store.isSignInSheetPresented)
+        XCTAssertEqual(store.pendingSpaceJoinTarget, joinTarget)
+        XCTAssertEqual(store.pendingSpaceJoinPreview?.role, .editor)
+
+        // 4. Suggest pending action tracks unsynced local edits on public folder
+        let suggestResult: PendingAuthAction? = await {
+            store.pendingAuthAction = .suggest(noteId: publicNote.id)
+            return await store.resumePendingAuthAction()
+        }()
+        XCTAssertEqual(suggestResult, .suggest(noteId: publicNote.id))
+        XCTAssertTrue(store.pendingContributorNoteIds.contains(publicNote.id))
+
+        // 5. Sign out reverts public .contributor -> .reader and clears account chip + pending actions
+        store.signOutGitHub()
+        XCTAssertFalse(store.isSignedInToGitHub)
+        XCTAssertNil(store.githubAccountSession)
+        XCTAssertNil(store.pendingAuthAction)
+        XCTAssertNil(store.lastResumedAuthAction)
+        XCTAssertFalse(store.pendingContributorNoteIds.contains(publicNote.id))
+        XCTAssertEqual(store.sharedSpace(forFolderId: publicFolder.id)?.role, .reader)
+
+        // 6. PAT sign-in auto-resumes pending .newSharedFolder action
+        store.requestSignIn(for: .newSharedFolder)
+        XCTAssertTrue(store.isSignInSheetPresented)
+        let patSession = try await store.signInWithPersonalAccessToken("ghp_test_fallback_pat", publicOnly: true)
+        XCTAssertEqual(patSession.login, "levent")
+        XCTAssertTrue(patSession.isPublicOnly)
+        XCTAssertFalse(store.isSignInSheetPresented)
+        XCTAssertNil(store.pendingAuthAction)
+        XCTAssertEqual(store.lastResumedAuthAction, .newSharedFolder)
+
+        // Verify single-word displayName initials fallback
+        let singleWordSession = GitHubAccountSession(login: "ali", name: nil, avatarURL: nil, scopes: [], isPublicOnly: false)
+        XCTAssertEqual(singleWordSession.displayLabel, "ali")
+        XCTAssertEqual(singleWordSession.initials, "AL")
+        XCTAssertEqual(singleWordSession.handle, "@ali")
+    }
+
+    @MainActor
+    func testUX2PlainDeviceFlowExpiredAndDeniedErrorsAndRetryPreservesPendingAction() async throws {
+        // Plain-language error wording in EN / TR / DE (zero Git jargon, no "Space")
+        XCTAssertEqual(SharedSpaceError.deviceFlowExpired.errorDescription, "The code expired.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowDenied.errorDescription, "Sign-in was cancelled on GitHub.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowExpired.localizedDescription(for: .english), "The code expired.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowExpired.localizedDescription(for: .turkish), "Kodun süresi doldu.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowExpired.localizedDescription(for: .german), "Der Code ist abgelaufen.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowDenied.localizedDescription(for: .english), "Sign-in was cancelled on GitHub.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowDenied.localizedDescription(for: .turkish), "GitHub'da oturum açma iptal edildi.")
+        XCTAssertEqual(SharedSpaceError.deviceFlowDenied.localizedDescription(for: .german), "Anmeldung bei GitHub abgebrochen.")
+
+        let deviceCodeCalls = LockedBox(0)
+        let pollCalls = LockedBox(0)
+
+        let (store, _, sessionID, _) = try makeMockStore(
+            subDirectory: "ux2-auth-errors",
+            token: nil,
+            account: nil
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("POST", "/login/device/code"):
+                let n = deviceCodeCalls.withLock { c -> Int in c += 1; return c }
+                return mockJSONResponse(url: req.url, json: [
+                    "device_code": "dev_\(n)",
+                    "user_code": n == 1 ? "EXP1-0001" : "NEW2-0002",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 1,
+                ])
+            case ("POST", "/login/oauth/access_token"):
+                let p = pollCalls.withLock { c -> Int in c += 1; return c }
+                if p == 1 {
+                    // Test HTTP 400 OAuth JSON expired_token handling
+                    return mockJSONResponse(url: req.url, status: 400, json: ["error": "expired_token"])
+                }
+                if p == 2 {
+                    return mockJSONResponse(url: req.url, status: 400, json: ["error": "access_denied"])
+                }
+                return mockJSONResponse(url: req.url, status: 200, json: [
+                    "access_token": "gho_retry_success",
+                    "token_type": "bearer",
+                    "scope": "repo",
+                ])
+            case ("GET", "/user"):
+                return mockJSONResponse(url: req.url, json: ["login": "Akifulutas", "name": "Levent"])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Anatomy")
+        store.requestSignIn(for: .invite(folderId: folder.id))
+
+        let firstChallenge = try await store.startGitHubDeviceSignIn()
+        do {
+            _ = try await store.pollGitHubDeviceSignIn(challenge: firstChallenge)
+            XCTFail("Expected .deviceFlowExpired")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .deviceFlowExpired)
+        }
+        XCTAssertEqual(store.authError, .deviceFlowExpired)
+        XCTAssertEqual(store.authErrorMessage, "The code expired.")
+        XCTAssertEqual(store.pendingAuthAction, .invite(folderId: folder.id), "Pending action must survive expired code for retry")
+
+        // Second attempt hits access_denied -> plain error stored, pending action still intact for retry
+        let secondChallenge = try await store.retryGitHubDeviceSignIn()
+        XCTAssertEqual(secondChallenge.userCode, "NEW2-0002")
+        do {
+            _ = try await store.pollGitHubDeviceSignIn(challenge: secondChallenge)
+            XCTFail("Expected .deviceFlowDenied")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .deviceFlowDenied)
+        }
+        XCTAssertEqual(store.authError, .deviceFlowDenied)
+        XCTAssertEqual(store.authErrorMessage, "Sign-in was cancelled on GitHub.")
+        XCTAssertEqual(store.pendingAuthAction, .invite(folderId: folder.id))
+
+        // Third poll succeeds and automatically resumes the original .invite action
+        let resumedAccount = try await store.pollGitHubDeviceSignIn(challenge: secondChallenge)
+        XCTAssertEqual(resumedAccount.login, "Akifulutas")
+        XCTAssertNil(store.authError)
+        XCTAssertNil(store.pendingAuthAction)
+        XCTAssertEqual(store.lastResumedAuthAction, .invite(folderId: folder.id))
+        XCTAssertFalse(store.isSignInSheetPresented)
+
+        // Cancelling polling clears active challenge/signing state without surfacing an error
+        _ = try await store.startGitHubDeviceSignIn()
+        XCTAssertNotNil(store.activeDeviceChallenge)
+        XCTAssertTrue(store.isSigningInToGitHub)
+        store.cancelGitHubDeviceSignIn()
+        XCTAssertNil(store.activeDeviceChallenge)
+        XCTAssertFalse(store.isSigningInToGitHub)
+        XCTAssertNil(store.authError)
+        XCTAssertNil(store.authErrorMessage)
+
+        // Cached offline session hydrates Column 1 account chip immediately without network failure clearing it
+        let cachedSession = GitHubAccountSession(
+            login: "offlineuser",
+            name: "Offline User",
+            avatarURL: "https://avatars.githubusercontent.com/u/99",
+            scopes: ["repo"],
+            isPublicOnly: false
+        )
+        let (offlineStore, _, offlineSessionID, _) = try makeMockStore(
+            subDirectory: "ux2-offline-chip",
+            token: "gho_cached",
+            account: cachedSession
+        ) { req in
+            return mockEmptyResponse(url: req.url, status: 503)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(offlineSessionID) }
+        XCTAssertEqual(offlineStore.githubAccountSession, cachedSession)
+        await offlineStore.refreshGitHubAccountIfSignedIn()
+        XCTAssertEqual(offlineStore.githubAccountSession, cachedSession, "Transient network error must preserve cached offline account chip")
+    }
+
+    func testUX2TwoStepSignInSheetAndAccountChipUIStructure() throws {
+        let viewsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD/Views")
+
+        let shareSheetSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("ShareSpaceSheet.swift"),
+            encoding: .utf8
+        )
+        let foldersViewSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"),
+            encoding: .utf8
+        )
+        let workspaceViewSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("LibraryWorkspaceView.swift"),
+            encoding: .utf8
+        )
+
+        // 1. Two-step GitHubSignInView (§5.1-A)
+        XCTAssertTrue(shareSheetSource.contains("private var introStepView: some View"))
+        XCTAssertTrue(shareSheetSource.contains("private func deviceCodeStepView(challenge: DeviceCodeChallenge) -> some View"))
+        XCTAssertTrue(shareSheetSource.contains("private func signedInConfirmationView(account: GitHubAccountSession) -> some View"))
+        XCTAssertTrue(shareSheetSource.contains("@State private var showWhyGitHub: Bool = false"))
+        XCTAssertTrue(shareSheetSource.contains("@State private var showOtherSignInOptions: Bool = false"))
+        XCTAssertTrue(shareSheetSource.contains("https://github.com/signup"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.continueGitHub]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.noAccount]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.whyGitHub]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.otherSignIn]"))
+
+        // Verify token SecureField and publicOnly toggle ONLY live inside collapsed "Other sign-in options" disclosure
+        if let otherRange = shareSheetSource.range(of: "DisclosureGroup(l10n[.otherSignIn]"),
+           let step2Range = shareSheetSource.range(of: "// MARK: Step 2", range: otherRange.upperBound..<shareSheetSource.endIndex) {
+            let disclosureBlock = String(shareSheetSource[otherRange.lowerBound..<step2Range.lowerBound])
+            XCTAssertTrue(disclosureBlock.contains("l10n[.publicSpacesOnly]"))
+            XCTAssertTrue(disclosureBlock.contains("SecureField(l10n[.tokenPlaceholder]"))
+
+            if let step1Start = shareSheetSource.range(of: "// MARK: Step 1") {
+                let primaryStep1 = String(shareSheetSource[step1Start.lowerBound..<otherRange.lowerBound])
+                XCTAssertFalse(primaryStep1.contains("tokenPlaceholder"), "Primary sign-in screen must not expose access token field")
+                XCTAssertFalse(primaryStep1.contains("publicSpacesOnly"), "Primary sign-in screen must not expose Public folders only checkbox")
+            }
+        } else {
+            XCTFail("Expected collapsed 'Other sign-in options' disclosure in GitHubSignInView")
+        }
+
+        // Step 2 auto-copies code, opens verification URL, polls with autoResumePendingAction: false, then resumes
+        XCTAssertTrue(shareSheetSource.contains("_ = DocumentClipboard.write(plain: challenge.userCode, rtf: nil)"))
+        XCTAssertTrue(shareSheetSource.contains("openVerificationURL(for: challenge)"))
+        XCTAssertTrue(shareSheetSource.contains("autoResumePendingAction: false"))
+        XCTAssertTrue(shareSheetSource.contains("store.resumePendingAuthAction()"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.copyAgain]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.openGitHubPageAgain]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.getNewCode]"))
+
+        // 2. Column 1 Bottom Account Chip (§4.2) gated behind SharedSpacesFeatureGate.isActive
+        XCTAssertTrue(foldersViewSource.contains("if SharedSpacesFeatureGate.isActive {\n                SidebarAccountChipView("))
+        XCTAssertTrue(foldersViewSource.contains("accessibilityIdentifier(\"library-account-chip\")"))
+        XCTAssertTrue(foldersViewSource.contains("accessibilityIdentifier(\"library-account-sign-in\")"))
+        XCTAssertTrue(foldersViewSource.contains("l10n[.manageOnGitHub]"))
+        XCTAssertTrue(foldersViewSource.contains("l10n[.signOut]"))
+        XCTAssertTrue(foldersViewSource.contains("if let url = account.avatarNSURL"))
+
+        // 3. LibraryWorkspaceView binds sign-in sheet & pendingAuthActionHandler
+        XCTAssertTrue(workspaceViewSource.contains("$store.isSignInSheetPresented"))
+        XCTAssertTrue(workspaceViewSource.contains("store.pendingAuthActionHandler"))
+        XCTAssertTrue(workspaceViewSource.contains("store.requestSignIn(for:"))
+
+        // 4. UX-2 localization strings present across EN / TR / DE
+        for key in [ClarityL10n.Key.copyAgain, .openGitHubPageAgain, .getNewCode, .manageOnGitHub] {
+            for lang in AppLanguage.allCases {
+                XCTAssertFalse(ClarityL10n.string(for: key, language: lang).isEmpty)
+            }
+        }
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

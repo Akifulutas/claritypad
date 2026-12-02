@@ -119,7 +119,7 @@ struct LibraryWorkspaceView: View {
         let newSharedAction: (() -> Void)? = SharedSpacesFeatureGate.isActive ? { createNewSharedFolder() } : nil
         let openInviteAction: (() -> Void)? = SharedSpacesFeatureGate.isActive ? { activeSpaceSheet = .joinSpacePrompt } : nil
         let shareAction: (() -> Void)? = shareTargetFolderId.map { fid in
-            { activeSpaceSheet = .shareSpace(folderId: fid, tab: .link) }
+            { openShareDialog(for: fid) }
         }
         let historyAction: (() -> Void)? = activeNoteIsShared ? activeNote.map { note in
             { activeSpaceSheet = .versionHistory(noteId: note.id) }
@@ -222,6 +222,7 @@ struct LibraryWorkspaceView: View {
         .onAppear {
             wireSaveDestinationHandler()
             if SharedSpacesFeatureGate.isActive {
+                wirePendingAuthActionHandler()
                 store.startSharedSpacePollingIfNeeded()
                 Task { await store.refreshGitHubAccountIfSignedIn() }
             }
@@ -253,6 +254,9 @@ struct LibraryWorkspaceView: View {
             case .copyForAI(let folderId, let noteIds):
                 CopyForAISheet(folderId: folderId, noteIds: noteIds, onShowToast: { showToast($0) })
             }
+        }
+        .sheet(isPresented: $store.isSignInSheetPresented) {
+            GitHubSignInSheet()
         }
         .alert(
             l10n[.leaveFolder],
@@ -350,10 +354,10 @@ struct LibraryWorkspaceView: View {
                                 createNewNote(in: folderId)
                             },
                             onShareFolderAsSpace: { folderId in
-                                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+                                openShareDialog(for: folderId)
                             },
                             onManageSpace: { folderId in
-                                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+                                openShareDialog(for: folderId)
                             },
                             onReviewSuggestions: { folderId in
                                 activeSpaceSheet = .shareSpace(folderId: folderId, tab: .suggestions)
@@ -391,6 +395,18 @@ struct LibraryWorkspaceView: View {
                             },
                             onJoinSpace: {
                                 activeSpaceSheet = .joinSpacePrompt
+                            },
+                            githubAccount: store.githubAccountSession,
+                            onSignIn: {
+                                store.requestSignIn()
+                            },
+                            onManageGitHubAccount: {
+                                if let url = store.githubAccountSession?.manageAccessURL ?? URL(string: "https://github.com/settings/applications") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            },
+                            onSignOut: {
+                                store.signOutGitHub()
                             }
                         )
                         .frame(width: foldersColumnWidth)
@@ -646,6 +662,37 @@ struct LibraryWorkspaceView: View {
         }
     }
 
+    private func wirePendingAuthActionHandler() {
+        store.pendingAuthActionHandler = { action in
+            switch action {
+            case .share(let folderId):
+                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+            case .invite(let folderId):
+                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .people)
+            case .join:
+                break
+            case .suggest(let noteId):
+                if let note = store.index.notes.first(where: { $0.id == noteId }) {
+                    store.selectNote(note.id, preserveAllView: false)
+                    if store.hasPendingSuggestionEdits(forNoteId: noteId) {
+                        showToast(l10n[.contributorEditBarText])
+                    }
+                }
+            case .newSharedFolder:
+                let created = store.createFolder(name: l10n[.space], select: true)
+                activeSpaceSheet = .shareSpace(folderId: created.id, tab: .link)
+            }
+        }
+    }
+
+    private func openShareDialog(for folderId: String) {
+        if store.sharedSpace(forFolderId: folderId) == nil && !store.isSignedInToGitHub {
+            store.requestSignIn(for: .share(folderId: folderId))
+            return
+        }
+        activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+    }
+
     private func createNewNote(in folderId: String? = nil) {
         _ = store.createNote(in: folderId, content: "", promptForSaveOnLeave: true)
         store.setEditorLayout(.split)
@@ -655,6 +702,10 @@ struct LibraryWorkspaceView: View {
     }
 
     private func createNewSharedFolder() {
+        guard store.isSignedInToGitHub else {
+            store.requestSignIn(for: .newSharedFolder)
+            return
+        }
         let created = store.createFolder(name: l10n[.space], select: true)
         activeSpaceSheet = .shareSpace(folderId: created.id, tab: .link)
     }
@@ -1215,7 +1266,7 @@ struct LibraryWorkspaceView: View {
                             shortcut: nil,
                             icon: "person.2",
                             section: .commands,
-                            perform: { activeSpaceSheet = .shareSpace(folderId: activeFolder.id, tab: .link) }
+                            perform: { openShareDialog(for: activeFolder.id) }
                         ),
                         CommandPaletteItem(
                             id: "cmd-space-sync",
@@ -1268,7 +1319,7 @@ struct LibraryWorkspaceView: View {
                         shortcut: nil,
                         icon: "person.2",
                         section: .commands,
-                        perform: { activeSpaceSheet = .shareSpace(folderId: activeFolder.id, tab: .link) }
+                        perform: { openShareDialog(for: activeFolder.id) }
                     ))
                 }
             }
@@ -1506,10 +1557,18 @@ struct LibraryWorkspaceView: View {
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
 
+                if !store.isSignedInToGitHub && space.visibility == .public {
+                    Button(l10n[.signIn]) {
+                        store.requestSignIn(for: .suggest(noteId: activeNote.id))
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+                    .help(l10n[.signInToSuggest])
+                }
+
                 Button(l10n[.exportSuggestionFile]) {
                     exportSuggestionFile(for: activeNote)
                 }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: store.isSignedInToGitHub || space.visibility != .public, height: 24))
 
                 Button(l10n[.saveAsOwnNote]) {
                     saveReaderNoteAsOwnNote(activeNote)

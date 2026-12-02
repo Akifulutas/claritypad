@@ -86,7 +86,7 @@ export async function startFakeGitHubServer(options = {}) {
     userCode: options.defaultUserCode || 'ABCD-1234',
     autoAuthorizeAfterPolls: options.autoAuthorizeAfterPolls ?? 1,
     interval: options.devicePollInterval ?? 1,
-    error: null,
+    error: options.error || null,
   };
 
   const faultConfig = {

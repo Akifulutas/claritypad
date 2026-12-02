@@ -130,7 +130,7 @@ struct ShareSpaceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if !store.isSignedInToGitHub {
-                        GitHubSignInView(palette: palette) {
+                        GitHubSignInView(palette: palette, showsAppIcon: false) {
                             wizardError = nil
                         }
                     } else {
@@ -964,191 +964,375 @@ struct ShareSpaceSheet: View {
     }
 }
 
-// MARK: - Reusable GitHub Device-Flow + PAT Sign-In View
+// MARK: - Two-Step GitHub Sign-In Component (§5.1-A)
 
 struct GitHubSignInView: View {
     let palette: ClarityGlassPalette
+    var showsAppIcon: Bool = true
+    var onAuthenticated: (() -> Void)? = nil
     var onSignedIn: (() -> Void)? = nil
 
     @ObservedObject private var store = LibraryStore.shared
     @ObservedObject private var l10n = ClarityL10n.shared
 
     @State private var publicOnly: Bool = false
-    @State private var showAdvancedToken: Bool = false
+    @State private var showWhyGitHub: Bool = false
+    @State private var showOtherSignInOptions: Bool = false
     @State private var patDraft: String = ""
-    @State private var copiedCode: Bool = false
-    @State private var localError: String?
+    @State private var copiedAgainFeedback: Bool = false
+    @State private var completedAccount: GitHubAccountSession?
+    @State private var localSharedError: SharedSpaceError?
+    @State private var localErrorMessage: String?
     @State private var pollTask: Task<Void, Never>?
+    @State private var confirmationTask: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(l10n[.deviceFlowTitle])
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(palette.textPrimary)
-
-            Text(l10n[.signInPermissionNote])
-                .font(.system(size: 12))
-                .foregroundStyle(palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Toggle(l10n[.publicSpacesOnly], isOn: $publicOnly)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
-                .disabled(store.activeDeviceChallenge != nil)
-
-            if let challenge = store.activeDeviceChallenge {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(l10n[.deviceFlowInstructions])
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
-
-                    HStack(spacing: 12) {
-                        Text(challenge.userCode)
-                            .font(.system(size: 24, weight: .bold, design: .monospaced))
-                            .tracking(2)
-                            .foregroundStyle(palette.textPrimary)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(palette.glassInput, in: .rect(cornerRadius: 10, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(palette.accentBorder, lineWidth: 1)
-                            }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Button(copiedCode ? l10n[.codeCopied] : l10n[.copyCode]) {
-                                _ = DocumentClipboard.write(plain: challenge.userCode, rtf: nil)
-                                copiedCode = true
-                            }
-                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-
-                            Button {
-                                if let url = URL(string: challenge.verificationURI) {
-                                    NSWorkspace.shared.open(url)
-                                }
-                            } label: {
-                                Label(l10n[.openBrowser], systemImage: "safari")
-                            }
-                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
-                        }
-                    }
-
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(l10n[.waitingForAuthorization])
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(palette.textMuted)
-                        Spacer()
-                        Button(l10n[.cancel]) {
-                            pollTask?.cancel()
-                            store.cancelGitHubDeviceSignIn()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(palette.textSecondary)
-                    }
-                }
-                .padding(14)
-                .background(palette.glassPanel, in: .rect(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(palette.border, lineWidth: 0.75)
-                }
+        Group {
+            if let account = completedAccount {
+                signedInConfirmationView(account: account)
+            } else if let challenge = store.activeDeviceChallenge {
+                deviceCodeStepView(challenge: challenge)
             } else {
-                Button {
-                    startDeviceFlow()
-                } label: {
-                    HStack(spacing: 6) {
-                        if store.isSigningInToGitHub {
-                            ProgressView().controlSize(.small)
-                        }
-                        Image(systemName: "person.badge.key")
-                        Text(l10n[.startSignIn])
-                    }
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
-                .disabled(store.isSigningInToGitHub)
+                introStepView
             }
-
-            if let errorText = localError ?? store.authErrorMessage {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(palette.destructive)
-                        .font(.system(size: 12))
-                    Text(errorText)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(palette.destructive)
-                }
-            }
-
-            DisclosureGroup(l10n[.advancedTokenOption], isExpanded: $showAdvancedToken) {
-                HStack(spacing: 8) {
-                    SecureField(l10n[.tokenPlaceholder], text: $patDraft)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(palette.border, lineWidth: 0.75)
-                        }
-
-                    Button(l10n[.useToken]) {
-                        Task { await signInWithPAT() }
-                    }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
-                    .disabled(patDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isSigningInToGitHub)
-                }
-                .padding(.top, 8)
-            }
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(palette.textSecondary)
         }
         .onDisappear {
             pollTask?.cancel()
+            confirmationTask?.cancel()
         }
     }
 
+    // MARK: Step 1 — Welcome & Single Primary CTA
+
+    private var introStepView: some View {
+        VStack(spacing: 16) {
+            if showsAppIcon {
+                Image("ClarityBrandIcon")
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 52, height: 52)
+                    .clipShape(.rect(cornerRadius: 12, style: .continuous))
+                    .shadow(color: Color.black.opacity(0.14), radius: 8, y: 3)
+                    .accessibilityHidden(true)
+            }
+
+            Text(l10n[.deviceFlowTitle])
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+                .multilineTextAlignment(.center)
+
+            if let errorMessage = resolvedErrorMessage {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundStyle(palette.destructive)
+                            .font(.system(size: 13))
+                        Text(errorMessage)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.destructive)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if isExpiredError {
+                        Button(l10n[.getNewCode]) {
+                            retryDeviceFlow()
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(palette.destructive.opacity(0.08), in: .rect(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(palette.destructive.opacity(0.28), lineWidth: 0.75)
+                }
+            }
+
+            VStack(spacing: 10) {
+                Button {
+                    startDeviceFlow()
+                } label: {
+                    HStack(spacing: 8) {
+                        if store.isSigningInToGitHub && store.activeDeviceChallenge == nil {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(l10n[.continueGitHub])
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .frame(maxWidth: 260)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 36))
+                .disabled(store.isSigningInToGitHub)
+                .keyboardShortcut(.defaultAction)
+
+                Button(l10n[.noAccount]) {
+                    if let url = URL(string: "https://github.com/signup") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 12))
+            }
+
+            Divider()
+                .overlay(palette.border)
+                .padding(.top, 4)
+
+            VStack(alignment: .leading, spacing: 10) {
+                DisclosureGroup(l10n[.whyGitHub], isExpanded: $showWhyGitHub) {
+                    Text(l10n[.whyGitHubBody])
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.textPrimary)
+
+                DisclosureGroup(l10n[.otherSignIn], isExpanded: $showOtherSignInOptions) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle(l10n[.publicSpacesOnly], isOn: $publicOnly)
+                            .toggleStyle(.checkbox)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.textSecondary)
+                            .disabled(store.isSigningInToGitHub)
+
+                        HStack(spacing: 8) {
+                            SecureField(l10n[.tokenPlaceholder], text: $patDraft)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12, design: .monospaced))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(palette.border, lineWidth: 0.75)
+                                }
+
+                            Button(l10n[.useToken]) {
+                                Task { await signInWithPAT() }
+                            }
+                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+                            .disabled(patDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isSigningInToGitHub)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: Step 2 — Code Screen (Auto-Copied + Browser Opened)
+
+    private func deviceCodeStepView(challenge: DeviceCodeChallenge) -> some View {
+        VStack(spacing: 16) {
+            Text(challenge.userCode)
+                .font(.system(size: 28, weight: .bold, design: .monospaced))
+                .tracking(3)
+                .foregroundStyle(palette.textPrimary)
+                .textSelection(.enabled)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .background(palette.glassInput, in: .rect(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(palette.accentBorder, lineWidth: 1)
+                }
+
+            HStack(spacing: 6) {
+                Image(systemName: copiedAgainFeedback ? "checkmark.circle.fill" : "doc.on.clipboard")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                Text(l10n[.codeCopied])
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+            }
+
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(l10n[.waitingForAuthorization])
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .padding(.top, 2)
+
+            HStack(spacing: 10) {
+                Button(l10n[.copyAgain]) {
+                    _ = DocumentClipboard.write(plain: challenge.userCode, rtf: nil)
+                    copiedAgainFeedback = true
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+
+                Button(l10n[.openGitHubPageAgain]) {
+                    openVerificationURL(for: challenge)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+
+                Button(l10n[.cancel]) {
+                    localSharedError = nil
+                    localErrorMessage = nil
+                    pollTask?.cancel()
+                    store.cancelGitHubDeviceSignIn()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.textSecondary)
+                .padding(.horizontal, 8)
+            }
+            .padding(.top, 4)
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: Step 3 — Brief Signed-In Confirmation (~1s)
+
+    private func signedInConfirmationView(account: GitHubAccountSession) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 42))
+                .foregroundStyle(Color.green)
+
+            Text(l10n.signedInAs(account.login))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+
+            if account.displayLabel != account.login {
+                Text(account.displayLabel)
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textSecondary)
+            }
+        }
+        .padding(.vertical, 36)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var activeSharedError: SharedSpaceError? {
+        localSharedError ?? store.authError
+    }
+
+    private var isExpiredError: Bool {
+        activeSharedError == .deviceFlowExpired
+    }
+
+    private var resolvedErrorMessage: String? {
+        if let activeSharedError {
+            return activeSharedError.localizedDescription(for: l10n.language)
+        }
+        return localErrorMessage ?? store.authErrorMessage
+    }
+
     private func startDeviceFlow() {
-        localError = nil
-        copiedCode = false
+        runDeviceFlow(isRetry: false)
+    }
+
+    private func retryDeviceFlow() {
+        runDeviceFlow(isRetry: true)
+    }
+
+    private func runDeviceFlow(isRetry: Bool) {
+        localSharedError = nil
+        localErrorMessage = nil
+        copiedAgainFeedback = false
         pollTask?.cancel()
         pollTask = Task {
             do {
-                let challenge = try await store.startGitHubDeviceSignIn(publicOnly: publicOnly)
+                let challenge: DeviceCodeChallenge
+                if isRetry {
+                    challenge = try await store.retryGitHubDeviceSignIn(publicOnly: publicOnly)
+                } else {
+                    challenge = try await store.startGitHubDeviceSignIn(publicOnly: publicOnly)
+                }
                 guard !Task.isCancelled else { return }
-                _ = try await store.pollGitHubDeviceSignIn(challenge: challenge, publicOnly: publicOnly)
+
+                // §5.1-A: Automatically copy code and open GitHub verification page.
+                _ = DocumentClipboard.write(plain: challenge.userCode, rtf: nil)
+                openVerificationURL(for: challenge)
+
+                let account = try await store.pollGitHubDeviceSignIn(
+                    challenge: challenge,
+                    publicOnly: publicOnly,
+                    autoResumePendingAction: false
+                )
                 guard !Task.isCancelled else { return }
-                onSignedIn?()
+                handleAuthenticatedAccount(account)
             } catch is CancellationError {
                 return
             } catch {
-                localError = error.localizedDescription
+                captureError(error)
             }
         }
     }
 
     private func signInWithPAT() async {
-        localError = nil
+        localSharedError = nil
+        localErrorMessage = nil
         do {
-            _ = try await store.signInWithPersonalAccessToken(patDraft, publicOnly: publicOnly)
+            let account = try await store.signInWithPersonalAccessToken(
+                patDraft,
+                publicOnly: publicOnly,
+                autoResumePendingAction: false
+            )
             patDraft = ""
-            onSignedIn?()
+            handleAuthenticatedAccount(account)
         } catch {
-            localError = error.localizedDescription
+            captureError(error)
+        }
+    }
+
+    private func handleAuthenticatedAccount(_ account: GitHubAccountSession) {
+        onAuthenticated?()
+        completedAccount = account
+        confirmationTask?.cancel()
+        confirmationTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(950))
+            guard !Task.isCancelled else { return }
+            onSignedIn?()
+            // Run pending-action resumption on an unowned main-actor task so dismissing the sheet
+            // does not cancel resumption mid-flight.
+            Task { @MainActor in
+                if store.isSignInSheetPresented {
+                    store.isSignInSheetPresented = false
+                }
+                try? await Task.sleep(for: .milliseconds(140))
+                _ = await store.resumePendingAuthAction()
+            }
+        }
+    }
+
+    private func captureError(_ error: Error) {
+        if let shared = error as? SharedSpaceError {
+            if shared == .cancelled { return }
+            localSharedError = shared
+            localErrorMessage = shared.localizedDescription(for: l10n.language)
+        } else {
+            localSharedError = nil
+            localErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func openVerificationURL(for challenge: DeviceCodeChallenge) {
+        if let url = challenge.verificationURL ?? URL(string: challenge.verificationURI) {
+            NSWorkspace.shared.open(url)
         }
     }
 }
 
-/// Modal sheet wrapper around `GitHubSignInView` used from Settings and JoinSpaceView.
+/// Modal sheet wrapper around `GitHubSignInView` used across workspace actions, Settings, and Join flow.
 struct GitHubSignInSheet: View {
     var onSignedIn: (() -> Void)? = nil
 
+    @ObservedObject private var store = LibraryStore.shared
     @ObservedObject private var l10n = ClarityL10n.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @State private var didCompleteSignIn: Bool = false
 
     private var palette: ClarityGlassPalette {
         ClarityGlassPalette.resolve(colorScheme: colorScheme)
@@ -1157,12 +1341,11 @@ struct GitHubSignInSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(l10n[.githubAccount])
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(palette.textPrimary)
                 Spacer()
                 Button {
-                    LibraryStore.shared.cancelGitHubDeviceSignIn()
+                    if !didCompleteSignIn {
+                        store.dismissSignInPrompt()
+                    }
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
@@ -1170,22 +1353,38 @@ struct GitHubSignInSheet: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-
-            Divider().overlay(palette.border)
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
 
             ScrollView {
-                GitHubSignInView(palette: palette) {
-                    onSignedIn?()
-                    dismiss()
-                }
-                .padding(20)
+                GitHubSignInView(
+                    palette: palette,
+                    showsAppIcon: true,
+                    onAuthenticated: {
+                        didCompleteSignIn = true
+                    },
+                    onSignedIn: {
+                        didCompleteSignIn = true
+                        onSignedIn?()
+                        dismiss()
+                    }
+                )
+                .padding(.horizontal, 24)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
             }
         }
-        .frame(width: 480, height: 390)
+        .frame(width: 440, height: 420)
         .background(palette.canvas)
+        .onDisappear {
+            if !didCompleteSignIn {
+                store.dismissSignInPrompt()
+            }
+        }
     }
 }
 

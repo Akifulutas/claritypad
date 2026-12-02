@@ -3079,6 +3079,268 @@
       color: var(--text-tertiary);
       padding-left: 12px;
     }
+    .sidebar-account-footer {
+      flex: 0 0 auto;
+      padding: 8px 10px;
+      border-top: 1px solid var(--glass-border-subtle);
+      background: transparent;
+    }
+    .sidebar-account-signin-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .sidebar-account-signin-btn:hover {
+      background: var(--glass-btn-hover);
+      color: var(--text-primary);
+    }
+    .sidebar-account-chip {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease;
+    }
+    .sidebar-account-chip:hover {
+      background: var(--glass-btn-hover);
+    }
+    .sidebar-account-avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid var(--glass-border-strong);
+    }
+    .sidebar-account-initials {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--folder-blue);
+      background: rgba(53, 132, 242, 0.14);
+    }
+    .sidebar-account-handle {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sidebar-account-more {
+      color: var(--text-tertiary);
+      font-size: 14px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .row-menu-header-label {
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* Two-Step Sign-In Sheet (§5.1-A & §5.1-B) */
+    .auth-sheet-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      padding: 4px 0 12px;
+    }
+    .auth-app-mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(53, 132, 242, 0.12);
+      color: var(--folder-blue);
+      border: 1px solid rgba(53, 132, 242, 0.22);
+    }
+    .auth-sheet-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+      line-height: 1.3;
+      color: var(--text-primary);
+    }
+    .auth-primary-btn {
+      width: 100%;
+      justify-content: center;
+      padding: 11px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: 12px;
+      min-height: 44px;
+    }
+    .auth-subtle-link {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--folder-blue);
+      text-decoration: none;
+      text-align: center;
+      width: 100%;
+    }
+    .auth-subtle-link:hover { text-decoration: underline; }
+    .auth-disclosures {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--glass-border-subtle);
+    }
+    .auth-disclosure-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 6px 4px;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+    }
+    .auth-disclosure-btn:hover { color: var(--text-primary); }
+    .auth-code-step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      padding: 6px 0;
+    }
+    .auth-code-large {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      padding: 14px 20px;
+      border-radius: 14px;
+      background: var(--glass-surface-subtle);
+      border: 1px solid var(--glass-border-strong);
+      color: var(--text-primary);
+      user-select: all;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .auth-waiting-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .auth-spinner {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid var(--glass-border-strong);
+      border-top-color: var(--folder-blue);
+      animation: authSpin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes authSpin {
+      to { transform: rotate(360deg); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .auth-spinner { animation: none; }
+    }
+    .auth-guided-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin: 6px 0 4px;
+      padding: 0;
+      list-style: none;
+    }
+    .auth-guided-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--text-primary);
+    }
+    .auth-step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(53, 132, 242, 0.14);
+      color: var(--folder-blue);
+    }
+    .auth-step-body {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .auth-success-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 20px 8px;
+      text-align: center;
+    }
+    .auth-success-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(34, 197, 94, 0.15);
+      color: #16a34a;
+    }
+    .auth-error-actions {
+      margin-top: 8px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .shared-section-label {
       background: transparent;
       margin-top: 10px;
@@ -3529,6 +3791,18 @@
             <ul class="sidebar-list" id="sharedFolderList" role="list"></ul>
           </div>
         </div>
+        <div class="sidebar-account-footer" id="sidebarAccountFooter" hidden>
+          <button type="button" class="sidebar-account-signin-btn" id="sidebarAccountSignInBtn" onclick="openGithubAuthModal()">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span data-i18n="signIn">Sign in</span>
+          </button>
+          <button type="button" class="sidebar-account-chip" id="sidebarAccountChipBtn" aria-haspopup="menu" aria-label="Account menu" onclick="event.stopPropagation(); openSidebarAccountMenu(this)" hidden>
+            <img class="sidebar-account-avatar" id="sidebarAccountAvatar" alt="" hidden />
+            <span class="sidebar-account-initials" id="sidebarAccountInitials" aria-hidden="true"></span>
+            <span class="sidebar-account-handle" id="sidebarAccountHandle"></span>
+            <span class="sidebar-account-more" aria-hidden="true">⋯</span>
+          </button>
+        </div>
       </section>
 
       <div class="sidebar-col-divider" aria-hidden="true"></div>
@@ -3681,10 +3955,11 @@
                 </div>
               </div>
               <div class="space-banner info" id="spaceReaderEditHint" hidden>
-                <span data-i18n="readerLocalOnlyHint">Saved locally only — keep in your own folder or export a suggestion file.</span>
+                <span data-i18n="readerLocalOnlyHint">Saved locally only — keep in your own folder or send a suggestion file.</span>
                 <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceReaderSignInSuggestBtn" data-i18n="signIn" onclick="signInToSuggestActiveNote()">Sign in</button>
                   <button type="button" class="backup-pill" id="spaceSaveOwnCopyBtn" data-i18n="saveAsOwnNote" onclick="saveReaderEditAsOwnNote()">Save as own note</button>
-                  <button type="button" class="backup-pill primary" id="spaceReaderExportSuggestionBtn" data-i18n="exportSuggestionFile" onclick="exportActiveNoteSuggestionFile()">Export suggestion file</button>
+                  <button type="button" class="backup-pill" id="spaceReaderExportSuggestionBtn" data-i18n="exportSuggestionFile" onclick="exportActiveNoteSuggestionFile()">Suggestion file for someone without an account</button>
                 </div>
               </div>
               <div class="space-banner warning" id="spaceExternalChangesBar" hidden>
@@ -4138,49 +4413,115 @@
   <!-- ========================================================================
        SHARED FOLDER MODALS & SHEETS (Liquid Glass, Segmented Controls Only, Hidden by Default)
        ======================================================================== -->
-  <!-- 1. GitHub Account Sign-in Sheet (Device Flow + Other Sign-in Options) -->
+  <!-- 1. Two-Step GitHub Sign-in Sheet (§5.1-A Device Flow + §5.1-B Guided 3-Step Fallback) -->
   <div class="backup-backdrop" id="githubAuthBackdrop" role="dialog" aria-modal="true" aria-labelledby="githubAuthTitle" onclick="closeGithubAuthModal()">
-    <div class="backup-panel" id="githubAuthModal" onclick="event.stopPropagation()">
+    <div class="backup-panel" id="githubAuthModal" onclick="event.stopPropagation()" style="max-width:440px;">
       <div class="backup-header">
         <div class="backup-header-title">
-          <h2 id="githubAuthTitle" data-i18n="signInGithubTitle">Sign in with GitHub</h2>
+          <h2 id="githubAuthModalHeader" data-i18n="signIn">Sign in</h2>
         </div>
         <button type="button" class="tahoe-circle-btn" id="githubAuthCloseBtn" onclick="closeGithubAuthModal()" aria-label="Close">✕</button>
       </div>
       <div class="backup-body">
-        <div class="space-info-box" id="githubAuthPermissionNote" data-i18n="whyGitHubBody">Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.</div>
-        <div class="backup-section">
-          <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary);cursor:pointer;">
-            <input type="checkbox" id="githubScopePublicOnly" />
-            <span data-i18n="publicFoldersOnlyOption">Public shared folders only</span>
-          </label>
-        </div>
         <div class="backup-banner" id="githubAuthErrorBanner" hidden></div>
-        <div class="backup-section" id="githubDeviceStartSection">
-          <div class="backup-pill-row">
-            <button type="button" class="backup-pill primary" id="githubStartDeviceBtn" data-i18n="continueGitHub" onclick="startGithubDeviceSignInUi()">Continue with GitHub</button>
-          </div>
+        <div class="auth-error-actions" id="githubAuthErrorActions" hidden>
+          <button type="button" class="backup-pill primary" id="githubRetryCodeBtn" data-i18n="getNewCode" onclick="retryGithubDeviceSignInUi()">Get a new code</button>
         </div>
-        <div class="backup-section" id="githubDeviceCodeSection" hidden>
-          <p class="backup-meta-line" id="githubDevicePromptText"></p>
-          <div class="space-device-code" id="githubDeviceCode">----</div>
-          <div class="backup-pill-row" style="margin-top:10px;">
-            <button type="button" class="backup-pill" id="githubCopyCodeBtn" data-i18n="copyCode" onclick="copyGithubDeviceCode()">Copy code</button>
-            <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="githubOpenVerifyBtn" data-i18n="openBrowser" style="text-decoration:none;">Open browser</a>
+
+        <!-- Step 1: Single Primary Action -->
+        <div id="githubDeviceStartSection">
+          <div class="auth-sheet-hero">
+            <div class="auth-app-mark" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+            </div>
+            <h3 class="auth-sheet-title" id="githubAuthTitle" data-i18n="signInGithubTitle">Sign in to share and edit together</h3>
           </div>
-          <p class="backup-meta-line" id="githubDevicePollStatus" style="margin-top:8px;"></p>
-        </div>
-        <div class="backup-section" id="githubPatSection">
-          <button type="button" class="backup-pill" id="githubPatToggleBtn" data-i18n="otherSignIn" onclick="toggleGithubPatSection()">Other sign-in options</button>
-          <div id="githubPatForm" style="margin-top:10px;" hidden>
-            <label class="space-field-label">
-              <span data-i18n="accessTokenLabel">Personal access token</span>
-              <input type="password" class="space-text-input" id="githubPatInput" autocomplete="off" placeholder="Paste access token…" />
-            </label>
-            <div class="backup-pill-row">
-              <button type="button" class="backup-pill primary" id="githubPatSubmitBtn" data-i18n="signIn" onclick="submitGithubPatSignIn()">Sign in</button>
+          <button type="button" class="backup-pill primary auth-primary-btn" id="githubStartDeviceBtn" data-i18n="continueGitHub" onclick="startGithubDeviceSignInUi()">Continue with GitHub</button>
+          <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer" class="auth-subtle-link" id="githubCreateAccountLink" data-i18n="noAccount">No GitHub account? Create one free (1 min)</a>
+
+          <div class="auth-disclosures">
+            <div>
+              <button type="button" class="auth-disclosure-btn" id="githubWhyToggleBtn" aria-expanded="false" onclick="toggleGithubWhySection()">
+                <span data-i18n="whyGitHub">Why GitHub?</span>
+                <span id="githubWhyCaret" aria-hidden="true">▸</span>
+              </button>
+              <div class="space-info-box" id="githubWhyBody" style="margin-top:6px;" data-i18n="whyGitHubBody" hidden>Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.</div>
+            </div>
+            <div id="githubPatSection">
+              <button type="button" class="auth-disclosure-btn" id="githubPatToggleBtn" aria-expanded="false" onclick="toggleGithubPatSection()">
+                <span data-i18n="otherSignIn">Other sign-in options</span>
+                <span id="githubPatCaret" aria-hidden="true">▸</span>
+              </button>
+              <div id="githubPatForm" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;" hidden>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary);cursor:pointer;">
+                  <input type="checkbox" id="githubScopePublicOnly" onchange="syncGithubGuidedUrl()" />
+                  <span data-i18n="publicFoldersOnlyOption">Public folders only</span>
+                </label>
+                <label class="space-field-label">
+                  <span data-i18n="accessTokenLabel">Personal access token</span>
+                  <input type="password" class="space-text-input" id="githubPatInput" autocomplete="off" placeholder="ghp_…" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGithubPatSignIn();}" />
+                </label>
+                <div class="backup-pill-row">
+                  <button type="button" class="backup-pill primary" id="githubPatSubmitBtn" data-i18n="signIn" onclick="submitGithubPatSignIn()">Sign in</button>
+                </div>
+              </div>
             </div>
           </div>
+        </div>
+
+        <!-- Step 2A: Device Code Screen (§5.1-A) -->
+        <div class="auth-code-step" id="githubDeviceCodeSection" hidden>
+          <div class="auth-code-large" id="githubDeviceCode">----</div>
+          <p class="backup-meta-line" id="githubDevicePromptText" data-i18n="codeCopied" style="margin:0;font-size:13.5px;color:var(--text-primary);">Code copied — paste it on the GitHub page</p>
+          <div class="auth-waiting-row">
+            <span class="auth-spinner" aria-hidden="true"></span>
+            <span id="githubDevicePollStatus" data-i18n="waitingGitHub">Waiting for GitHub…</span>
+          </div>
+          <div class="backup-pill-row" style="margin-top:8px;justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="backup-pill" id="githubCopyCodeBtn" data-i18n="copyAgain" onclick="copyGithubDeviceCode()">Copy again</button>
+            <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="githubOpenVerifyBtn" data-i18n="openGithubPageAgain" style="text-decoration:none;">Open GitHub page again</a>
+            <button type="button" class="backup-pill" id="githubCancelDeviceBtn" data-i18n="cancel" onclick="closeGithubAuthModal()">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Step 2B: Guided 3-Step Fallback when one-click sign-in is unavailable (§5.1-B) -->
+        <div id="githubGuidedFallbackSection" hidden>
+          <ol class="auth-guided-steps">
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">1</span>
+              <div class="auth-step-body">
+                <div>
+                  <a href="https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="githubGuidedOpenBtn" data-i18n="guidedStep1Title" style="text-decoration:none;">Open GitHub</a>
+                </div>
+                <span class="backup-meta-line" data-i18n="guidedStep1Desc">Opens a pre-filled page in your GitHub account.</span>
+              </div>
+            </li>
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">2</span>
+              <div class="auth-step-body">
+                <span data-i18n="guidedStep2Desc">Scroll down, press Generate, and copy the code that starts with ghp_</span>
+              </div>
+            </li>
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">3</span>
+              <div class="auth-step-body">
+                <span data-i18n="guidedStep3Desc">Paste the code here and press Sign in</span>
+                <input type="password" class="space-text-input" id="githubGuidedCodeInput" autocomplete="off" placeholder="ghp_…" data-i18n-placeholder="guidedCodePlaceholder" aria-label="GitHub code" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGithubGuidedSignIn();}" />
+                <div class="backup-pill-row" style="margin-top:4px;">
+                  <button type="button" class="backup-pill primary" id="githubGuidedSubmitBtn" data-i18n="signIn" onclick="submitGithubGuidedSignIn()">Sign in</button>
+                  <button type="button" class="backup-pill" id="githubGuidedBackBtn" data-i18n="back" onclick="showGithubAuthStep1()">Back</button>
+                </div>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <!-- Step 3: Success Checkmark (§5.1-A #3) -->
+        <div class="auth-success-box" id="githubAuthSuccessSection" hidden>
+          <div class="auth-success-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div id="githubAuthSuccessText" style="font-size:15px;font-weight:600;color:var(--text-primary);"></div>
         </div>
       </div>
     </div>
@@ -5326,7 +5667,19 @@
         signInGithubTitle: "Sign in to share and edit together",
         publicFoldersOnlyOption: "Public folders only",
         copyCode: "Copy code",
+        copyAgain: "Copy again",
         openBrowser: "Open browser",
+        openGithubPageAgain: "Open GitHub page again",
+        getNewCode: "Get a new code",
+        codeExpiredError: "The code expired.",
+        signInDeniedError: "Sign-in was cancelled on GitHub.",
+        cancel: "Cancel",
+        back: "Back",
+        guidedStep1Title: "Open GitHub",
+        guidedStep1Desc: "Opens a pre-filled page in your GitHub account.",
+        guidedStep2Desc: "Scroll down, press Generate, and copy the code that starts with ghp_",
+        guidedStep3Desc: "Paste the code here and press Sign in",
+        guidedCodePlaceholder: "ghp_…",
         accessTokenLabel: "Personal access token",
         notSignedIn: "Not signed in",
         signIn: "Sign in",
@@ -5526,7 +5879,19 @@
         signInGithubTitle: "Birlikte paylaşmak ve düzenlemek için giriş yap",
         publicFoldersOnlyOption: "Yalnızca herkese açık klasörler",
         copyCode: "Kodu kopyala",
+        copyAgain: "Tekrar kopyala",
         openBrowser: "Tarayıcıda aç",
+        openGithubPageAgain: "GitHub sayfasını tekrar aç",
+        getNewCode: "Yeni kod al",
+        codeExpiredError: "Kodun süresi doldu.",
+        signInDeniedError: "Giriş GitHub üzerinde iptal edildi.",
+        cancel: "İptal",
+        back: "Geri",
+        guidedStep1Title: "GitHub'ı aç",
+        guidedStep1Desc: "GitHub hesabında önceden doldurulmuş bir sayfa açar.",
+        guidedStep2Desc: "Aşağı kaydır, Generate düğmesine bas ve ghp_ ile başlayan kodu kopyala",
+        guidedStep3Desc: "Kodu buraya yapıştır ve Giriş yap düğmesine bas",
+        guidedCodePlaceholder: "ghp_…",
         accessTokenLabel: "Kişisel erişim anahtarı",
         notSignedIn: "Giriş yapılmadı",
         signIn: "Giriş yap",
@@ -5726,7 +6091,19 @@
         signInGithubTitle: "Anmelden, um gemeinsam zu teilen und zu bearbeiten",
         publicFoldersOnlyOption: "Nur öffentliche Ordner",
         copyCode: "Code kopieren",
+        copyAgain: "Erneut kopieren",
         openBrowser: "Im Browser öffnen",
+        openGithubPageAgain: "GitHub-Seite erneut öffnen",
+        getNewCode: "Neuen Code anfordern",
+        codeExpiredError: "Der Code ist abgelaufen.",
+        signInDeniedError: "Die Anmeldung wurde auf GitHub abgebrochen.",
+        cancel: "Abbrechen",
+        back: "Zurück",
+        guidedStep1Title: "GitHub öffnen",
+        guidedStep1Desc: "Öffnet eine vorausgefüllte Seite in deinem GitHub-Konto.",
+        guidedStep2Desc: "Scrolle nach unten, klicke auf Generate und kopiere den Code, der mit ghp_ beginnt",
+        guidedStep3Desc: "Code hier einfügen und auf Anmelden klicken",
+        guidedCodePlaceholder: "ghp_…",
         accessTokenLabel: "Persönlicher Zugriffstoken",
         notSignedIn: "Nicht angemeldet",
         signIn: "Anmelden",
@@ -19846,11 +20223,15 @@ ${bodyTex}
 
     function getSpacesTimingConfig() {
       const cfg = getSpacesTestConfig();
+      const fastTestMode = Number.isFinite(cfg.pollIntervalMs) && cfg.pollIntervalMs >= 10 && cfg.pollIntervalMs < 5000;
       return {
         pollIntervalMs: Number.isFinite(cfg.pollIntervalMs) && cfg.pollIntervalMs >= 50 ? cfg.pollIntervalMs : 60000,
         pushDebounceMs: Number.isFinite(cfg.pushDebounceMs) && cfg.pushDebounceMs >= 0 ? cfg.pushDebounceMs : 25000,
         forkRetryDelayMs: Number.isFinite(cfg.forkRetryDelayMs) && cfg.forkRetryDelayMs >= 0 ? cfg.forkRetryDelayMs : 1200,
-        devicePollMs: Number.isFinite(cfg.pollIntervalMs) && cfg.pollIntervalMs >= 10 && cfg.pollIntervalMs < 5000 ? cfg.pollIntervalMs : null,
+        devicePollMs: fastTestMode ? cfg.pollIntervalMs : null,
+        authSuccessDelayMs: Number.isFinite(cfg.authSuccessDelayMs) && cfg.authSuccessDelayMs >= 0
+          ? cfg.authSuccessDelayMs
+          : (fastTestMode ? 120 : 1000),
         maxPushRetries: Number.isFinite(cfg.maxPushRetries) && cfg.maxPushRetries >= 1 ? cfg.maxPushRetries : 3
       };
     }
@@ -21045,10 +21426,25 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         spacesAuthState.token = null;
         spacesAuthState.account = null;
         spacesAuthState.scope = "repo";
+        if (workspaceState && Array.isArray(workspaceState.folders)) {
+          let downgraded = false;
+          workspaceState.folders.forEach(f => {
+            if (f && f.sharedSpace && f.sharedSpace.visibility === "public" && f.sharedSpace.role === "contributor") {
+              f.sharedSpace.role = "reader";
+              downgraded = true;
+            }
+          });
+          if (downgraded) saveWorkspaceIndex();
+        }
+        if (typeof spaceRuntime !== "undefined") {
+          spaceRuntime.pendingAuthCallback = null;
+          spaceRuntime.pendingAuthAction = null;
+        }
         if (isIdbActive() && typeof clarityDb.deleteSecret === "function") {
           await clarityDb.deleteSecret(SHARED_SPACES_SECRET_KEY).catch(() => {});
         }
         if (typeof renderSettingsGithubRow === "function") renderSettingsGithubRow();
+        if (typeof renderSidebarAccountChip === "function") renderSidebarAccountChip();
         if (typeof syncSharedSpacesChrome === "function") syncSharedSpacesChrome();
       },
 
@@ -21134,7 +21530,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               continue;
             }
             if (data.error === "expired_token" || data.error === "access_denied") {
-              throw new Error(data.error === "access_denied" ? "Sign-in was cancelled." : "The sign-in code expired. Please try again.");
+              const err = new Error(data.error === "access_denied" ? t("signInDeniedError") : t("codeExpiredError"));
+              err.code = data.error;
+              throw err;
             }
             if (!resp.ok) {
               throw new Error(sanitizeSpaceErrorMessage(data.error_description || data.error || "Sign-in failed."));
@@ -21145,7 +21543,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
             err.code = "cancelled";
             throw err;
           }
-          throw new Error("The sign-in code expired. Please try again.");
+          const expErr = new Error(t("codeExpiredError"));
+          expErr.code = "expired_token";
+          throw expErr;
         } finally {
           if (spacesAuthState.activePollAbort === controller) {
             spacesAuthState.activePollAbort = null;
@@ -21162,7 +21562,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
       async completeSignInWithToken(token, scope = "repo") {
         const cleanToken = String(token || "").trim();
-        if (!cleanToken) throw new Error("Please enter a valid access token.");
+        if (!cleanToken) throw new Error("Please paste the code from GitHub.");
         const user = await githubClient.getAuthenticatedUser(cleanToken);
         const account = {
           login: user.login,
@@ -21170,7 +21570,18 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           avatarUrl: user.avatar_url || ""
         };
         await this.saveSession(cleanToken, account, scope);
+        if (workspaceState && Array.isArray(workspaceState.folders)) {
+          let upgraded = false;
+          workspaceState.folders.forEach(f => {
+            if (f && f.sharedSpace && f.sharedSpace.visibility === "public" && f.sharedSpace.role === "reader") {
+              f.sharedSpace.role = "contributor";
+              upgraded = true;
+            }
+          });
+          if (upgraded) saveWorkspaceIndex();
+        }
         if (typeof renderSettingsGithubRow === "function") renderSettingsGithubRow();
+        if (typeof renderSidebarAccountChip === "function") renderSidebarAccountChip();
         if (typeof syncSharedSpacesChrome === "function") syncSharedSpacesChrome();
         return account;
       },
@@ -21758,7 +22169,11 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       localDirHandles: new Map(),
       externalChangesByFolder: new Map(),
       externalModalFolderId: null,
-      pendingAuthCallback: null
+      pendingAuthCallback: null,
+      pendingAuthAction: null,
+      lastResumedAuthAction: null,
+      lastOpenedVerifyUrl: null,
+      authSuccessTimer: null
     };
 
     function getSharedFolderById(folderId) {
@@ -23488,12 +23903,132 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     // -------------------------------------------------------------------------
     // Shared Spaces Contextual UI (Zero Git Jargon, Safe Sanitization)
     // -------------------------------------------------------------------------
+    function computeAccountInitials(acct) {
+      const src = String((acct && (acct.name || acct.login)) || "U").trim();
+      const parts = src.split(/[\s._-]+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+      return src.slice(0, 2).toUpperCase() || "U";
+    }
+
+    function renderSidebarAccountChip() {
+      const footer = document.getElementById("sidebarAccountFooter");
+      if (!footer) return;
+      const active = isSharedSpacesEnabled();
+      footer.hidden = !active;
+      if (footer.style) footer.style.display = active ? "" : "none";
+      if (!active) return;
+
+      const signInBtn = document.getElementById("sidebarAccountSignInBtn");
+      const chipBtn = document.getElementById("sidebarAccountChipBtn");
+      const avatarEl = document.getElementById("sidebarAccountAvatar");
+      const initialsEl = document.getElementById("sidebarAccountInitials");
+      const handleEl = document.getElementById("sidebarAccountHandle");
+      const signedIn = deviceFlowAuth.isSignedIn();
+      const acct = deviceFlowAuth.getAccount();
+
+      if (signInBtn) {
+        signInBtn.hidden = signedIn;
+        if (signInBtn.style) signInBtn.style.display = signedIn ? "none" : "";
+      }
+      if (chipBtn) {
+        chipBtn.hidden = !signedIn;
+        if (chipBtn.style) chipBtn.style.display = signedIn ? "" : "none";
+      }
+      if (!signedIn) {
+        // Never keep avatar src loaded when signed out
+        if (avatarEl) {
+          avatarEl.hidden = true;
+          if (typeof avatarEl.removeAttribute === "function") avatarEl.removeAttribute("src");
+        }
+        return;
+      }
+
+      const handle = (acct && acct.login) ? `@${acct.login}` : "@account";
+      if (handleEl) handleEl.textContent = handle;
+      const safeAvatar = acct && isSafeAvatarUrl(acct.avatarUrl) ? acct.avatarUrl : "";
+      if (avatarEl && initialsEl) {
+        if (safeAvatar) {
+          if (avatarEl.src !== safeAvatar) avatarEl.src = safeAvatar;
+          avatarEl.hidden = false;
+          initialsEl.hidden = true;
+        } else {
+          avatarEl.hidden = true;
+          if (typeof avatarEl.removeAttribute === "function") avatarEl.removeAttribute("src");
+          initialsEl.textContent = computeAccountInitials(acct);
+          initialsEl.hidden = false;
+        }
+      }
+    }
+
+    function openSidebarAccountMenu(anchorEl) {
+      if (!isSharedSpacesEnabled() || !deviceFlowAuth.isSignedIn()) return;
+      const menu = document.getElementById("folderActionMenu");
+      if (!menu) return;
+      if (typeof menu.hidden === "boolean" && !menu.hidden && menu.getAttribute("data-menu-owner") === "account-chip") {
+        closeFolderActionMenu();
+        return;
+      }
+      closeRowActionMenu();
+      closeMoveNotePopover();
+      menu.innerHTML = "";
+      menu.setAttribute("data-menu-owner", "account-chip");
+
+      const acct = deviceFlowAuth.getAccount();
+      const login = (acct && acct.login) || "account";
+      const header = document.createElement("div");
+      header.className = "row-menu-header-label";
+      header.setAttribute("data-role", "account-signed-in-label");
+      header.textContent = tFmt("signedInAs", { handle: login });
+      menu.appendChild(header);
+
+      const manageBtn = document.createElement("button");
+      manageBtn.type = "button";
+      manageBtn.setAttribute("role", "menuitem");
+      manageBtn.setAttribute("data-action", "account-manage");
+      manageBtn.textContent = t("revokeAccess");
+      manageBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        closeFolderActionMenu();
+        if (typeof window !== "undefined" && typeof window.open === "function") {
+          window.open(GITHUB_REVOKE_APPS_URL, "_blank", "noopener,noreferrer");
+        }
+      });
+      menu.appendChild(manageBtn);
+
+      const sep = document.createElement("div");
+      sep.className = "menu-separator";
+      menu.appendChild(sep);
+
+      const signOutBtn = document.createElement("button");
+      signOutBtn.type = "button";
+      signOutBtn.className = "row-menu-danger";
+      signOutBtn.setAttribute("role", "menuitem");
+      signOutBtn.setAttribute("data-action", "account-sign-out");
+      signOutBtn.textContent = t("signOut");
+      signOutBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        closeFolderActionMenu();
+        void deviceFlowAuth.signOut().then(() => {
+          showToast("Signed out. You can also manage access in your GitHub account settings.", 4500);
+        });
+      });
+      menu.appendChild(signOutBtn);
+
+      menu.hidden = false;
+      if (menu.style) menu.style.display = "flex";
+      positionFloatingPanel(menu, anchorEl, 224);
+    }
+
     function renderSettingsGithubRow() {
       const sec = document.getElementById("settingsGitHubSection");
-      if (!sec) return;
+      if (!sec) {
+        renderSidebarAccountChip();
+        return;
+      }
       const active = isSharedSpacesEnabled();
       sec.hidden = !active;
       if (sec.style) sec.style.display = active ? "" : "none";
+      renderSidebarAccountChip();
       if (!active) return;
 
       const statusEl = document.getElementById("settingsGitHubStatus");
@@ -23520,7 +24055,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     async function handleSettingsGithubAuthClick() {
       if (deviceFlowAuth.isSignedIn()) {
         await deviceFlowAuth.signOut();
-        showToast("Signed out. You can also revoke access in your GitHub account settings.", 4500);
+        showToast("Signed out. You can also manage access in your GitHub account settings.", 4500);
         return;
       }
       closeSettingsModal();
@@ -23537,6 +24072,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const readerBar = document.getElementById("spaceReaderEditHint");
       const externalBar = document.getElementById("spaceExternalChangesBar");
 
+      renderSidebarAccountChip();
       if (!enabled) {
         if (syncDot) { syncDot.hidden = true; if (syncDot.style) syncDot.style.display = "none"; }
         if (banners) { banners.hidden = true; if (banners.style) banners.style.display = "none"; }
@@ -23988,7 +24524,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       showToast(t("linkCopied"), 2500);
     }
 
-    // --- Modal 1: GitHub Account Sign-In Sheet ---
+    // --- Modal 1: Two-Step GitHub Sign-In Sheet (§5.1-A Device Flow + §5.1-B Guided 3-Step Fallback) ---
     function setSpacesBanner(elId, msg, kind = "info") {
       const el = document.getElementById(elId);
       if (!el) return;
@@ -24002,96 +24538,267 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       el.textContent = msg;
     }
 
-    function openGithubAuthModal(onSignedIn = null) {
-      if (!isSharedSpacesEnabled()) return;
-      spaceRuntime.pendingAuthCallback = typeof onSignedIn === "function" ? onSignedIn : null;
+    function syncGithubGuidedUrl() {
+      const openBtn = document.getElementById("githubGuidedOpenBtn");
+      if (!openBtn) return;
+      const publicOnly = Boolean(document.getElementById("githubScopePublicOnly")?.checked);
+      const scope = publicOnly ? "public_repo" : "repo";
+      openBtn.href = `https://github.com/settings/tokens/new?scopes=${scope}&description=ClarityPad`;
+    }
+
+    function setGithubAuthRetryVisible(visible) {
+      const actions = document.getElementById("githubAuthErrorActions");
+      if (actions) actions.hidden = !visible;
+    }
+
+    function showGithubAuthStep1() {
+      deviceFlowAuth.cancelPendingPoll();
       setSpacesBanner("githubAuthErrorBanner", "");
-      const codeSec = document.getElementById("githubDeviceCodeSection");
+      setGithubAuthRetryVisible(false);
       const startSec = document.getElementById("githubDeviceStartSection");
-      const patForm = document.getElementById("githubPatForm");
-      const patInput = document.getElementById("githubPatInput");
-      if (codeSec) codeSec.hidden = true;
+      const codeSec = document.getElementById("githubDeviceCodeSection");
+      const guidedSec = document.getElementById("githubGuidedFallbackSection");
+      const successSec = document.getElementById("githubAuthSuccessSection");
       if (startSec) startSec.hidden = false;
+      if (codeSec) codeSec.hidden = true;
+      if (guidedSec) guidedSec.hidden = true;
+      if (successSec) successSec.hidden = true;
+    }
+
+    function toggleGithubWhySection() {
+      const body = document.getElementById("githubWhyBody");
+      const btn = document.getElementById("githubWhyToggleBtn");
+      const caret = document.getElementById("githubWhyCaret");
+      if (!body) return;
+      const nextOpen = body.hidden;
+      body.hidden = !nextOpen;
+      if (btn) btn.setAttribute("aria-expanded", String(nextOpen));
+      if (caret) caret.textContent = nextOpen ? "▾" : "▸";
+    }
+
+    function toggleGithubPatSection() {
+      const patForm = document.getElementById("githubPatForm");
+      const btn = document.getElementById("githubPatToggleBtn");
+      const caret = document.getElementById("githubPatCaret");
+      if (!patForm) return;
+      const nextOpen = patForm.hidden;
+      patForm.hidden = !nextOpen;
+      if (btn) btn.setAttribute("aria-expanded", String(nextOpen));
+      if (caret) caret.textContent = nextOpen ? "▾" : "▸";
+    }
+
+    function requestSignInForAction(actionMeta = null, onSignedIn = null) {
+      if (!isSharedSpacesEnabled()) return false;
+      if (deviceFlowAuth.isSignedIn()) {
+        const acct = deviceFlowAuth.getAccount();
+        if (actionMeta) spaceRuntime.lastResumedAuthAction = actionMeta;
+        if (typeof onSignedIn === "function") onSignedIn(acct);
+        return true;
+      }
+      openGithubAuthModal(onSignedIn, actionMeta);
+      return false;
+    }
+
+    function openGithubAuthModal(onSignedIn = null, actionMeta = null) {
+      if (!isSharedSpacesEnabled()) return;
+      if (spaceRuntime.authSuccessTimer) {
+        clearTimeout(spaceRuntime.authSuccessTimer);
+        spaceRuntime.authSuccessTimer = null;
+      }
+      spaceRuntime.pendingAuthCallback = typeof onSignedIn === "function" ? onSignedIn : null;
+      spaceRuntime.pendingAuthAction = actionMeta || (typeof onSignedIn === "function" ? { type: "custom" } : null);
+      showGithubAuthStep1();
+
+      const whyBody = document.getElementById("githubWhyBody");
+      const whyBtn = document.getElementById("githubWhyToggleBtn");
+      const whyCaret = document.getElementById("githubWhyCaret");
+      const patForm = document.getElementById("githubPatForm");
+      const patBtn = document.getElementById("githubPatToggleBtn");
+      const patCaret = document.getElementById("githubPatCaret");
+      const patInput = document.getElementById("githubPatInput");
+      const guidedInput = document.getElementById("githubGuidedCodeInput");
+      if (whyBody) whyBody.hidden = true;
+      if (whyBtn) whyBtn.setAttribute("aria-expanded", "false");
+      if (whyCaret) whyCaret.textContent = "▸";
       if (patForm) patForm.hidden = true;
+      if (patBtn) patBtn.setAttribute("aria-expanded", "false");
+      if (patCaret) patCaret.textContent = "▸";
       if (patInput) patInput.value = "";
+      if (guidedInput) guidedInput.value = "";
+      syncGithubGuidedUrl();
 
       if (!getGithubClientId()) {
         setSpacesBanner("githubAuthErrorBanner", "Sign-in is not configured yet.", "warning");
-      } else if (!getGithubRelayUrl()) {
-        setSpacesBanner("githubAuthErrorBanner", "Sign in with GitHub using Other sign-in options below.", "info");
-        if (patForm) patForm.hidden = false;
       }
 
       const backdrop = document.getElementById("githubAuthBackdrop");
       if (backdrop && backdrop.classList) backdrop.classList.add("open");
     }
 
-    function closeGithubAuthModal() {
+    function closeGithubAuthModal({ preservePending = false } = {}) {
+      if (spaceRuntime.authSuccessTimer) {
+        clearTimeout(spaceRuntime.authSuccessTimer);
+        spaceRuntime.authSuccessTimer = null;
+      }
       deviceFlowAuth.cancelPendingPoll();
-      spaceRuntime.pendingAuthCallback = null;
+      if (!preservePending) {
+        spaceRuntime.pendingAuthCallback = null;
+        spaceRuntime.pendingAuthAction = null;
+      }
       const backdrop = document.getElementById("githubAuthBackdrop");
       if (backdrop && backdrop.classList) backdrop.classList.remove("open");
     }
 
-    function toggleGithubPatSection() {
-      const patForm = document.getElementById("githubPatForm");
-      if (!patForm) return;
-      patForm.hidden = !patForm.hidden;
+    function showGithubAuthSuccessAndResume(account) {
+      const cb = spaceRuntime.pendingAuthCallback;
+      const action = spaceRuntime.pendingAuthAction;
+      spaceRuntime.pendingAuthCallback = null;
+      spaceRuntime.pendingAuthAction = null;
+
+      setSpacesBanner("githubAuthErrorBanner", "");
+      setGithubAuthRetryVisible(false);
+      const startSec = document.getElementById("githubDeviceStartSection");
+      const codeSec = document.getElementById("githubDeviceCodeSection");
+      const guidedSec = document.getElementById("githubGuidedFallbackSection");
+      const successSec = document.getElementById("githubAuthSuccessSection");
+      const successText = document.getElementById("githubAuthSuccessText");
+      if (startSec) startSec.hidden = true;
+      if (codeSec) codeSec.hidden = true;
+      if (guidedSec) guidedSec.hidden = true;
+      if (successSec) successSec.hidden = false;
+      if (successText) successText.textContent = tFmt("signedInAs", { handle: (account && account.login) || "account" });
+
+      const finish = () => {
+        spaceRuntime.authSuccessTimer = null;
+        closeGithubAuthModal({ preservePending: false });
+        if (action) spaceRuntime.lastResumedAuthAction = action;
+        if (typeof cb === "function") cb(account);
+      };
+
+      const delayMs = getSpacesTimingConfig().authSuccessDelayMs;
+      if (delayMs <= 0) {
+        finish();
+      } else {
+        spaceRuntime.authSuccessTimer = setTimeout(finish, delayMs);
+      }
+    }
+
+    function openVerificationPageSafe(url, relayUrl) {
+      const safeUrl = (typeof url === "string" && /^https:\/\/github\.com\//.test(url))
+        ? url
+        : "https://github.com/login/device";
+      spaceRuntime.lastOpenedVerifyUrl = safeUrl;
+      const isLoopbackTest = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(String(relayUrl || ""));
+      if (!isLoopbackTest && typeof window !== "undefined" && typeof window.open === "function") {
+        try { window.open(safeUrl, "_blank", "noopener,noreferrer"); } catch (_) {}
+      }
     }
 
     async function startGithubDeviceSignInUi() {
       setSpacesBanner("githubAuthErrorBanner", "");
-      const publicOnly = Boolean(document.getElementById("githubScopePublicOnly")?.checked);
-      try {
-        const challenge = await deviceFlowAuth.startDeviceFlow({ publicOnly });
+      setGithubAuthRetryVisible(false);
+      const clientId = getGithubClientId();
+      if (!clientId) {
+        setSpacesBanner("githubAuthErrorBanner", "Sign-in is not configured yet.", "warning");
+        return;
+      }
+
+      const relayUrl = getGithubRelayUrl();
+      if (!relayUrl) {
+        // §5.1-B Guided 3-step fallback when one-click browser sign-in is unavailable (zero "relay" jargon!)
+        syncGithubGuidedUrl();
         const startSec = document.getElementById("githubDeviceStartSection");
         const codeSec = document.getElementById("githubDeviceCodeSection");
+        const guidedSec = document.getElementById("githubGuidedFallbackSection");
+        const guidedInput = document.getElementById("githubGuidedCodeInput");
+        if (startSec) startSec.hidden = true;
+        if (codeSec) codeSec.hidden = true;
+        if (guidedSec) guidedSec.hidden = false;
+        if (guidedInput && typeof guidedInput.focus === "function") guidedInput.focus();
+        return;
+      }
+
+      const publicOnly = Boolean(document.getElementById("githubScopePublicOnly")?.checked);
+      // Open verification tab synchronously inside user click/tap gesture (avoids popup blockers on mobile/Safari)
+      openVerificationPageSafe("https://github.com/login/device", relayUrl);
+
+      try {
+        const challenge = await deviceFlowAuth.startDeviceFlow({ publicOnly });
+        spaceRuntime.lastOpenedVerifyUrl = challenge.verificationUri;
+        // Auto-copy code immediately (§5.1-A #2)
+        await copyTextToClipboardSafe(challenge.userCode);
+
+        const startSec = document.getElementById("githubDeviceStartSection");
+        const codeSec = document.getElementById("githubDeviceCodeSection");
+        const guidedSec = document.getElementById("githubGuidedFallbackSection");
         const promptEl = document.getElementById("githubDevicePromptText");
         const codeEl = document.getElementById("githubDeviceCode");
         const linkEl = document.getElementById("githubOpenVerifyBtn");
         const pollEl = document.getElementById("githubDevicePollStatus");
         if (startSec) startSec.hidden = true;
+        if (guidedSec) guidedSec.hidden = true;
         if (codeSec) codeSec.hidden = false;
-        if (promptEl) promptEl.textContent = `Open ${challenge.verificationUri.replace(/^https:\/\//, "")} and enter:`;
+        if (promptEl) promptEl.textContent = t("codeCopied");
         if (codeEl) codeEl.textContent = challenge.userCode;
         if (linkEl) linkEl.href = challenge.verificationUri;
-        if (pollEl) pollEl.textContent = "Waiting for confirmation…";
+        if (pollEl) pollEl.textContent = t("waitingGitHub");
 
         const account = await deviceFlowAuth.pollDeviceFlow(challenge, { publicOnly });
-        const cb = spaceRuntime.pendingAuthCallback;
-        closeGithubAuthModal();
-        showToast(`Signed in as @${account.login}.`, 3000);
-        if (typeof cb === "function") cb(account);
+        showGithubAuthSuccessAndResume(account);
       } catch (err) {
         if (err && err.code === "cancelled") return;
-        if (err && err.code === "relay_not_configured") {
-          const patForm = document.getElementById("githubPatForm");
-          if (patForm) patForm.hidden = false;
+        if (err && err.code === "expired_token") {
+          setSpacesBanner("githubAuthErrorBanner", t("codeExpiredError"), "error");
+          setGithubAuthRetryVisible(true);
+          return;
+        }
+        if (err && err.code === "access_denied") {
+          showGithubAuthStep1();
+          setSpacesBanner("githubAuthErrorBanner", t("signInDeniedError"), "error");
+          return;
         }
         setSpacesBanner("githubAuthErrorBanner", sanitizeSpaceErrorMessage(err), "error");
       }
+    }
+
+    function retryGithubDeviceSignInUi() {
+      // Preserves pendingAuthCallback & pendingAuthAction across expired-code retry!
+      void startGithubDeviceSignInUi();
     }
 
     function copyGithubDeviceCode() {
       const codeEl = document.getElementById("githubDeviceCode");
       if (codeEl && codeEl.textContent) {
         void copyTextToClipboardSafe(codeEl.textContent.trim());
-        showToast("Code copied.", 2000);
+        showToast(t("codeCopied"), 2500);
+      }
+    }
+
+    async function submitGithubGuidedSignIn() {
+      setSpacesBanner("githubAuthErrorBanner", "");
+      setGithubAuthRetryVisible(false);
+      const guidedInput = document.getElementById("githubGuidedCodeInput");
+      const token = guidedInput ? guidedInput.value.trim() : "";
+      const publicOnly = Boolean(document.getElementById("githubScopePublicOnly")?.checked);
+      try {
+        const account = await deviceFlowAuth.signInWithPat(token, { publicOnly });
+        if (guidedInput) guidedInput.value = "";
+        showGithubAuthSuccessAndResume(account);
+      } catch (err) {
+        setSpacesBanner("githubAuthErrorBanner", sanitizeSpaceErrorMessage(err), "error");
       }
     }
 
     async function submitGithubPatSignIn() {
       setSpacesBanner("githubAuthErrorBanner", "");
+      setGithubAuthRetryVisible(false);
       const patInput = document.getElementById("githubPatInput");
       const token = patInput ? patInput.value.trim() : "";
       const publicOnly = Boolean(document.getElementById("githubScopePublicOnly")?.checked);
       try {
         const account = await deviceFlowAuth.signInWithPat(token, { publicOnly });
         if (patInput) patInput.value = "";
-        const cb = spaceRuntime.pendingAuthCallback;
-        closeGithubAuthModal();
-        showToast(`Signed in as @${account.login}.`, 3000);
-        if (typeof cb === "function") cb(account);
+        showGithubAuthSuccessAndResume(account);
       } catch (err) {
         setSpacesBanner("githubAuthErrorBanner", sanitizeSpaceErrorMessage(err), "error");
       }
@@ -24138,7 +24845,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
       if (!folder.sharedSpace) {
         if (!deviceFlowAuth.isSignedIn()) {
-          openGithubAuthModal(() => openShareSpaceModal(folderId));
+          requestSignInForAction({ type: "share", folderId }, () => openShareSpaceModal(folderId));
           return;
         }
         spaceRuntime.shareWizardFolderId = folder.id;
@@ -24513,7 +25220,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     function signInAndRefreshJoinPreview() {
       const target = spaceRuntime.joinPreview && spaceRuntime.joinPreview.target;
-      openGithubAuthModal(() => {
+      requestSignInForAction({ type: "join", target }, () => {
         if (target) void openSpaceJoinPreview(target);
       });
     }
@@ -24712,6 +25419,18 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (!workspaceState || !workspaceState.activeNoteId) return;
       const msg = (document.getElementById("spaceSuggestionMsgInput")?.value || "").trim();
       await exportNoteSuggestionFileById(workspaceState.activeNoteId, msg);
+    }
+
+    function signInToSuggestActiveNote() {
+      const noteId = workspaceState && workspaceState.activeNoteId;
+      if (!noteId) return;
+      requestSignInForAction({ type: "suggest", noteId }, () => {
+        if (spaceRuntime.readerDirtyNotes.has(noteId)) {
+          spaceRuntime.readerDirtyNotes.delete(noteId);
+          spaceRuntime.contributorDirtyNotes.add(noteId);
+        }
+        syncSharedSpacesChrome();
+      });
     }
 
     async function saveReaderEditAsOwnNote() {
@@ -25122,6 +25841,15 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         openFolderActionMenu,
         stopSharingFolderUi,
         leaveSharedSpace,
+        requestSignInForAction,
+        openGithubAuthModal,
+        closeGithubAuthModal,
+        startGithubDeviceSignInUi,
+        retryGithubDeviceSignInUi,
+        submitGithubGuidedSignIn,
+        submitGithubPatSignIn,
+        renderSidebarAccountChip,
+        openSidebarAccountMenu,
         deviceFlowAuth,
         githubClient,
         spaceSync,

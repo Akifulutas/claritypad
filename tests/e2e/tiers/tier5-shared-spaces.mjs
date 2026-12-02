@@ -235,10 +235,19 @@ async function openPlusFolderMenuAction(app, actionName) {
 
 async function completeDeviceSignInModal(app, { expectedCode = 'ABCD-1234' } = {}) {
   await waitForVisible(app, '#githubAuthBackdrop', 'GitHub device-flow modal');
-  await app.click('#githubStartDeviceBtn', 'Continue with GitHub account button');
+  await waitForVisible(app, '#githubDeviceStartSection', 'Sign-in Step 1');
+  await app.requireHidden('#githubWhyBody', 'Why GitHub disclosure collapsed by default');
+  await app.requireHidden('#githubPatForm', 'Other sign-in options collapsed by default');
+  await app.requireHidden('#githubDeviceCodeSection', 'Step 2 code section hidden before Continue');
+  await app.requireHidden('#githubGuidedFallbackSection', 'Guided fallback hidden before Continue');
+  const step1Text = await app.page.evaluate(() => document.getElementById('githubAuthModal')?.innerText || '');
+  assert.equal(/\btoken\b|\brelay\b|----/i.test(step1Text), false, `Step 1 must not expose token/relay/----, saw: ${step1Text}`);
+
+  await app.click('#githubStartDeviceBtn', 'Continue with GitHub button');
   await app.page.waitFor((code) => {
+    const sec = document.getElementById('githubDeviceCodeSection');
     const el = document.getElementById('githubDeviceCode');
-    return Boolean(el && !el.closest('[hidden]') && (el.textContent || '').includes(code));
+    return Boolean(sec && !sec.hidden && el && (el.textContent || '').includes(code));
   }, { timeoutMs: 5000, label: `device code ${expectedCode}` }, expectedCode);
 
   await assertNoGitJargon(app.page, ['#githubAuthBackdrop'], 'GitHub sign-in modal', { allowGitHubAccount: true });
@@ -1787,6 +1796,211 @@ export function buildTier5Tests() {
           await app.pressShortcut('Escape');
         }
         app.assertZeroPageErrors();
+      },
+    },
+
+    // ================= UX-2: TWO-STEP SIGN-IN, GUIDED FALLBACK, RESUME & ACCOUNT CHIP =================
+    {
+      id: 'T5-19',
+      tier: 5,
+      feature: 'F10-UX2',
+      title: 'UX-2: Two-step Sign-In (auto-copy + auto-open URL + 1s checkmark + resume pending action + expired/denied errors)',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'alice', defaultUserCode: 'UX2-9999', autoAuthorizeAfterPolls: 0, error: 'expired_token' },
+          { pollIntervalMs: 60, authSuccessDelayMs: 120 },
+          async ({ app, page, gh }) => {
+            await app.open('/');
+            await app.waitForLibraries();
+
+            // 1. Trigger signed-out action: [📁+] -> New Shared Folder… -> should queue pending action and show Step 1
+            await openPlusFolderMenuAction(app, 'new-shared-folder');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Two-step Sign-In modal');
+            await waitForVisible(app, '#githubDeviceStartSection', 'Step 1 visible');
+            await app.requireHidden('#githubWhyBody', 'Why GitHub collapsed initially');
+            await app.requireHidden('#githubPatForm', 'Other sign-in options collapsed initially');
+            await app.requireHidden('#githubDeviceCodeSection', 'Step 2 hidden on Step 1');
+
+            const step1Text = await page.evaluate(() => document.getElementById('githubAuthModal')?.innerText || '');
+            assert.equal(/\btoken\b|\brelay\b|----/i.test(step1Text), false, `Step 1 must have zero token/relay/----, saw: ${step1Text}`);
+            await assertNoGitJargon(page, ['#githubAuthBackdrop'], 'Sign-In Step 1', { allowGitHubAccount: true });
+
+            // Expand & re-collapse Why GitHub? disclosure
+            await app.click('#githubWhyToggleBtn', 'Why GitHub disclosure');
+            await waitForVisible(app, '#githubWhyBody', 'Why GitHub explanation visible');
+            await app.click('#githubWhyToggleBtn', 'Why GitHub disclosure collapse');
+            await waitForHidden(app, '#githubWhyBody', 'Why GitHub explanation collapsed');
+
+            // 2. Click Continue with GitHub -> auto-copies code, records verification URL, hits expired_token -> shows Get a new code
+            await app.click('#githubStartDeviceBtn', 'Continue with GitHub');
+            await waitForVisible(app, '#githubDeviceCodeSection', 'Step 2 device code screen', 5000);
+            const step2Info = await page.evaluate(() => ({
+              code: document.getElementById('githubDeviceCode')?.textContent?.trim() || '',
+              clipboard: window.__e2eClipboardText || '',
+              lastUrl: window.__claritySpaces?.runtime?.lastOpenedVerifyUrl || '',
+            }));
+            assert.equal(step2Info.code, 'UX2-9999');
+            assert.equal(step2Info.clipboard, 'UX2-9999', 'Device code must be auto-copied to clipboard');
+            assert.equal(step2Info.lastUrl, 'https://github.com/login/device', 'Must record GitHub verification URL opened on click gesture');
+
+            await waitForVisible(app, '#githubRetryCodeBtn', 'Get a new code button on expired token', 6000);
+            const expiredMsg = await page.evaluate(() => document.getElementById('githubAuthErrorBanner')?.textContent?.trim() || '');
+            assert.match(expiredMsg, /expired/i);
+
+            // 3. Clear error & retry -> succeeds -> shows green checkmark -> automatically resumes Share dialog for new shared folder!
+            gh.configureDeviceFlow({ error: null, defaultUserCode: 'UX2-7777', autoAuthorizeAfterPolls: 0 });
+            await app.click('#githubRetryCodeBtn', 'Get a new code button');
+            await waitForVisible(app, '#githubAuthSuccessSection', 'Step 3 success checkmark visible', 6000);
+            const successTxt = await page.evaluate(() => document.getElementById('githubAuthSuccessText')?.textContent?.trim() || '');
+            assert.match(successTxt, /@alice/);
+
+            // Sheet closes & automatically resumes pending action -> Share dialog opens for newly created Shared folder!
+            await waitForHidden(app, '#githubAuthBackdrop', 'Sign-In modal closes after success', 6000);
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Pending Share action automatically resumed', 6000);
+            await app.click('#shareSpaceCloseBtn', 'Close Share modal');
+
+            // 4. Sign out via Column 1 account chip & verify access_denied returns to Step 1 with plain error
+            await app.click('#sidebarAccountChipBtn', 'Column 1 account chip');
+            await waitForVisible(app, '#folderActionMenu', 'Account chip menu');
+            await app.click('#folderActionMenu [data-action="account-sign-out"]', 'Account menu Sign out');
+            await waitForVisible(app, '#sidebarAccountSignInBtn', 'Signed-out Sign in link restored');
+
+            gh.configureDeviceFlow({ error: 'access_denied' });
+            await app.click('#sidebarAccountSignInBtn', 'Column 1 Sign in link');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-in modal reopened');
+            await app.click('#githubStartDeviceBtn', 'Continue with GitHub');
+            await app.page.waitFor(() => {
+              const sec = document.getElementById('githubDeviceStartSection');
+              const err = document.getElementById('githubAuthErrorBanner');
+              return Boolean(sec && !sec.hidden && err && !err.hidden && /cancelled/i.test(err.textContent || ''));
+            }, { timeoutMs: 6000, label: 'Returns to Step 1 with plain cancelled error' });
+            await app.click('#githubAuthCloseBtn', 'Close Sign-in modal');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-20',
+      tier: 5,
+      feature: 'F10-UX2',
+      title: 'UX-2: Guided 3-step fallback (§5.1-B when relayUrl is empty) with zero relay jargon, zero pre-submit network & action resume',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          {},
+          { relayUrl: '', pollIntervalMs: 200, authSuccessDelayMs: 60 },
+          async ({ app, page, gh }) => {
+            await app.open('/');
+            await app.createTextNote({ title: 'Renal Physiology', newFolderName: 'Renal Block', from: 'empty' });
+            await app.typeInEditor('# Renal Physiology\n\nGFR notes.');
+
+            // Click Share Folder… while signed out with relayUrl === ""
+            await openFolderMenuAction(app, 'Renal Block', 'share-space', { shared: false });
+            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-In modal');
+            await assertNoGitJargon(page, ['#githubAuthBackdrop'], 'Guided fallback Step 1', { allowGitHubAccount: true });
+
+            // Click Continue with GitHub -> opens 3-step guided panel (NOT an error banner mentioning "relay"!)
+            await app.click('#githubStartDeviceBtn', 'Continue with GitHub (no relay fallback)');
+            await waitForVisible(app, '#githubGuidedFallbackSection', 'Guided 3-step fallback section');
+            await app.requireHidden('#githubAuthErrorBanner', 'No developer relay error banner shown');
+            await assertNoGitJargon(page, ['#githubGuidedFallbackSection'], 'Guided 3-step panel', { allowGitHubAccount: true });
+
+            const guidedHref = await page.evaluate(() => document.getElementById('githubGuidedOpenBtn')?.getAttribute('href') || '');
+            assert.equal(guidedHref, 'https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad');
+            assertNoGitHubNetwork(page, gh, 'guided 3-step screen before token submit');
+
+            // Paste Bob's fake token into Step 3 -> submits -> shows checkmark -> automatically opens Share dialog for Renal Block!
+            await app.fillInput('#githubGuidedCodeInput', gh.getUser('bob').token, 'Guided token paste input');
+            await app.click('#githubGuidedSubmitBtn', 'Guided Sign in button');
+            await waitForHidden(app, '#githubAuthBackdrop', 'Sign-in closes after guided sign-in', 8000);
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog resumed for Renal Block', 6000);
+            const prefilledName = await page.evaluate(() => document.getElementById('shareSpaceNameInput')?.value || '');
+            assert.equal(prefilledName, 'Renal Block');
+            await app.click('#shareSpaceCloseBtn', 'Close Share modal');
+
+            // Verify @bob account chip rendered at bottom of Column 1
+            const chipText = await page.evaluate(() => document.getElementById('sidebarAccountHandle')?.textContent?.trim() || '');
+            assert.equal(chipText, '@bob');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-21',
+      tier: 5,
+      feature: 'F10-UX2',
+      title: 'UX-2: Column 1 Account Chip (zero network signed out, Manage on GitHub, Sign out) & Reader Sign-In-to-Suggest resume',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'carol', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 80, authSuccessDelayMs: 60 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'cardio-public',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Cardio Public', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Cardio Public\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'valves.md': '# Heart Valves\n\nLub-dub sounds.\n',
+              },
+            });
+
+            // 1. Fresh signed-out boot -> bottom account footer shows Sign in link, ZERO network calls, ZERO avatar src
+            await app.open('/');
+            await app.waitForLibraries();
+            await waitForVisible(app, '#sidebarAccountFooter', 'Bottom Column 1 account footer');
+            await waitForVisible(app, '#sidebarAccountSignInBtn', 'Signed-out Sign in link');
+            await app.requireHidden('#sidebarAccountChipBtn', 'Account chip hidden while signed out');
+            const avatarSrcOut = await page.evaluate(() => document.getElementById('sidebarAccountAvatar')?.getAttribute('src'));
+            assert.equal(avatarSrcOut, null, 'Avatar img src must be absent while signed out');
+            assertNoGitHubNetwork(page, gh, 'signed-out boot with account chip visible');
+
+            // 2. Join public folder signed out as Reader -> edit note -> click #spaceReaderSignInSuggestBtn
+            await joinSpaceViaModal(app, 'alice/cardio-public', 'Cardio Public');
+            await selectSharedFolder(app, 'Cardio Public');
+            await app.selectNote('Heart Valves');
+            await app.typeInEditor('\n\nCarol wants to suggest S1/S2 detail.', { atEnd: true });
+            await waitForVisible(app, '#spaceReaderEditHint', 'Reader local-only hint');
+            await waitForVisible(app, '#spaceReaderSignInSuggestBtn', 'Sign in to suggest button');
+
+            await app.click('#spaceReaderSignInSuggestBtn', 'Reader Sign in to suggest button');
+            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+
+            // After signing in as @carol -> role automatically upgrades to contributor & suggestion bar appears!
+            await waitForVisible(app, '#spaceContributorBar', 'Contributor suggestion bar resumed after sign-in', 6000);
+            await waitForVisible(app, '#sidebarAccountChipBtn', 'Signed-in account chip visible');
+            const handleTxt = await page.evaluate(() => document.getElementById('sidebarAccountHandle')?.textContent?.trim() || '');
+            assert.equal(handleTxt, '@carol');
+
+            // Verify account chip menu shows Signed in as @carol, Manage on GitHub, Sign out
+            await app.click('#sidebarAccountChipBtn', 'Signed-in account chip');
+            await waitForVisible(app, '#folderActionMenu', 'Account chip menu');
+            const menuCheck = await page.evaluate(() => ({
+              label: document.querySelector('#folderActionMenu [data-role="account-signed-in-label"]')?.textContent?.trim() || '',
+              hasManage: Boolean(document.querySelector('#folderActionMenu [data-action="account-manage"]')),
+              hasSignOut: Boolean(document.querySelector('#folderActionMenu [data-action="account-sign-out"]')),
+            }));
+            assert.match(menuCheck.label, /@carol/);
+            assert.equal(menuCheck.hasManage, true);
+            assert.equal(menuCheck.hasSignOut, true);
+            await assertNoGitJargon(page, ['#folderActionMenu'], 'Account chip menu', { allowGitHubAccount: true });
+
+            // Sign out reverts public folder back to reader and hides account chip
+            await app.click('#folderActionMenu [data-action="account-sign-out"]', 'Sign out from account chip');
+            await waitForVisible(app, '#sidebarAccountSignInBtn', 'Sign in link restored after sign-out');
+            await waitForHidden(app, '#spaceContributorBar', 'Contributor bar hidden after sign-out');
+            await app.typeInEditor(' (signed-out edit)', { atEnd: true });
+            await waitForVisible(app, '#spaceReaderEditHint', 'Role reverted to Reader after sign-out');
+            app.assertZeroPageErrors();
+          }
+        );
       },
     },
   ];
