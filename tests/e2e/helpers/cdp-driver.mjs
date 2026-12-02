@@ -425,6 +425,7 @@ export class CdpPage {
     this.consoleErrors = [];
     this.dialogs = [];
     this.networkFailures = [];
+    this.outboundRequests = [];
     this.downloads = new Map();
     this.fileChooserQueue = [];
     this.fileChooserWaiters = [];
@@ -463,6 +464,16 @@ export class CdpPage {
         try {
           await this.send('Page.handleJavaScriptDialog', { accept: false });
         } catch {}
+      }),
+      this.client.onSession(this.sessionId, 'Network.requestWillBeSent', ev => {
+        const req = ev?.request;
+        if (!req?.url) return;
+        this.outboundRequests.push({
+          url: req.url,
+          method: req.method || 'GET',
+          type: ev?.type || 'Other',
+          timestamp: Date.now(),
+        });
       }),
       this.client.onSession(this.sessionId, 'Network.loadingFailed', ev => {
         if (ev?.canceled) return;
@@ -822,6 +833,14 @@ export class CdpPage {
       }
       window.__e2eFailStorageQuota = Boolean(flag);
     }, enabled);
+  }
+
+  getOutboundRequests(filterFn = null) {
+    return filterFn ? this.outboundRequests.filter(filterFn) : [...this.outboundRequests];
+  }
+
+  clearOutboundRequests() {
+    this.outboundRequests.length = 0;
   }
 
   clearHealthIssues() {

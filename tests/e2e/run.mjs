@@ -14,6 +14,7 @@ import { buildTier1Tests } from './tiers/tier1-features.mjs';
 import { buildTier2Tests } from './tiers/tier2-boundaries.mjs';
 import { buildTier3Tests } from './tiers/tier3-combinations.mjs';
 import { buildTier4Tests } from './tiers/tier4-scenarios.mjs';
+import { buildTier5Tests } from './tiers/tier5-shared-spaces.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,7 +46,7 @@ function parseCliArgs(argv) {
     } else if (arg.startsWith('--json=')) {
       opts.jsonPath = path.resolve(arg.slice('--json='.length));
     } else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node tests/e2e/run.mjs [--tier=1|2|3|4|all] [--filter=<regex>] [--concurrency=<N>] [--headed] [--bail] [--json=<path>]');
+      console.log('Usage: node tests/e2e/run.mjs [--tier=1|2|3|4|5|all] [--filter=<regex>] [--concurrency=<N>] [--headed] [--bail] [--json=<path>]');
       process.exit(0);
     } else {
       throw new Error(`Unknown CLI argument: ${arg}`);
@@ -60,16 +61,17 @@ function selectTests(opts) {
     2: () => buildTier2Tests({ fixturesDir: FIXTURES_DIR }),
     3: () => buildTier3Tests({ fixturesDir: FIXTURES_DIR }),
     4: () => buildTier4Tests({ fixturesDir: FIXTURES_DIR }),
+    5: () => buildTier5Tests({ fixturesDir: FIXTURES_DIR }),
   };
 
   let selectedTiers;
   if (opts.tier === 'all') {
-    selectedTiers = [1, 2, 3, 4];
+    selectedTiers = [1, 2, 3, 4, 5];
   } else {
     selectedTiers = opts.tier.split(',').map(s => Number.parseInt(s.trim(), 10));
     for (const t of selectedTiers) {
-      if (![1, 2, 3, 4].includes(t)) {
-        throw new Error(`Invalid tier "${t}". Expected 1, 2, 3, 4, or all.`);
+      if (![1, 2, 3, 4, 5].includes(t)) {
+        throw new Error(`Invalid tier "${t}". Expected 1, 2, 3, 4, 5, or all.`);
       }
     }
   }
@@ -280,7 +282,7 @@ async function main() {
     const failed = executed.filter(r => r.status === 'FAIL');
 
     const byTier = {};
-    for (const t of [1, 2, 3, 4]) {
+    for (const t of [1, 2, 3, 4, 5]) {
       const items = executed.filter(r => r.tier === t);
       if (items.length > 0) {
         byTier[`tier${t}`] = {

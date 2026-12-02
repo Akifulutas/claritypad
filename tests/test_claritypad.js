@@ -4174,6 +4174,931 @@ function runAllTests(htmlFilePath) {
       `s=${s0}/${s1}/${s2}/${s3}, split=${splitOk}, leg=${legacyEditorToSplitOk}, sel=${readerFirstOnSelectOk}, new=${splitFocusedOnNewOk}, zoom=${zoomInVal}/${zoomResetVal}, lang=${trLabel}/${deLabel}, dark=${darkOn}/${lightOff}, polish=${polishContractsOk}, dedupHandle=${dedupAndHandleOk}`
     );
 
+    // =========================================================================
+    // SUITE 26: Shared Spaces (Phases 1, 3 & 4 — 5 Parity Fixtures, Gate, Sync, Suggestions, AI)
+    // =========================================================================
+    console.log(`\n[Suite 26: Shared Spaces — Parity Fixtures, Inert Gate, Zero Git Jargon, Sync, Suggestions & AI Hand-Off]`);
+
+    function bootSpacesSandbox({ seedLs = {}, mockIdb = null, fetchFn = null, testConfig = null, locationOverrides = {} } = {}) {
+      const lsData = { ...seedLs };
+      const lsApi = {
+        get length() { return Object.keys(lsData).length; },
+        key: (i) => Object.keys(lsData)[i] ?? null,
+        getItem: (k) => (Object.prototype.hasOwnProperty.call(lsData, k) ? lsData[k] : null),
+        setItem: (k, v) => { lsData[k] = String(v); },
+        removeItem: (k) => { delete lsData[k]; }
+      };
+      const makeMockEl = (id, init = {}) => {
+        const classes = new Set();
+        const attrs = {};
+        return {
+          id,
+          hidden: false,
+          style: {},
+          value: "",
+          textContent: "",
+          innerHTML: "",
+          children: [],
+          dataset: {},
+          classList: {
+            add: (...c) => c.forEach(x => classes.add(x)),
+            remove: (...c) => c.forEach(x => classes.delete(x)),
+            toggle: (x, f) => {
+              const on = typeof f === "boolean" ? f : !classes.has(x);
+              if (on) classes.add(x); else classes.delete(x);
+              return on;
+            },
+            contains: (x) => classes.has(x)
+          },
+          setAttribute: (k, v) => { attrs[k] = String(v); },
+          getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+          removeAttribute: (k) => { delete attrs[k]; },
+          addEventListener: () => {},
+          appendChild(ch) { this.children.push(ch); return ch; },
+          insertBefore(node, ref) {
+            const idx = this.children.indexOf(node);
+            if (idx !== -1) this.children.splice(idx, 1);
+            const rIdx = ref ? this.children.indexOf(ref) : -1;
+            if (rIdx === -1) this.children.push(node);
+            else this.children.splice(rIdx, 0, node);
+            return node;
+          },
+          removeChild(node) {
+            const idx = this.children.indexOf(node);
+            if (idx !== -1) this.children.splice(idx, 1);
+            return node;
+          },
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          ...init
+        };
+      };
+      const elements = {
+        input: makeMockEl("input"),
+        preview: makeMockEl("preview"),
+        previewShell: makeMockEl("previewShell"),
+        saveDot: makeMockEl("saveDot"),
+        mathStatusDot: makeMockEl("mathStatusDot"),
+        sharedFoldersSection: makeMockEl("sharedFoldersSection", { hidden: true }),
+        joinSpaceRailBtn: makeMockEl("joinSpaceRailBtn", { hidden: true }),
+        settingsGitHubSection: makeMockEl("settingsGitHubSection", { hidden: true }),
+        spaceSyncDot: makeMockEl("spaceSyncDot", { hidden: true }),
+        spaceNoteBanners: makeMockEl("spaceNoteBanners", { hidden: true }),
+        spaceJoinPreviewStage: makeMockEl("spaceJoinPreviewStage", { hidden: true }),
+        workspaceEmptyState: makeMockEl("workspaceEmptyState", { hidden: false }),
+        folderEmptyState: makeMockEl("folderEmptyState", { hidden: true }),
+        wrap: makeMockEl("wrap"),
+        appShell: makeMockEl("appShell"),
+        librarySidebar: makeMockEl("librarySidebar"),
+        sidebarBackdrop: makeMockEl("sidebarBackdrop", { hidden: true }),
+        undoToast: makeMockEl("undoToast"),
+        undoToastMessage: makeMockEl("undoToastMessage"),
+        undoBtnAction: makeMockEl("undoBtnAction", { hidden: true })
+      };
+      const doc = {
+        title: "",
+        visibilityState: "visible",
+        documentElement: { lang: "en" },
+        getElementById: (id) => {
+          if (!elements[id]) elements[id] = makeMockEl(id);
+          return elements[id];
+        },
+        addEventListener: () => {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: (tag) => makeMockEl(tag),
+        body: makeMockEl("body")
+      };
+      const fetchCalls = [];
+      const wrappedFetch = async (url, init = {}) => {
+        fetchCalls.push({ url: String(url), method: (init && init.method) || "GET", headers: (init && init.headers) || {}, body: init && init.body });
+        if (typeof fetchFn === "function") return fetchFn(String(url), init);
+        throw new Error(`Unexpected network fetch: ${url}`);
+      };
+      const loc = { protocol: "https:", search: "", hash: "", pathname: "/claritypad/", ...locationOverrides };
+      const win = {
+        indexedDB: mockIdb,
+        location: loc,
+        fetch: wrappedFetch,
+        MathJax: { typesetClear: () => {}, typesetPromise: async () => {} },
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        requestAnimationFrame: (fn) => setTimeout(fn, 0),
+        addEventListener: () => {},
+        innerWidth: 1280,
+        innerHeight: 800
+      };
+      if (testConfig) win.__CLARITYPAD_SPACES_TEST_CONFIG__ = testConfig;
+      const sb = {
+        window: win,
+        document: doc,
+        localStorage: lsApi,
+        indexedDB: mockIdb,
+        location: loc,
+        fetch: wrappedFetch,
+        marked: { setOptions: () => {}, parse: s => `<p>${s}</p>` },
+        DOMPurify: { sanitize: s => String(s).replace(/<script[\s\S]*?<\/script>/gi, "") },
+        navigator: {
+          onLine: true,
+          clipboard: { writeText: async () => {} },
+          storage: { persist: async () => true, estimate: async () => ({ usage: 4096, quota: 1024 * 1024 * 1024 }) }
+        },
+        URL,
+        URLSearchParams,
+        TextEncoder,
+        TextDecoder,
+        AbortController,
+        atob: (b) => Buffer.from(b, "base64").toString("binary"),
+        btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        console,
+        MathJax: win.MathJax
+      };
+      vm.createContext(sb);
+      vm.runInContext(scriptContent, sb);
+      return { sb, elements, lsData, fetchCalls };
+    }
+
+    const fixturesDir = path.join(__dirname, "fixtures", "shared-spaces");
+    const loadFixture = (name) => JSON.parse(fs.readFileSync(path.join(fixturesDir, name), "utf8"));
+
+    // 26.1 Inert Feature Gate & Zero-Network Guarantee
+    const inertIdb = createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] });
+    const inertVm = bootSpacesSandbox({
+      mockIdb: inertIdb,
+      locationOverrides: { hash: "#space=gh:Akifulutas/physiology-1" }
+    });
+    for (let i = 0; i < 60 && !inertVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await new Promise(r => setTimeout(r, 20));
+    const spInert = inertVm.sb.window.__claritySpaces;
+    const inertGateOk =
+      spInert.SHARED_SPACES_ENABLED === false &&
+      spInert.GITHUB_CLIENT_ID === "Ov23li6YBCBkquBUgdR1" &&
+      spInert.GITHUB_AUTH_RELAY_URL === "" &&
+      spInert.isSharedSpacesEnabled() === false &&
+      spInert.isSpacesNetworkAllowed() === false &&
+      inertVm.fetchCalls.length === 0 &&
+      inertVm.elements.sharedFoldersSection.hidden === true &&
+      inertVm.elements.joinSpaceRailBtn.hidden === true &&
+      inertVm.elements.settingsGitHubSection.hidden === true &&
+      inertVm.elements.spaceSyncDot.hidden === true &&
+      !inertVm.sb.window.__clarityBackup.providers.has("github") &&
+      !inertVm.sb.window.__clarityBackup.providers.has("shared-spaces");
+
+    // Empty clientId with enabled: true must also be inert with zero network calls
+    const emptyClientVm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      testConfig: { enabled: true, clientId: "" },
+      locationOverrides: { hash: "#space=gh:Akifulutas/physiology-1" }
+    });
+    for (let i = 0; i < 60 && !emptyClientVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await new Promise(r => setTimeout(r, 20));
+    const emptyClientInertOk =
+      emptyClientVm.sb.window.__claritySpaces.isSharedSpacesEnabled() === true &&
+      emptyClientVm.sb.window.__claritySpaces.isSpacesNetworkAllowed() === false &&
+      emptyClientVm.fetchCalls.length === 0;
+
+    // Dev overrides (localStorage & ?spaces=1) activate feature cleanly
+    const lsOverrideVm = bootSpacesSandbox({
+      seedLs: { "claritypad.dev.sharedSpaces": "1" },
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] })
+    });
+    const qsOverrideVm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      locationOverrides: { search: "?spaces=1" }
+    });
+    const overridesOk =
+      lsOverrideVm.sb.window.__claritySpaces.isSharedSpacesEnabled() === true &&
+      qsOverrideVm.sb.window.__claritySpaces.isSharedSpacesEnabled() === true;
+
+    test("Shared Spaces inert feature gate (default false & empty clientId) renders zero UI, makes zero network calls, stays out of backupProviders, and supports dev overrides",
+      inertGateOk && emptyClientInertOk && overridesOk,
+      `inert=${inertGateOk}, emptyClient=${emptyClientInertOk}, overrides=${overridesOk}, fetches=${inertVm.fetchCalls.length}/${emptyClientVm.fetchCalls.length}`
+    );
+
+    // 26.2 Fixture 1: blob-sha.json (6/6 vectors)
+    const blobFix = loadFixture("blob-sha.json");
+    const blobMismatches = [];
+    for (const c of blobFix.cases) {
+      const actual = spInert.computeGitBlobSha1(c.content);
+      const actualBytes = Buffer.byteLength(c.content, "utf8");
+      if (actual !== c.expectedSha || actualBytes !== c.byteLength) {
+        blobMismatches.push(`${c.id}: got ${actual} (${actualBytes}B) expected ${c.expectedSha} (${c.byteLength}B)`);
+      }
+    }
+    test(`Parity fixture blob-sha.json (${blobFix.cases.length}/${blobFix.cases.length} Git blob SHA-1 vectors match byte-for-byte)`,
+      blobMismatches.length === 0,
+      blobMismatches.join("; ")
+    );
+
+    // 26.3 Fixture 2: diff3.json (13/13 vectors, zero conflict markers)
+    const diff3Fix = loadFixture("diff3.json");
+    const diff3Mismatches = [];
+    for (const c of diff3Fix.cases) {
+      const res = spInert.diff3Merge(c.base, c.ours, c.theirs);
+      if (res.clean !== c.expectedClean || res.merged !== c.expectedMerged) {
+        diff3Mismatches.push(`${c.id}: got clean=${res.clean} merged=${JSON.stringify(res.merged)} expected clean=${c.expectedClean} merged=${JSON.stringify(c.expectedMerged)}`);
+      }
+      if (typeof res.merged === "string" && res.merged.includes("<<<<<<<")) {
+        diff3Mismatches.push(`${c.id}: emitted forbidden conflict marker`);
+      }
+    }
+    test(`Parity fixture diff3.json (${diff3Fix.cases.length}/${diff3Fix.cases.length} conservative 3-way line merge vectors match with zero conflict markers)`,
+      diff3Mismatches.length === 0,
+      diff3Mismatches.join("; ")
+    );
+
+    // 26.4 Fixture 3: tree-diff.json + Audit 01 P2 path safety guards
+    const treeFix = loadFixture("tree-diff.json");
+    const treeMismatches = [];
+    for (const c of treeFix.cases) {
+      const actual = spInert.planTreeDiffPull(c.localNotes, c.remoteTree, {
+        maxFileBytes: treeFix.maxFileBytes,
+        systemPaths: treeFix.systemPaths,
+        metadataPrefix: treeFix.metadataPrefix
+      });
+      const byPath = new Map(actual.map(a => [a.path, a]));
+      if (actual.length !== c.expectedActions.length) {
+        treeMismatches.push(`${c.id}: action count ${actual.length} !== ${c.expectedActions.length}`);
+      }
+      for (const exp of c.expectedActions) {
+        const got = byPath.get(exp.path);
+        if (!got || got.action !== exp.action || (exp.noteId && got.noteId !== exp.noteId) || (exp.remoteSha && got.remoteSha !== exp.remoteSha)) {
+          treeMismatches.push(`${c.id}/${exp.path}: got ${JSON.stringify(got)} expected ${JSON.stringify(exp)}`);
+        }
+      }
+    }
+    const extraPathGuardsOk =
+      !spInert.validateSpaceNotePath("sub\\escape.md").valid &&
+      !spInert.validateSpaceNotePath("bad\x00name.md").valid &&
+      !spInert.validateSpaceNotePath("bad\nname.md").valid &&
+      !spInert.validateSpaceNotePath("%2e%2e/secret.md").valid &&
+      !spInert.isAllowedSyncPath(".claritypad/../escape.md") &&
+      spInert.isAllowedSyncPath(".claritypad/prompts/lint-space.md");
+    test("Parity fixture tree-diff.json (full sync matrix + 1 MiB exact boundary) and Audit 01 P2 path safety guards match 100%",
+      treeMismatches.length === 0 && extraPathGuardsOk,
+      treeMismatches.join("; ")
+    );
+
+    // 26.5 Fixture 4: frontmatter-and-paths.json (frontmatter lossless round-trip + slugs + paths)
+    const fmFix = loadFixture("frontmatter-and-paths.json");
+    const fmMismatches = [];
+    for (const c of fmFix.frontmatterCases) {
+      const p = spInert.parseSpaceFrontmatter(c.raw);
+      if (p.hasFrontmatter !== c.expectedHasFrontmatter) fmMismatches.push(`${c.id}: hasFm=${p.hasFrontmatter}`);
+      if (p.title !== c.expectedTitle) fmMismatches.push(`${c.id}: title=${p.title}`);
+      if (p.type !== c.expectedType) fmMismatches.push(`${c.id}: type=${p.type}`);
+      if (c.expectedRawType !== undefined && p.rawType !== c.expectedRawType) fmMismatches.push(`${c.id}: rawType=${p.rawType}`);
+      if (p.status !== c.expectedStatus) fmMismatches.push(`${c.id}: status=${p.status}`);
+      if (JSON.stringify(p.unknownKeys) !== JSON.stringify(c.expectedUnknownKeys)) fmMismatches.push(`${c.id}: unknown=${JSON.stringify(p.unknownKeys)}`);
+      if (!p.body.startsWith(c.expectedBodyStartsWith)) fmMismatches.push(`${c.id}: body=${JSON.stringify(p.body.slice(0, 50))}`);
+      if (p.summary !== c.expectedSummary) fmMismatches.push(`${c.id}: summary=${JSON.stringify(p.summary)} expected ${JSON.stringify(c.expectedSummary)}`);
+      if (c.expectedSuggestionFor !== undefined && p.suggestionFor !== c.expectedSuggestionFor) fmMismatches.push(`${c.id}: sugFor=${p.suggestionFor}`);
+      if (c.expectedSuggestionMessage !== undefined && p.suggestionMessage !== c.expectedSuggestionMessage) fmMismatches.push(`${c.id}: sugMsg=${p.suggestionMessage}`);
+      if (c.expectedHasFrontmatter) {
+        const roundTrip = spInert.serializeSpaceFrontmatter(p, null);
+        if (roundTrip !== c.raw) fmMismatches.push(`${c.id}: lossless round-trip mismatch`);
+      }
+    }
+    // Verify \r and \n are stripped safely when updating YAML scalars
+    const updatedFmStr = spInert.serializeSpaceFrontmatter(
+      spInert.parseSpaceFrontmatter(fmFix.frontmatterCases[0].raw),
+      { title: "Line1\r\nLine2\rLine3" }
+    );
+    const fmCrStrippedOk =
+      updatedFmStr.includes("custom_department: Cardiology") &&
+      updatedFmStr.includes("semester_code: WS2026") &&
+      !updatedFmStr.includes("\r") &&
+      updatedFmStr.includes("title: Line1 Line2 Line3");
+
+    for (const c of fmFix.repoSlugCases) {
+      const got = spInert.slugifyRepoName(c.input, c.existing);
+      if (got !== c.expected) fmMismatches.push(`slug(${c.input}): got ${got} expected ${c.expected}`);
+    }
+    for (const c of fmFix.noteFilenameCases) {
+      const got = spInert.slugifyNoteFilename(c.input);
+      if (got !== c.expected) fmMismatches.push(`filename(${c.input}): got ${got} expected ${c.expected}`);
+    }
+    for (const c of fmFix.pathValidationCases) {
+      const got = spInert.validateSpaceNotePath(c.path);
+      if (got.valid !== c.expectedValidNote || got.dir !== c.expectedDir || got.basename !== c.expectedBasename) {
+        fmMismatches.push(`path(${c.path}): got ${JSON.stringify(got)}`);
+      }
+    }
+    test("Parity fixture frontmatter-and-paths.json (lossless YAML, unknown keys, CRLF sanitize, TR/DE D11 slugs, note filenames & path validation) matches 100%",
+      fmMismatches.length === 0 && fmCrStrippedOk,
+      fmMismatches.join("; ")
+    );
+
+    // 26.6 Fixture 5: roles.json + never persist transient "invited"
+    const rolesFix = loadFixture("roles.json");
+    const roleMismatches = [];
+    for (const c of rolesFix.cases) {
+      const got = spInert.deriveSpaceRoleAndCapabilities({
+        signedIn: c.signedIn,
+        repo: c.repo,
+        hasPendingInvitation: c.hasPendingInvitation
+      });
+      if (got.role !== c.expectedRole || JSON.stringify(got.capabilities) !== JSON.stringify(c.expectedCapabilities)) {
+        roleMismatches.push(`${c.id}: got ${JSON.stringify(got)}`);
+      }
+    }
+    const normalizedInvited = inertVm.sb.normalizeWorkspaceState({
+      folders: [{ id: "fld_sp", name: "Bio", order: 0, sharedSpace: { owner: "a", repo: "b", role: "invited", visibility: "private" } }],
+      notes: []
+    });
+    const invitedNeverPersistedOk =
+      spInert.toPersistedSpaceRole("invited") === "reader" &&
+      normalizedInvited.folders[0].sharedSpace.role === "reader";
+    test(`Parity fixture roles.json (${rolesFix.cases.length}/${rolesFix.cases.length} role derivations match and transient "invited" is never persisted)`,
+      roleMismatches.length === 0 && invitedNeverPersistedOk,
+      roleMismatches.join("; ")
+    );
+
+    // 26.7 Zero Git Jargon UI check + Templates EN/TR/DE + Join URL Parser
+    const i18nTable = vm.runInContext("APP_I18N", inertVm.sb);
+    const allowedGithubAccountKeys = new Set(["macAppOption", "githubAccount", "signInGithubTitle", "continueWithGithub", "githubPermissionNote", "signInToCheckPrivate"]);
+    const gitJargonRe = /(?<![\p{L}\p{N}_])(git|commit|commits|push|pushed|pull|pulled|branch|branches|merge|merged|pr|pull request|fork|forked|repo|repository|repositories|sha)(?![\p{L}\p{N}_])/iu;
+    const jargonViolations = [];
+    for (const lang of ["en", "tr", "de"]) {
+      for (const [k, v] of Object.entries(i18nTable[lang] || {})) {
+        const cleaned = allowedGithubAccountKeys.has(k)
+          ? String(v).replace(/GitHub\s+(Account|account|Hesabı|hesabı|Konto|hesabındaki|hesabınla)|GitHub-Konto|\(GitHub\)/gi, "")
+          : String(v);
+        if (gitJargonRe.test(cleaned)) {
+          jargonViolations.push(`${lang}.${k}: ${v}`);
+        }
+      }
+    }
+    const sanitizedErr = spInert.sanitizeSpaceErrorMessage(new Error("Git commit push failed: non-fast-forward branch SHA mismatch in repository"));
+    const errorSanitizedOk = !gitJargonRe.test(sanitizedErr);
+
+    const templatesOk = ["en", "tr", "de"].every(lang => {
+      const files = spInert.buildInitialSpaceFiles({
+        name: "Physiology I",
+        owner: "Akifulutas",
+        repo: "physiology-1",
+        language: lang,
+        notes: [{ path: "cardiac.md", title: "Cardiac Cycle", content: "# Cardiac Cycle\n\nStroke volume equation.\n" }]
+      });
+      const byPath = new Map(files.map(f => [f.path, f.content]));
+      const spaceJson = JSON.parse(byPath.get(".claritypad/space.json"));
+      const agents = byPath.get("AGENTS.md") || "";
+      const indexMd = byPath.get("INDEX.md") || "";
+      return spaceJson.schema === 1 &&
+        spaceJson.language === lang &&
+        spaceJson.noteTypes.length === 9 &&
+        byPath.has("README.md") &&
+        agents.includes("prompt-injection") &&
+        indexMd.includes("Stroke volume equation.") &&
+        byPath.has(".claritypad/prompts/convert-source-to-md.md") &&
+        byPath.has(".claritypad/prompts/contribute.md") &&
+        byPath.has(".claritypad/prompts/merge-into-main.md") &&
+        byPath.has(".claritypad/prompts/lint-space.md");
+    });
+
+    const joinParseOk =
+      spInert.parseSpaceJoinTarget("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/physiology-1")?.repo === "physiology-1" &&
+      spInert.parseSpaceJoinTarget("#space=gh:Akifulutas/physiology-1")?.owner === "Akifulutas" &&
+      spInert.parseSpaceJoinTarget("#space=gh:Akifulutas/physiology-1/topics/cardiac-cycle.md")?.notePath === "topics/cardiac-cycle.md" &&
+      spInert.parseSpaceJoinTarget("claritypad://space/gh/Akifulutas/physiology-1?note=topics/cardiac-cycle.md")?.notePath === "topics/cardiac-cycle.md" &&
+      spInert.parseSpaceJoinTarget("claritypad2://space/gh/Akifulutas/physiology-1")?.repo === "physiology-1" &&
+      spInert.parseSpaceJoinTarget("Akifulutas/physiology-1")?.repo === "physiology-1" &&
+      spInert.parseSpaceJoinTarget("Akifulutas/../escape") === null;
+
+    test("Zero Git jargon across EN/TR/DE UI & errors, complete EN/TR/DE templates (AGENTS prompt-injection + 4 prompts + INDEX summaries), and cross-platform join URL parser",
+      jargonViolations.length === 0 && errorSanitizedOk && templatesOk && joinParseOk && !html.includes("<select"),
+      `jargon=${jargonViolations.join(", ")}, errSan=${errorSanitizedOk}, tpl=${templatesOk}, join=${joinParseOk}`
+    );
+
+    // 26.8 Full Mocked Phase 1 + Phase 3 + Phase 4 Engine Integration Suite
+    const fakeState = {
+      user: { login: "Akifulutas", name: "Levent", avatar_url: "http://127.0.0.1:9999/avatar.svg" },
+      repos: new Map([
+        ["Akifulutas/physiology-1", { name: "physiology-1", owner: { login: "Akifulutas" }, private: true, default_branch: "main", permissions: { admin: true, push: true, pull: true } }]
+      ]),
+      blobs: new Map(),
+      trees: new Map(),
+      commits: new Map(),
+      refs: new Map(),
+      etags: new Map(),
+      invitations: [],
+      userInvitations: [],
+      collaborators: new Map(),
+      pulls: [],
+      forkReadyCounter: 0,
+      forceNonFastForwardOnce: false,
+      rateLimitOnce: true,
+      devicePollCount: 0,
+      seq: 1
+    };
+
+    const seedFakeRepo = (fullName, filesObj, { isPrivate = false, perms = { admin: true, push: true, pull: true } } = {}) => {
+      const [owner, name] = fullName.split("/");
+      fakeState.repos.set(fullName, { name, full_name: fullName, owner: { login: owner }, private: isPrivate, default_branch: "main", permissions: perms });
+      const treeEntries = [];
+      for (const [p, content] of Object.entries(filesObj)) {
+        const sha = spInert.computeGitBlobSha1(content);
+        fakeState.blobs.set(sha, content);
+        treeEntries.push({ path: p, mode: "100644", type: "blob", sha, size: Buffer.byteLength(content, "utf8") });
+      }
+      const treeSha = `tree_${fakeState.seq++}`;
+      const commitSha = `commit_${fakeState.seq++}`;
+      fakeState.trees.set(treeSha, treeEntries);
+      fakeState.commits.set(commitSha, { sha: commitSha, tree: { sha: treeSha }, message: "Initial", author: { name: owner, date: "2026-12-01T20:00:00Z" }, files: { ...filesObj } });
+      fakeState.refs.set(`${fullName}:main`, commitSha);
+      fakeState.etags.set(`${fullName}:main`, `"etag-${commitSha}"`);
+      return commitSha;
+    };
+
+    const makeJsonResp = (obj, status = 200, extraHeaders = {}) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: {
+        get: (k) => {
+          const found = Object.entries(extraHeaders).find(([hk]) => hk.toLowerCase() === k.toLowerCase());
+          return found ? found[1] : null;
+        }
+      },
+      text: async () => (status === 204 || status === 304) ? "" : JSON.stringify(obj),
+      json: async () => obj
+    });
+
+    const mockFetch = async (url, init = {}) => {
+      const method = (init.method || "GET").toUpperCase();
+      const headers = init.headers || {};
+      const body = init.body ? JSON.parse(init.body) : null;
+      const u = new URL(url);
+      const p = u.pathname;
+
+      // Relay device flow
+      if (u.origin === "http://127.0.0.1:8787" && p === "/login/device/code") {
+        return makeJsonResp({ device_code: "dev_123", user_code: "ABCD-1234", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 });
+      }
+      if (u.origin === "http://127.0.0.1:8787" && p === "/login/oauth/access_token") {
+        fakeState.devicePollCount++;
+        if (fakeState.devicePollCount === 1) return makeJsonResp({ error: "authorization_pending" });
+        return makeJsonResp({ access_token: "gho_fake_unit_token_001", token_type: "bearer", scope: "repo" });
+      }
+
+      // Raw public blobs
+      if (p.startsWith("/raw/")) {
+        const segs = p.slice(5).split("/");
+        const fullName = `${segs[0]}/${segs[1]}`;
+        const commitSha = segs[2];
+        const filePath = segs.slice(3).map(decodeURIComponent).join("/");
+        const c = fakeState.commits.get(commitSha);
+        const content = c && c.files ? c.files[filePath] : null;
+        if (typeof content !== "string") return makeJsonResp({ message: "Not Found" }, 404);
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => content };
+      }
+
+      // Simulate single 429 rate-limit backoff test on /user/repos
+      if (p === "/user/repos" && method === "GET" && fakeState.rateLimitOnce) {
+        fakeState.rateLimitOnce = false;
+        return makeJsonResp({ message: "API rate limit exceeded" }, 429, { "Retry-After": "0.01", "X-RateLimit-Remaining": "0" });
+      }
+
+      if (p === "/user" && method === "GET") return makeJsonResp(fakeState.user);
+      if (p === "/user/repos" && method === "GET") return makeJsonResp(Array.from(fakeState.repos.values()));
+      if (p === "/user/repos" && method === "POST") {
+        const fullName = `${fakeState.user.login}/${body.name}`;
+        seedFakeRepo(fullName, { "README.md": "# Init\n" }, { isPrivate: body.private, perms: { admin: true, push: true, pull: true } });
+        return makeJsonResp(fakeState.repos.get(fullName), 201);
+      }
+
+      // User invitations
+      if (p === "/user/repository_invitations" && method === "GET") {
+        return makeJsonResp(fakeState.userInvitations);
+      }
+      const acceptInvM = p.match(/^\/user\/repository_invitations\/(\d+)$/);
+      if (acceptInvM && method === "PATCH") {
+        const invId = Number(acceptInvM[1]);
+        const inv = fakeState.userInvitations.find(i => i.id === invId);
+        if (inv) {
+          const r = fakeState.repos.get(inv.repository.full_name);
+          if (r) r.permissions = { admin: false, push: true, pull: true };
+          fakeState.userInvitations = fakeState.userInvitations.filter(i => i.id !== invId);
+        }
+        return makeJsonResp(null, 204);
+      }
+
+      const repoM = p.match(/^\/repos\/([^/]+)\/([^/]+)(.*)$/);
+      if (repoM) {
+        const fullName = `${decodeURIComponent(repoM[1])}/${decodeURIComponent(repoM[2])}`;
+        const sub = repoM[3] || "";
+        const repoObj = fakeState.repos.get(fullName);
+
+        if (sub === "" && method === "GET") {
+          if (!repoObj) return makeJsonResp({ message: "Not Found" }, 404);
+          if (repoObj.private && !headers.Authorization) return makeJsonResp({ message: "Not Found" }, 404);
+          return makeJsonResp(repoObj);
+        }
+        if (sub === "/topics" && method === "PUT") {
+          if (repoObj) repoObj.topics = body.names;
+          return makeJsonResp({ names: body.names });
+        }
+        const refGetM = sub.match(/^\/git\/ref\/heads\/(.+)$/);
+        if (refGetM && method === "GET") {
+          const b = decodeURIComponent(refGetM[1]);
+          if (fullName.endsWith("/fork-wait-test") && fakeState.forkReadyCounter < 2) {
+            fakeState.forkReadyCounter++;
+            return makeJsonResp({ message: "Not Found" }, 404);
+          }
+          const sha = fakeState.refs.get(`${fullName}:${b}`);
+          if (!sha) return makeJsonResp({ message: "Not Found" }, 404);
+          const etag = fakeState.etags.get(`${fullName}:${b}`) || `"etag-${sha}"`;
+          if (headers["If-None-Match"] === etag) return makeJsonResp(null, 304, { ETag: etag });
+          return makeJsonResp({ ref: `refs/heads/${b}`, object: { sha } }, 200, { ETag: etag });
+        }
+        if (sub === "/git/refs" && method === "POST") {
+          const b = body.ref.replace(/^refs\/heads\//, "");
+          fakeState.refs.set(`${fullName}:${b}`, body.sha);
+          return makeJsonResp({ ref: body.ref, object: { sha: body.sha } }, 201);
+        }
+        const refPatchM = sub.match(/^\/git\/refs\/heads\/(.+)$/);
+        if (refPatchM && method === "PATCH") {
+          const b = decodeURIComponent(refPatchM[1]);
+          if (fakeState.forceNonFastForwardOnce) {
+            fakeState.forceNonFastForwardOnce = false;
+            return makeJsonResp({ message: "Update is not a fast forward" }, 422);
+          }
+          fakeState.refs.set(`${fullName}:${b}`, body.sha);
+          fakeState.etags.set(`${fullName}:${b}`, `"etag-${body.sha}"`);
+          return makeJsonResp({ ref: `refs/heads/${b}`, object: { sha: body.sha } });
+        }
+        const commitGetM = sub.match(/^\/git\/commits\/([^/]+)$/);
+        if (commitGetM && method === "GET") {
+          const c = fakeState.commits.get(commitGetM[1]);
+          return c ? makeJsonResp(c) : makeJsonResp({ message: "Not Found" }, 404);
+        }
+        const treeGetM = sub.match(/^\/git\/trees\/([^/]+)$/);
+        if (treeGetM && method === "GET") {
+          const entries = fakeState.trees.get(treeGetM[1]) || [];
+          return makeJsonResp({ sha: treeGetM[1], tree: entries, truncated: false });
+        }
+        if (sub === "/git/trees" && method === "POST") {
+          const baseEntries = (fakeState.trees.get(body.base_tree) || []).map(x => ({ ...x }));
+          const map = new Map(baseEntries.map(e => [e.path, e]));
+          for (const item of body.tree) {
+            if (item.sha === null) {
+              map.delete(item.path);
+            } else {
+              const sha = spInert.computeGitBlobSha1(item.content);
+              fakeState.blobs.set(sha, item.content);
+              map.set(item.path, { path: item.path, mode: "100644", type: "blob", sha, size: Buffer.byteLength(item.content, "utf8") });
+            }
+          }
+          const newTreeSha = `tree_${fakeState.seq++}`;
+          fakeState.trees.set(newTreeSha, Array.from(map.values()));
+          return makeJsonResp({ sha: newTreeSha }, 201);
+        }
+        if (sub === "/git/commits" && method === "POST") {
+          const newSha = `commit_${fakeState.seq++}`;
+          const entries = fakeState.trees.get(body.tree) || [];
+          const filesObj = {};
+          entries.forEach(e => { filesObj[e.path] = fakeState.blobs.get(e.sha) || ""; });
+          fakeState.commits.set(newSha, {
+            sha: newSha,
+            tree: { sha: body.tree },
+            message: body.message,
+            parents: body.parents || [],
+            author: { name: fakeState.user.login, date: new Date().toISOString() },
+            files: filesObj
+          });
+          return makeJsonResp({ sha: newSha }, 201);
+        }
+        const blobGetM = sub.match(/^\/git\/blobs\/([^/]+)$/);
+        if (blobGetM && method === "GET") {
+          const txt = fakeState.blobs.get(blobGetM[1]);
+          if (typeof txt !== "string") return makeJsonResp({ message: "Not Found" }, 404);
+          return makeJsonResp({ sha: blobGetM[1], encoding: "base64", content: Buffer.from(txt, "utf8").toString("base64") });
+        }
+        if (sub === "/commits" && method === "GET") {
+          const list = Array.from(fakeState.commits.values()).reverse().map(c => ({
+            sha: c.sha,
+            commit: { message: c.message, author: c.author },
+            author: { login: fakeState.user.login, avatar_url: fakeState.user.avatar_url }
+          }));
+          return makeJsonResp(list);
+        }
+        const contentsM = sub.match(/^\/contents\/(.+)$/);
+        if (contentsM && method === "GET") {
+          const fp = decodeURIComponent(contentsM[1]);
+          const ref = u.searchParams.get("ref");
+          const c = fakeState.commits.get(ref);
+          const txt = c && c.files ? c.files[fp] : null;
+          if (typeof txt !== "string") return makeJsonResp({ message: "Not Found" }, 404);
+          return makeJsonResp({ encoding: "base64", content: Buffer.from(txt, "utf8").toString("base64") });
+        }
+        if (sub === "/collaborators" && method === "GET") {
+          return makeJsonResp(fakeState.collaborators.get(fullName) || [{ login: fakeState.user.login, avatar_url: fakeState.user.avatar_url }]);
+        }
+        const colM = sub.match(/^\/collaborators\/([^/]+)$/);
+        if (colM && method === "PUT") {
+          const targetU = decodeURIComponent(colM[1]);
+          if (targetU === "limit_reached_user") {
+            return makeJsonResp({ message: "Validation Failed", errors: [{ message: "You have exceeded the limit of 50 repository invitations per 24 hours" }] }, 422);
+          }
+          fakeState.invitations.push({ id: fakeState.seq++, invitee: { login: targetU } });
+          return makeJsonResp({ id: fakeState.seq }, 201);
+        }
+        if (colM && method === "DELETE") {
+          const targetU = decodeURIComponent(colM[1]);
+          const cur = (fakeState.collaborators.get(fullName) || []).filter(c => c.login !== targetU);
+          fakeState.collaborators.set(fullName, cur);
+          return makeJsonResp(null, 204);
+        }
+        if (sub === "/invitations" && method === "GET") return makeJsonResp(fakeState.invitations);
+        const delInvM = sub.match(/^\/invitations\/(\d+)$/);
+        if (delInvM && method === "DELETE") {
+          const id = Number(delInvM[1]);
+          fakeState.invitations = fakeState.invitations.filter(i => i.id !== id);
+          return makeJsonResp(null, 204);
+        }
+        if (sub === "/forks" && method === "POST") {
+          const forkFull = `${fakeState.user.login}/fork-wait-test`;
+          const baseHead = fakeState.refs.get(`${fullName}:main`);
+          const baseCommit = fakeState.commits.get(baseHead);
+          seedFakeRepo(forkFull, baseCommit ? baseCommit.files : {}, { isPrivate: false });
+          return makeJsonResp({ name: "fork-wait-test", owner: { login: fakeState.user.login }, default_branch: "main" }, 202);
+        }
+        if (sub === "/pulls" && method === "POST") {
+          const prNum = fakeState.pulls.length + 1;
+          const branch = body.head.split(":")[1];
+          const forkOwner = body.head.split(":")[0];
+          const forkHeadSha = fakeState.refs.get(`${forkOwner}/fork-wait-test:${branch}`);
+          const pr = {
+            number: prNum,
+            title: body.title,
+            user: { login: fakeState.user.login, avatar_url: fakeState.user.avatar_url },
+            created_at: new Date().toISOString(),
+            head: { sha: forkHeadSha, repo: { name: "fork-wait-test", owner: { login: forkOwner } } },
+            mergeable: true,
+            state: "open"
+          };
+          fakeState.pulls.push(pr);
+          return makeJsonResp(pr, 201);
+        }
+        if (sub === "/pulls" && method === "GET") return makeJsonResp(fakeState.pulls.filter(x => x.state === "open"));
+        const prM = sub.match(/^\/pulls\/(\d+)$/);
+        if (prM && method === "GET") return makeJsonResp(fakeState.pulls.find(x => x.number === Number(prM[1])) || null);
+        if (prM && method === "PATCH") {
+          const pr = fakeState.pulls.find(x => x.number === Number(prM[1]));
+          if (pr) pr.state = body.state;
+          return makeJsonResp(pr);
+        }
+        const prFilesM = sub.match(/^\/pulls\/(\d+)\/files$/);
+        if (prFilesM && method === "GET") {
+          const pr = fakeState.pulls.find(x => x.number === Number(prFilesM[1]));
+          const c = pr && fakeState.commits.get(pr.head.sha);
+          const files = c ? Object.keys(c.files).map(filename => ({ filename })) : [];
+          return makeJsonResp(files);
+        }
+        const prMergeM = sub.match(/^\/pulls\/(\d+)\/merge$/);
+        if (prMergeM && method === "PUT") {
+          const pr = fakeState.pulls.find(x => x.number === Number(prMergeM[1]));
+          if (pr && pr.mergeable === false) return makeJsonResp({ message: "Pull Request is not mergeable" }, 405);
+          if (pr) pr.state = "closed";
+          return makeJsonResp({ merged: true });
+        }
+      }
+      return makeJsonResp({ message: `Unhandled mock route: ${method} ${p}` }, 404);
+    };
+
+    const spacesIdb = createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] });
+    const spVm = bootSpacesSandbox({
+      mockIdb: spacesIdb,
+      fetchFn: mockFetch,
+      testConfig: {
+        enabled: true,
+        clientId: "Ov23li6YBCBkquBUgdR1",
+        apiBaseUrl: "http://127.0.0.1:9999",
+        relayUrl: "http://127.0.0.1:8787",
+        rawBaseUrl: "http://127.0.0.1:9999/raw",
+        pollIntervalMs: 20,
+        pushDebounceMs: 10,
+        forkRetryDelayMs: 5
+      }
+    });
+    for (let i = 0; i < 60 && !spVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const sp = spVm.sb.window.__claritySpaces;
+
+    // A. Device-flow Auth (relay polling + IDB secrets store + never in localStorage)
+    const challenge = await sp.deviceFlowAuth.startDeviceFlow({ publicOnly: false });
+    const authAccount = await sp.deviceFlowAuth.pollDeviceFlow(challenge, { publicOnly: false });
+    const authStoredOnlyInIdbOk =
+      challenge.userCode === "ABCD-1234" &&
+      authAccount.login === "Akifulutas" &&
+      spacesIdb.backing.stores.has("secrets") &&
+      spacesIdb.backing.stores.get("secrets").get("github_auth")?.value?.token === "gho_fake_unit_token_001" &&
+      !JSON.stringify(spVm.lsData).includes("gho_fake_unit_token_001");
+
+    // B. Share folder as Space -> D11 collision -> 3-req atomic commit + 429 backoff + ETag 304
+    const localFld = spVm.sb.createFolder("Physiology 1", { select: true });
+    const nCardio = spVm.sb.createNote(localFld.id, { title: "Cardiac Cycle", content: "---\ntitle: Cardiac Cycle\ntype: lecture-notes\nstatus: draft\n---\n\n# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n", select: true });
+    const sharedFld = await sp.spaceSync.shareFolderAsSpace(localFld.id, { name: "Physiology 1", visibility: "private", language: "en" });
+    const repoCreatedName = sharedFld.sharedSpace.repo;
+    const head1 = await sp.githubClient.getBranchHead("Akifulutas", repoCreatedName, "main", { useEtag: true });
+    const head2 = await sp.githubClient.getBranchHead("Akifulutas", repoCreatedName, "main", { useEtag: true });
+    const shareAndEtagOk =
+      repoCreatedName === "physiology-1-2" &&
+      fakeState.repos.get("Akifulutas/physiology-1-2")?.topics?.includes("claritypad-space") &&
+      sharedFld.sharedSpace.role === "owner" &&
+      spacesIdb.backing.stores.get("sharedBase").size >= 1 &&
+      head1.notModified === false &&
+      head2.notModified === true &&
+      spVm.fetchCalls.some(c => c.headers["X-GitHub-Api-Version"] === "2022-11-28");
+
+    // C. Pull clean 3-way merge + Conflict sibling (ZERO <<<<<<< markers) + Resolve + Restore history
+    const remoteFullName = `Akifulutas/${repoCreatedName}`;
+    const origSha = fakeState.refs.get(`${remoteFullName}:main`);
+    const origFiles = { ...fakeState.commits.get(origSha).files };
+    // Non-overlapping remote edit (append Sources) while local edits Systole line -> clean 3-way merge!
+    spVm.sb.saveNoteContent(nCardio.id, "---\ntitle: Cardiac Cycle\ntype: lecture-notes\nstatus: draft\n---\n\n# Cardiac Cycle\n\nSystole pumps blood strongly.\n\nDiastole fills chambers.\n");
+    const remoteCleanText = "---\ntitle: Cardiac Cycle\ntype: lecture-notes\nstatus: draft\n---\n\n# Cardiac Cycle\n\nSystole pumps blood.\n\nDiastole fills chambers.\n\n## Sources\n- Lecture 1\n";
+    seedFakeRepo(remoteFullName, { ...origFiles, "cardiac-cycle.md": remoteCleanText }, { isPrivate: true });
+    const pullCleanRes = await sp.spaceSync.pullSpace(sharedFld.id, { silent: true });
+    const mergedCleanContent = spVm.sb.getNoteContent(nCardio.id);
+    const cleanMergeOk =
+      pullCleanRes.pulled === true &&
+      pullCleanRes.conflictCreated === false &&
+      mergedCleanContent.includes("Systole pumps blood strongly.") &&
+      mergedCleanContent.includes("## Sources");
+
+    // Push merged content with forced non-FF 422 -> auto pull + retry succeeds + INDEX.md updated!
+    fakeState.forceNonFastForwardOnce = true;
+    const pushRetryRes = await sp.spaceSync.pushSpace(sharedFld.id, { silent: true });
+    const pushedCommit = fakeState.commits.get(pushRetryRes.sha);
+    const pushRetryAndIndexOk =
+      pushRetryRes.pushed === true &&
+      Boolean(pushedCommit && pushedCommit.files["INDEX.md"] && pushedCommit.files["INDEX.md"].includes("cardiac-cycle.md"));
+
+    // Conflicting edit on SAME line -> remote kept + sibling "(my version, YYYY-MM-DD)" + status attention + zero <<<<<<<
+    const baseAfterPush = spVm.sb.getNoteContent(nCardio.id);
+    spVm.sb.saveNoteContent(nCardio.id, baseAfterPush.replace("Systole pumps blood strongly.", "Systole LOCAL version."));
+    const remoteConflictText = baseAfterPush.replace("Systole pumps blood strongly.", "Systole REMOTE version.");
+    seedFakeRepo(remoteFullName, { ...pushedCommit.files, "cardiac-cycle.md": remoteConflictText }, { isPrivate: true });
+    const pullConflictRes = await sp.spaceSync.pullSpace(sharedFld.id, { silent: true });
+    const wsAfterConflict = spVm.sb.getWorkspaceState();
+    const sibNote = wsAfterConflict.notes.find(n => n.folderId === sharedFld.id && n.isConflictLocalCopy === true);
+    const origAfterConflict = wsAfterConflict.notes.find(n => n.id === nCardio.id);
+    // Calling pullSpace again while up-to-date must preserve status === "attention"
+    await sp.spaceSync.pullSpace(sharedFld.id, { silent: true });
+    const statusStillAttention = spVm.sb.getWorkspaceState().folders.find(f => f.id === sharedFld.id).sharedSpace.status === "attention";
+    const conflictSiblingOk =
+      pullConflictRes.conflictCreated === true &&
+      Boolean(sibNote && sibNote.title.includes("(my version,")) &&
+      spVm.sb.getNoteContent(origAfterConflict.id).includes("Systole REMOTE version.") &&
+      spVm.sb.getNoteContent(sibNote.id).includes("Systole LOCAL version.") &&
+      !spVm.sb.getNoteContent(origAfterConflict.id).includes("<<<<<<<") &&
+      !spVm.sb.getNoteContent(sibNote.id).includes("<<<<<<<") &&
+      statusStillAttention;
+
+    // Resolve conflict ("mine") -> restores local text, removes sibling, clears "attention"
+    await sp.spaceSync.resolveConflict(origAfterConflict.id, "mine");
+    const afterResolveOk =
+      spVm.sb.getNoteContent(origAfterConflict.id).includes("Systole LOCAL version.") &&
+      !spVm.sb.getWorkspaceState().notes.some(n => n.isConflictLocalCopy) &&
+      spVm.sb.getWorkspaceState().folders.find(f => f.id === sharedFld.id).sharedSpace.status === "synced";
+
+    // Version history + 1-click Restore creates a new commit
+    const histList = await sp.spaceSync.fetchNoteHistory(nCardio.id);
+    const restoredText = await sp.spaceSync.restoreNoteVersion(nCardio.id, origSha);
+    const latestAfterRestore = fakeState.commits.get(fakeState.refs.get(`${remoteFullName}:main`));
+    const historyRestoreOk =
+      histList.length >= 2 &&
+      restoredText.includes("Systole pumps blood.\n") &&
+      latestAfterRestore.message.startsWith("Restore ");
+
+    // Public read-only join without account + private invitation acceptance
+    const pubCommitSha = seedFakeRepo("PublicProf/neuro-101", {
+      ".claritypad/space.json": sp.buildSpaceJson("Neuro 101", "en"),
+      "synapses.md": "# Synapses\n\nChemical transmission across synaptic cleft.\n"
+    }, { isPrivate: false, perms: null });
+    await sp.deviceFlowAuth.signOut();
+    const pubPreview = await sp.spaceSync.inspectSpaceTarget({ provider: "github", owner: "PublicProf", repo: "neuro-101", notePath: null });
+    const pubJoinedFld = await sp.spaceSync.joinSpaceFromPreview(pubPreview, { acceptInvitation: false });
+    const publicJoinOk =
+      pubPreview.derivedRole === "reader" &&
+      pubJoinedFld.sharedSpace.role === "reader" &&
+      spVm.sb.getWorkspaceState().notes.some(n => n.folderId === pubJoinedFld.id && n.remote && n.remote.path === "synapses.md") &&
+      spVm.fetchCalls.some(c => c.url.includes(`/raw/PublicProf/neuro-101/${pubCommitSha}/synapses.md`));
+
+    // Sign back in via PAT -> pending invitation accept
+    await sp.deviceFlowAuth.signInWithPat("ghp_pat_test_002");
+    seedFakeRepo("LabPartner/anatomy-2", { "bones.md": "# Bones\n\nFemur anatomy.\n" }, { isPrivate: true, perms: { admin: false, push: false, pull: false } });
+    fakeState.userInvitations.push({ id: 77, repository: { full_name: "LabPartner/anatomy-2" } });
+    const invPreview = await sp.spaceSync.inspectSpaceTarget({ provider: "github", owner: "LabPartner", repo: "anatomy-2", notePath: null });
+    const invJoinedFld = await sp.spaceSync.joinSpaceFromPreview(invPreview, { acceptInvitation: true });
+    const inviteAcceptOk =
+      invPreview.derivedRole === "invited" &&
+      invJoinedFld.sharedSpace.role === "editor" &&
+      fakeState.userInvitations.length === 0;
+
+    test("Phase 1 Web MVP: Device Flow + IDB secrets, D11 share + 3-req atomic commit + 429/ETag304, clean diff3 + conflict sibling (no <<<<<<<) + resolve, history restore, public raw join & invite accept",
+      authStoredOnlyInIdbOk && shareAndEtagOk && cleanMergeOk && pushRetryAndIndexOk && conflictSiblingOk && afterResolveOk && historyRestoreOk && publicJoinOk && inviteAcceptOk,
+      `auth=${authStoredOnlyInIdbOk}, share=${shareAndEtagOk}, cleanMerge=${cleanMergeOk}, pushRetry=${pushRetryAndIndexOk}, conflict=${conflictSiblingOk}, resolve=${afterResolveOk}, hist=${historyRestoreOk}, pubJoin=${publicJoinOk}, inv=${inviteAcceptOk}`
+    );
+
+    // D. Phase 3: Contributor Fork (HTTP 202 readiness retry) + Branch + PR, Editor Review Accept/Decline/OutOfDate Separate, People + 50/day error, Account-less Export + Drop suggestion file
+    const contribNote = spVm.sb.getWorkspaceState().notes.find(n => n.folderId === pubJoinedFld.id);
+    spVm.sb.saveNoteContent(contribNote.id, "# Synapses\n\nUpdated neurotransmitter release steps.\n");
+    const sugCreated = await sp.spaceSync.submitContributorSuggestion(contribNote.id, "Clarify vesicle fusion");
+    const forkBranchOk =
+      fakeState.forkReadyCounter === 2 &&
+      /^claritypad\/Akifulutas\/synapses-\d{8}$/.test(sugCreated.branchName) &&
+      fakeState.pulls.length === 1;
+
+    // Editor review & out-of-date fallback as separate note + decline
+    fakeState.pulls[0].mergeable = false;
+    const sugList = await sp.spaceSync.listSpaceSuggestions(pubJoinedFld.id);
+    const sugDetails = await sp.spaceSync.loadSuggestionDiffDetails(pubJoinedFld.id, sugList[0]);
+    let outOfDateCaught = false;
+    try { await sp.spaceSync.acceptSuggestion(pubJoinedFld.id, sugDetails, false); } catch (e) { outOfDateCaught = e && e.code === "suggestion_out_of_date"; }
+    // Give owner role on pubJoinedFld to test separate-note push & people invite 50/day
+    const livePubFld = spVm.sb.getWorkspaceState().folders.find(f => f.id === pubJoinedFld.id);
+    const actualShared = spVm.sb.window.__claritySpaces.runtime;
+    // Direct People + 50/day limit error test on owned sharedFld
+    let limitErrPlain = "";
+    try { await sp.spaceSync.inviteSpacePerson(sharedFld.id, "limit_reached_user"); } catch (e) { limitErrPlain = e.message; }
+    await sp.spaceSync.inviteSpacePerson(sharedFld.id, "colleague_1");
+    const peopleData = await sp.spaceSync.listSpacePeople(sharedFld.id);
+    const peopleAnd50LimitOk =
+      limitErrPlain.includes("50") &&
+      !gitJargonRe.test(limitErrPlain) &&
+      peopleData.invitations.some(i => i.invitee && i.invitee.login === "colleague_1");
+
+    // Account-less Export suggestion file (unknown frontmatter preserved) + Drop on space -> review -> accept!
+    spVm.sb.saveNoteContent(nCardio.id, "---\ntitle: Cardiac Cycle\ntype: exam-analysis\ncustom_tag: Cardiology\n---\n\n# Cardiac Cycle\n\nExported guest revision.\n");
+    const exportedSug = await sp.spaceSync.buildSuggestionExportFile(nCardio.id, "Guest fix");
+    const droppedParsed = sp.spaceSync.parseDroppedSuggestionFile(exportedSug.filename, exportedSug.content, sharedFld.id);
+    const droppedDetails = await sp.spaceSync.loadSuggestionDiffDetails(droppedParsed.folderId, droppedParsed.suggestion);
+    await sp.spaceSync.acceptSuggestion(droppedParsed.folderId, droppedDetails, false);
+    const afterGuestAccept = spVm.sb.getNoteContent(nCardio.id);
+    const guestSuggestionOk =
+      exportedSug.content.includes(`suggestion_for: Akifulutas/${repoCreatedName}/cardiac-cycle.md`) &&
+      exportedSug.content.includes("custom_tag: Cardiology") &&
+      droppedParsed.suggestion.source === "file" &&
+      !afterGuestAccept.includes("suggestion_for:") &&
+      afterGuestAccept.includes("custom_tag: Cardiology") &&
+      afterGuestAccept.includes("Exported guest revision.");
+
+    test("Phase 3 Web: Contributor fork (HTTP 202 retry) + branch + PR, Editor review/out-of-date conflict, People + plain 50/day error, and Account-less Export/Drop suggestion file",
+      forkBranchOk && sugDetails.outOfDate === true && outOfDateCaught && peopleAnd50LimitOk && guestSuggestionOk,
+      `fork=${forkBranchOk}, outOfDate=${outOfDateCaught}, people=${peopleAnd50LimitOk}, guest=${guestSuggestionOk}`
+    );
+
+    // E. Phase 4: Copy for AI pack + >150k token warning, Prompts menu, Paste AI output frontmatter detection, Local folder link external changes
+    const aiPackSmall = await sp.spaceSync.buildCopyForAiPack(sharedFld.id, null);
+    const hugeNote = spVm.sb.createNote(sharedFld.id, { title: "Huge Review", content: "# Huge\n\n" + "word ".repeat(130000), select: false });
+    const aiPackLarge = await sp.spaceSync.buildCopyForAiPack(sharedFld.id, null);
+    const promptsList = sp.spaceSync.getPromptsForSpace(sharedFld.id);
+    const pastedNote = sp.spaceSync.createNoteFromAiOutput(sharedFld.id, "---\ntitle: Renal Synthesis\ntype: summary\nstatus: needs-review\n---\n\n# Renal Synthesis\n\nGFR formula.\n");
+
+    // Mock FileSystemDirectoryHandle for local folder link & external change detection (ignores .DS_Store & .swp)
+    const mockDisk = new Map();
+    const makeMockDirHandle = () => ({
+      kind: "directory",
+      getDirectoryHandle: async () => makeMockDirHandle(),
+      getFileHandle: async (name) => ({
+        kind: "file",
+        name,
+        createWritable: async () => ({
+          write: async (txt) => { mockDisk.set(name, txt); },
+          close: async () => {}
+        })
+      }),
+      values: async function* () {
+        for (const [name, txt] of mockDisk.entries()) {
+          yield { kind: "file", name, getFile: async () => ({ size: Buffer.byteLength(txt, "utf8"), text: async () => txt }) };
+        }
+      }
+    });
+    await sp.spaceSync.linkSpaceToLocalFolder(sharedFld.id, makeMockDirHandle());
+    mockDisk.set(".DS_Store", "junk");
+    mockDisk.set("draft.md.swp", "swap");
+    mockDisk.set("agent-note.md", "# Agent Note\n\nAdded outside ClarityPad.\n");
+    const extChanges = await sp.spaceSync.scanLinkedLocalFolder(sharedFld.id);
+    const phase4Ok =
+      aiPackSmall.text.includes("AGENTS.md") &&
+      aiPackSmall.text.includes("INDEX.md") &&
+      aiPackSmall.exceedsRecommendedLimit === false &&
+      aiPackLarge.exceedsRecommendedLimit === true &&
+      aiPackLarge.estimatedTokens > 150000 &&
+      promptsList.length === 4 &&
+      Boolean(pastedNote && pastedNote.title === "Renal Synthesis" && pastedNote.remote && pastedNote.remote.path === "renal-synthesis.md") &&
+      extChanges.length === 1 &&
+      extChanges[0].path === "agent-note.md" &&
+      Boolean(hugeNote);
+
+    test("Phase 4 Web: Copy for AI pack + >150k token warning, Prompts menu, Paste AI output frontmatter detection, and Local folder external-edit detection (ignoring .DS_Store/.swp)",
+      phase4Ok,
+      `smallTok=${aiPackSmall?.estimatedTokens}, largeTok=${aiPackLarge?.estimatedTokens}, prompts=${promptsList.length}, pasted=${pastedNote?.title}, ext=${extChanges.map(x => x.path).join(",")}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);
