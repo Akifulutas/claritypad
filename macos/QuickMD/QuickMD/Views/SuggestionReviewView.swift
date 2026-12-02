@@ -334,3 +334,153 @@ struct SuggestionReviewView: View {
         }
     }
 }
+
+/// Lightweight folder suggestions picker opened from Column 1's `Review Suggestions (N)` action (§4.4 removed suggestions from Share dialog).
+struct FolderSuggestionsSheet: View {
+    let folderId: String
+    var onShowToast: ((String) -> Void)? = nil
+
+    @ObservedObject private var store = LibraryStore.shared
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var isLoading: Bool = false
+    @State private var errorText: String?
+    @State private var activeReviewSuggestion: SpaceSuggestion?
+
+    private var palette: ClarityGlassPalette {
+        ClarityGlassPalette.resolve(colorScheme: colorScheme)
+    }
+
+    private var suggestions: [SpaceSuggestion] {
+        store.spaceSuggestions[folderId] ?? []
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "tray.full")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(palette.folderBlue)
+                Text(l10n[.tabSuggestions])
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Button {
+                    Task { await reload() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(isLoading)
+
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
+            Divider().overlay(palette.border)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let errorText {
+                        Text(errorText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.destructive)
+                    }
+
+                    if isLoading && suggestions.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(l10n[.loadingSuggestions])
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.textMuted)
+                        }
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity)
+                    } else if suggestions.isEmpty {
+                        Text(l10n[.noOpenSuggestions])
+                            .font(.system(size: 13))
+                            .foregroundStyle(palette.textMuted)
+                            .padding(.vertical, 28)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        ForEach(suggestions) { suggestion in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(suggestion.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(palette.textPrimary)
+                                        .lineLimit(1)
+
+                                    HStack(spacing: 6) {
+                                        Text("@\(suggestion.authorLogin)")
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(palette.textSecondary)
+                                        Text("·")
+                                            .foregroundStyle(palette.textMuted)
+                                        Text(l10n.relativeTimestamp(suggestion.createdAt))
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(palette.textMuted)
+                                    }
+                                }
+                                Spacer()
+                                Button(l10n[.reviewSuggestion]) {
+                                    activeReviewSuggestion = suggestion
+                                }
+                                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(palette.glassPanel, in: .rect(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(palette.border, lineWidth: 0.75)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+
+            Divider().overlay(palette.border)
+
+            HStack {
+                Spacer()
+                Button(l10n[.done]) { dismiss() }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 500, height: 420)
+        .background(palette.canvas)
+        .onAppear {
+            Task { await reload() }
+        }
+        .sheet(item: $activeReviewSuggestion) { suggestion in
+            SuggestionReviewView(folderId: folderId, suggestion: suggestion, onShowToast: onShowToast)
+        }
+    }
+
+    private func reload() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorText = nil
+        do {
+            _ = try await store.refreshSpaceSuggestions(folderId: folderId)
+        } catch {
+            errorText = error.localizedDescription
+        }
+        isLoading = false
+    }
+}

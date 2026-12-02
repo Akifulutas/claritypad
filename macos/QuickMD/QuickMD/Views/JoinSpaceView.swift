@@ -14,7 +14,6 @@ struct JoinSpaceView: View {
     @State private var selectedPreviewNotePath: String?
     @State private var isJoining: Bool = false
     @State private var joinError: String?
-    @State private var copiedUsername: Bool = false
 
     private var palette: ClarityGlassPalette {
         ClarityGlassPalette.resolve(colorScheme: colorScheme)
@@ -49,6 +48,7 @@ struct JoinSpaceView: View {
                 inputDraft = target.fullName
             }
             selectFirstPreviewNoteIfNeeded()
+            startPollingIfWaitingOnRequest()
         }
         .onChange(of: store.pendingSpaceJoinTarget) { newTarget in
             if let newTarget {
@@ -57,6 +57,15 @@ struct JoinSpaceView: View {
         }
         .onChange(of: store.pendingSpaceJoinPreview?.target.fullName) { _ in
             selectFirstPreviewNoteIfNeeded()
+            startPollingIfWaitingOnRequest()
+        }
+        .onChange(of: store.lastAutoJoinedFolderId) { joinedId in
+            if joinedId != nil {
+                onShowToast?(l10n[.youreInToast])
+            }
+        }
+        .onDisappear {
+            store.stopPendingInvitationPolling()
         }
     }
 
@@ -240,17 +249,34 @@ struct JoinSpaceView: View {
                 }
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
                 .disabled(isJoining)
-            } else if preview.pendingInvitation != nil {
-                Button {
-                    Task { await performJoin(preview: preview, acceptInvitation: true) }
-                } label: {
-                    HStack(spacing: 6) {
-                        if isJoining { ProgressView().controlSize(.mini) }
-                        Text(l10n[.acceptInvitation])
+            } else if let invitation = preview.pendingInvitation {
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await performJoin(preview: preview, acceptInvitation: true) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isJoining { ProgressView().controlSize(.mini) }
+                            Text(l10n[.acceptInvitation])
+                        }
                     }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                    .disabled(isJoining)
+
+                    Button(l10n[.declineInvitation]) {
+                        Task {
+                            isJoining = true
+                            do {
+                                try await store.declinePendingInvitation(invitation)
+                                await reinspectCurrentTarget()
+                            } catch {
+                                joinError = error.localizedDescription
+                            }
+                            isJoining = false
+                        }
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 32))
+                    .disabled(isJoining)
                 }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
-                .disabled(isJoining)
             } else if preview.role != .noAccess {
                 if !store.isSignedInToGitHub && preview.visibility == .public {
                     Button(l10n[.signIn]) {
@@ -278,48 +304,91 @@ struct JoinSpaceView: View {
         VStack(spacing: 14) {
             Spacer()
 
-            VStack(spacing: 12) {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(palette.folderBlue)
+            VStack(spacing: 14) {
+                ownerAvatarBadge(ownerLogin: preview.target.owner)
 
-                Text(l10n[.privateAccessRequired])
+                Text(l10n.needAccessToFolder(preview.displayName))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
+                    .multilineTextAlignment(.center)
 
-                if let login = store.githubAccount?.login {
-                    Text(l10n.askOwnerToAdd(login))
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.textSecondary)
-                        .multilineTextAlignment(.center)
+                Text("@\(preview.target.owner)")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(palette.textMuted)
 
-                    HStack(spacing: 8) {
-                        Button(copiedUsername ? l10n[.usernameCopied] : l10n[.copyUsername]) {
-                            _ = DocumentClipboard.write(plain: "@\(login)", rtf: nil)
-                            copiedUsername = true
-                            onShowToast?(l10n[.usernameCopied])
+                if let account = store.githubAccount {
+                    let requestLink = preview.target.webRequestAccessURLString(requesterLogin: account.login)
+                    let requestMessage = SpaceTemplates.localizedRequestAccessMessage(
+                        owner: "@\(preview.target.owner)",
+                        folderName: preview.displayName,
+                        requestURL: requestLink,
+                        language: l10n.language
+                    )
+                    let hasRequested = store.hasRequestedAccess(owner: preview.target.owner, repo: preview.target.repo)
+
+                    ShareViaPickerButton(
+                        title: l10n[.requestAccess],
+                        systemImage: "paperplane.fill",
+                        palette: palette,
+                        isProminent: true,
+                        height: 32,
+                        makeShareItems: { [requestMessage] },
+                        onPresented: {
+                            store.markAccessRequested(owner: preview.target.owner, repo: preview.target.repo)
+                            store.noteSelfCopiedInviteText(requestMessage)
+                            store.startPendingInvitationPolling()
+                        },
+                        onFallbackCopy: {
+                            _ = DocumentClipboard.write(plain: requestMessage, rtf: nil)
+                            onShowToast?(l10n[.linkCopied])
                         }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+                    )
 
-                        Button(l10n[.retry]) {
-                            Task { await reinspectCurrentTarget() }
+                    if hasRequested {
+                        HStack(spacing: 7) {
+                            ProgressView().controlSize(.mini)
+                            Text(l10n[.requestAccessWaitingNote])
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.textSecondary)
+                                .multilineTextAlignment(.center)
                         }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
+                        .padding(.top, 2)
                     }
+
+                    HStack(spacing: 14) {
+                        Button(l10n[.retry]) {
+                            Task {
+                                _ = await store.refreshMyPendingInvitations(autoAcceptRequested: true)
+                                await reinspectCurrentTarget()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.accentText)
+
+                        Button(l10n[.signInWithAnotherAccount]) {
+                            store.signOutGitHub()
+                            store.requestSignIn(for: .join(target: preview.target))
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                    }
+                    .padding(.top, 2)
                 } else {
                     Text(l10n[.signInToCheckAccess])
                         .font(.system(size: 13))
                         .foregroundStyle(palette.textSecondary)
                         .multilineTextAlignment(.center)
 
-                    Button(l10n[.signInWithGitHub]) {
+                    Button(l10n[.continueGitHub]) {
                         store.requestSignIn(for: .join(target: preview.target))
                     }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
                 }
             }
             .padding(26)
-            .frame(maxWidth: 420)
+            .frame(maxWidth: 440)
             .background(palette.glassSurface, in: .rect(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -330,6 +399,44 @@ struct JoinSpaceView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func startPollingIfWaitingOnRequest() {
+        guard store.isSignedInToGitHub,
+              let preview = store.pendingSpaceJoinPreview,
+              store.hasRequestedAccess(owner: preview.target.owner, repo: preview.target.repo) else {
+            return
+        }
+        store.startPendingInvitationPolling()
+    }
+
+    @ViewBuilder
+    private func ownerAvatarBadge(ownerLogin: String) -> some View {
+        let fallback = Circle()
+            .fill(palette.accentSurface)
+            .frame(width: 44, height: 44)
+            .overlay {
+                Text(String(ownerLogin.prefix(2)).uppercased())
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+            }
+
+        if store.isSignedInToGitHub, let url = URL(string: "https://github.com/\(ownerLogin).png?size=88") {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: 44, height: 44)
+            .clipShape(Circle())
+            .overlay {
+                Circle().strokeBorder(palette.accentBorder, lineWidth: 1)
+            }
+        } else {
+            fallback
+        }
     }
 
     private func publicNotesPreviewSplit(_ preview: SpaceJoinPreview) -> some View {

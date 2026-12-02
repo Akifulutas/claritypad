@@ -58,6 +58,9 @@ struct LibraryFoldersColumnView: View {
     var onLeaveSharedFolder: ((String) -> Void)? = nil
     var onStopSharingFolder: ((String) -> Void)? = nil
     var onJoinSpace: (() -> Void)? = nil
+    var pendingInvitations: [SpaceInvitation] = []
+    var onAcceptInvitation: ((SpaceInvitation) -> Void)? = nil
+    var onDeclineInvitation: ((SpaceInvitation) -> Void)? = nil
     var githubAccount: GitHubAccountSession? = nil
     var onSignIn: (() -> Void)? = nil
     var onManageGitHubAccount: (() -> Void)? = nil
@@ -105,7 +108,7 @@ struct LibraryFoldersColumnView: View {
                         folderRow(for: folder)
                     }
 
-                    if SharedSpacesFeatureGate.isActive && !sharedFolders.isEmpty {
+                    if SharedSpacesFeatureGate.isActive && (!sharedFolders.isEmpty || !pendingInvitations.isEmpty) {
                         HStack {
                             Text(l10n.uppercased(l10n[.sharedHeader]))
                                 .font(.system(size: 10, weight: .semibold))
@@ -127,6 +130,15 @@ struct LibraryFoldersColumnView: View {
                         .padding(.horizontal, 10)
                         .padding(.top, 10)
                         .padding(.bottom, 2)
+
+                        ForEach(pendingInvitations) { invitation in
+                            PendingInvitationRowView(
+                                invitation: invitation,
+                                palette: palette,
+                                onAccept: { onAcceptInvitation?(invitation) },
+                                onDecline: { onDeclineInvitation?(invitation) }
+                            )
+                        }
 
                         ForEach(sharedFolders) { folder in
                             folderRow(for: folder)
@@ -632,5 +644,53 @@ private struct SidebarAccountChipView: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(palette.accentText)
             }
+    }
+}
+
+private struct PendingInvitationRowView: View {
+    let invitation: SpaceInvitation
+    let palette: ClarityGlassPalette
+    let onAccept: () -> Void
+    let onDecline: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "envelope.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(palette.folderBlue)
+
+            Text(l10n.sidebarInvitationTitle(folderName: invitation.repo, owner: invitation.inviterLogin))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: onAccept) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(palette.accent)
+            }
+            .buttonStyle(.plain)
+            .help(l10n[.acceptInvitation])
+            .accessibilityLabel(l10n[.acceptInvitation])
+
+            Button(action: onDecline) {
+                Image(systemName: "xmark.circle")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .buttonStyle(.plain)
+            .help(l10n[.declineInvitation])
+            .accessibilityLabel(l10n[.declineInvitation])
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(palette.accentSurface.opacity(0.45), in: .rect(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(palette.accentBorder, lineWidth: 0.6)
+        }
     }
 }

@@ -12,7 +12,7 @@ enum ShareSpaceTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-// MARK: - Share Space Sheet (Pre-Share Wizard + Post-Share 3-Tab Sheet)
+// MARK: - Single Share Dialog (§4.4, §5.2, §5.3 — replaces wizard & tabs)
 
 struct ShareSpaceSheet: View {
     let folderId: String
@@ -24,29 +24,41 @@ struct ShareSpaceSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
 
-    // Wizard state
-    @State private var spaceName: String = ""
-    @State private var visibility: SharedSpaceVisibility = .private
-    @State private var templateLanguage: AppLanguage = ClarityL10n.shared.language
-    @State private var isCreating: Bool = false
-    @State private var wizardError: String?
+    private enum PendingDeferredAction: Equatable {
+        case shareFolder
+        case inviteInput
+        case copyLink
+        case shareVia
+        case emailInvite(String)
+    }
 
-    // Post-share tabs state
-    @State private var selectedTab: ShareSpaceTab = .link
-    @State private var copiedBadge: String?
-    @State private var isUpdatingVisibility: Bool = false
-    @State private var visibilityError: String?
-
-    // People tab state
+    // Add-people & lookup state
     @State private var inviteInput: String = ""
+    @FocusState private var isInviteFieldFocused: Bool
+    @State private var lookupTask: Task<Void, Never>?
+    @State private var isLookingUp: Bool = false
+    @State private var lookedUpProfile: GitHubUserProfile?
+    @State private var notFoundUsername: String?
+    @State private var emailLookupResult: SpaceEmailLookupResult?
+
+    // People & access state
     @State private var isLoadingPeople: Bool = false
     @State private var isInviting: Bool = false
-    @State private var peopleError: String?
+    @State private var busyRequestLogin: String?
+    @State private var actionError: String?
+    @State private var showCopyLinkFallbackOnError: Bool = false
 
-    // Suggestions tab state
-    @State private var isLoadingSuggestions: Bool = false
-    @State private var suggestionsError: String?
-    @State private var activeReviewSuggestion: SpaceSuggestion?
+    // Share / visibility / More options state
+    @State private var draftVisibility: SharedSpaceVisibility = .private
+    @State private var templateLanguage: AppLanguage = ClarityL10n.shared.language
+    @State private var isCreating: Bool = false
+    @State private var isUpdatingVisibility: Bool = false
+    @State private var showMakePublicConfirmation: Bool = false
+    @State private var showMoreOptions: Bool = false
+    @State private var copiedLinkFeedback: Bool = false
+    @State private var showInlineSignInSheet: Bool = false
+    @State private var deferredActionAfterSignIn: PendingDeferredAction?
+    @StateObject private var sharePickerAnchor = ClaritySharingServiceAnchorHolder()
 
     private var palette: ClarityGlassPalette {
         ClarityGlassPalette.resolve(colorScheme: colorScheme)
@@ -60,12 +72,66 @@ struct ShareSpaceSheet: View {
         folder?.sharedSpace
     }
 
+    private var effectiveVisibility: SharedSpaceVisibility {
+        space?.visibility ?? draftVisibility
+    }
+
+    private var canEditPeople: Bool {
+        guard let space else { return true }
+        return space.role.canEditDirectly
+    }
+
+    private var canChangeGeneralAccess: Bool {
+        guard let space else { return true }
+        return space.role == .owner
+    }
+
+    private var accessRequests: [SpaceAccessRequest] {
+        store.pendingAccessRequests[folderId] ?? []
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if let folder, let space {
-                postShareBody(folder: folder, space: space)
-            } else if let folder {
-                preShareWizard(folder: folder)
+            if let folder {
+                dialogHeader(folder: folder)
+
+                Divider().overlay(palette.border)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if canEditPeople {
+                            inviteBarSection(folder: folder)
+                        } else if space != nil {
+                            spaceCallout(icon: "info.circle", tint: palette.textSecondary, text: l10n[.editorsOnlyPeopleNote])
+                        }
+
+                        if !accessRequests.isEmpty && canEditPeople {
+                            incomingAccessRequestsSection
+                        }
+
+                        if let actionError {
+                            errorBannerView(actionError)
+                        }
+
+                        peopleWithAccessSection
+
+                        generalAccessSection
+
+                        if space == nil && !store.hasShownFirstShareNotice {
+                            Text(l10n[.deletedNotesHistoryNotice])
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        moreOptionsDisclosure
+                    }
+                    .padding(20)
+                }
+
+                Divider().overlay(palette.border)
+
+                dialogFooter(folder: folder)
             } else {
                 VStack(spacing: 12) {
                     Text(l10n[.shareSpaceTitle])
@@ -77,622 +143,364 @@ struct ShareSpaceSheet: View {
                 .padding(24)
             }
         }
-        .frame(width: 560, height: space == nil ? 580 : 540)
+        .frame(width: 520, height: 550)
         .background(palette.canvas)
         .onAppear {
-            selectedTab = initialTab
-            if let folder {
-                spaceName = folder.name
-            }
             templateLanguage = l10n.language
-            if space != nil {
-                Task { await refreshActiveTabData() }
+            if let space {
+                draftVisibility = space.visibility
+                Task { await refreshPeopleList() }
+            }
+            if store.pendingShareRequestFolderId == folderId {
+                store.pendingShareRequestFolderId = nil
+            }
+            if initialTab == .people && canEditPeople {
+                DispatchQueue.main.async { isInviteFieldFocused = true }
             }
         }
-        .onChange(of: selectedTab) { _ in
-            Task { await refreshActiveTabData() }
+        .onDisappear {
+            lookupTask?.cancel()
         }
-        .sheet(item: $activeReviewSuggestion) { suggestion in
-            SuggestionReviewView(folderId: folderId, suggestion: suggestion)
+        .onChange(of: inviteInput) { newValue in
+            scheduleLiveLookup(for: newValue)
         }
-    }
-
-    // MARK: - Mode A: Pre-Share Wizard
-
-    private func preShareWizard(folder: LibraryFolder) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(palette.folderBlue)
-                    Text(l10n.shareDialogTitle(for: folder.name))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(palette.textPrimary)
-                }
-                Spacer()
-                Button {
-                    store.cancelGitHubDeviceSignIn()
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(palette.textMuted)
-                }
-                .buttonStyle(.plain)
-                .help(l10n[.closePreview])
+        .sheet(isPresented: $showInlineSignInSheet) {
+            GitHubSignInSheet {
+                Task { await executeDeferredActionAfterSignIn() }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-
-            Divider().overlay(palette.border)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if !store.isSignedInToGitHub {
-                        GitHubSignInView(palette: palette, showsAppIcon: false) {
-                            wizardError = nil
-                        }
-                    } else {
-                        if let account = store.githubAccount {
-                            HStack(spacing: 8) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(Color.green)
-                                    .font(.system(size: 13))
-                                Text(l10n.signedInAs(account.login))
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(palette.textPrimary)
-                                if account.isPublicOnly {
-                                    Text(l10n[.publicSpacesOnly])
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(palette.accentText)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .background(palette.accentSurface, in: Capsule())
-                                }
-                                Spacer()
-                                Button(l10n[.signOut]) {
-                                    store.signOutGitHub()
-                                }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(palette.textSecondary)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(palette.glassPanel, in: .rect(cornerRadius: 10, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(palette.border, lineWidth: 0.75)
-                            }
-                        }
-
-                        // Space name
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(l10n[.spaceNameLabel])
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.textSecondary)
-                            TextField(folder.name, text: $spaceName)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 13))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(palette.border, lineWidth: 0.75)
-                                }
-                        }
-
-                        // Visibility (Private default / Public)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(l10n[.spaceVisibilityLabel])
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.textSecondary)
-
-                            Picker(l10n[.spaceVisibilityLabel], selection: $visibility) {
-                                Text(l10n[.visibilityPrivate]).tag(SharedSpaceVisibility.private)
-                                Text(l10n[.visibilityPublic]).tag(SharedSpaceVisibility.public)
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-
-                            if visibility == .private {
-                                spaceCallout(
-                                    icon: "lock.fill",
-                                    tint: palette.accent,
-                                    text: l10n[.privateVisibilityHint]
-                                )
-                            } else {
-                                spaceCallout(
-                                    icon: "exclamationmark.triangle.fill",
-                                    tint: Color.orange,
-                                    text: l10n[.publicVisibilityWarning]
-                                )
-                            }
-                        }
-
-                        // Template language (EN / TR / DE, default = current UI language)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(l10n[.spaceLanguageLabel])
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.textSecondary)
-
-                            Picker(l10n[.spaceLanguageLabel], selection: $templateLanguage) {
-                                ForEach(AppLanguage.allCases) { lang in
-                                    Text(lang.displayName).tag(lang)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                        }
-
-                        // GDPR / Deleted-notes-stay-in-history notice
-                        spaceCallout(
-                            icon: "clock.arrow.circlepath",
-                            tint: palette.textSecondary,
-                            text: l10n[.deletedNotesHistoryNotice]
-                        )
-
-                        if let wizardError {
-                            spaceCallout(
-                                icon: "exclamationmark.circle.fill",
-                                tint: palette.destructive,
-                                text: wizardError
-                            )
-                        }
-                    }
-                }
-                .padding(20)
+        }
+        .alert(
+            l10n[.makePublicConfirmTitle],
+            isPresented: $showMakePublicConfirmation
+        ) {
+            Button(l10n[.makePublicConfirmButton], role: .destructive) {
+                confirmMakePublic()
             }
-
-            Divider().overlay(palette.border)
-
-            HStack {
-                Button(l10n[.cancel]) {
-                    store.cancelGitHubDeviceSignIn()
-                    dismiss()
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
-
-                Spacer()
-
-                if store.isSignedInToGitHub {
-                    Button {
-                        Task { await createSharedSpace() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isCreating {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-                            Text(isCreating ? l10n[.creatingSpace] : l10n[.createSpace])
-                        }
-                    }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
-                    .disabled(isCreating || spaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            Button(l10n[.cancel], role: .cancel) {}
+        } message: {
+            Text(l10n[.publicVisibilityWarning])
         }
     }
 
-    private func createSharedSpace() async {
-        guard !isCreating else { return }
-        isCreating = true
-        wizardError = nil
-        do {
-            _ = try await store.shareFolderAsSpace(
-                folderId: folderId,
-                spaceName: spaceName,
-                visibility: visibility,
-                language: templateLanguage
-            )
-            // §6.5: offer sandbox folder selection once when first space is created
-            if store.materializedDirectoryURL(forFolderId: folderId) == nil {
-                _ = store.materializeSpaceToDisk(folderId: folderId, promptIfNeeded: true)
-            }
-            selectedTab = .link
-            isCreating = false
-        } catch {
-            isCreating = false
-            wizardError = error.localizedDescription
-        }
-    }
+    // MARK: - Header
 
-    // MARK: - Mode B: Post-Share 3-Tab Sheet (Link | People | Suggestions)
+    private func dialogHeader(folder: LibraryFolder) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.2")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(palette.folderBlue)
 
-    private func postShareBody(folder: LibraryFolder, space: SharedSpaceConfig) -> some View {
-        let openSuggestionsCount = (store.spaceSuggestions[folderId] ?? []).count
+            Text(l10n.shareDialogTitle(for: folder.name))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
 
-        return VStack(spacing: 0) {
-            // Header
-            HStack(spacing: 10) {
-                Image(systemName: "person.2")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(palette.folderBlue)
+            Spacer()
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(folder.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-
-                    HStack(spacing: 6) {
-                        Text(space.fullName)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(palette.textMuted)
-
-                        pillBadge(
-                            text: l10n.spaceRoleLabel(rawKey: space.role.rawValue),
-                            tint: palette.accentText,
-                            background: palette.accentSurface
-                        )
-
-                        pillBadge(
-                            text: space.visibility == .private ? l10n[.visibilityPrivate] : l10n[.visibilityPublic],
-                            tint: palette.textSecondary,
-                            background: palette.glassPanel
-                        )
-                    }
-                }
-
-                Spacer()
-
+            if let space {
                 SpaceSyncStatusDot(
                     status: store.activeSyncingFolderIds.contains(folderId) ? .syncing : space.status,
                     errorMessage: space.lastErrorMessage,
                     palette: palette
                 )
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(palette.textMuted)
-                }
-                .buttonStyle(.plain)
-                .help(l10n[.closePreview])
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
 
-            // Segmented Tabs
-            Picker("", selection: $selectedTab) {
-                Text(l10n[.tabLink]).tag(ShareSpaceTab.link)
-                Text(l10n[.tabPeople]).tag(ShareSpaceTab.people)
-                Text(openSuggestionsCount > 0 ? "\(l10n[.tabSuggestions]) (\(openSuggestionsCount))" : l10n[.tabSuggestions])
-                    .tag(ShareSpaceTab.suggestions)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(palette.textMuted)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
-
-            Divider().overlay(palette.border)
-
-            Group {
-                switch selectedTab {
-                case .link:
-                    linkTab(space: space)
-                case .people:
-                    peopleTab(space: space)
-                case .suggestions:
-                    suggestionsTab(space: space)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider().overlay(palette.border)
-
-            HStack {
-                Button {
-                    Task {
-                        do {
-                            try await store.syncSpace(folderId: folderId)
-                            onShowToast?(l10n[.spaceSynced])
-                        } catch {
-                            visibilityError = error.localizedDescription
-                        }
-                    }
-                } label: {
-                    Label(l10n[.syncNow], systemImage: "arrow.triangle.2.circlepath")
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
-                .disabled(store.activeSyncingFolderIds.contains(folderId))
-
-                Spacer()
-
-                Button(l10n[.done]) { dismiss() }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n[.closePreview])
+            .help(l10n[.closePreview])
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 15)
     }
 
-    // MARK: Tab 1 — Link
+    // MARK: - Add People Bar & Live Classifier / Lookups (§4.4, §5.3-A/B)
 
-    private func linkTab(space: SharedSpaceConfig) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // Mac App Link
-                linkCopyRow(
-                    title: l10n[.macAppLinkLabel],
-                    value: space.macShareURLString,
-                    buttonTitle: copiedBadge == "mac" ? l10n[.linkCopied] : l10n[.copyMacLink],
-                    onCopy: {
-                        copyTextToClipboard(space.macShareURLString, badgeKey: "mac")
-                    }
-                )
-
-                // Web Link
-                VStack(alignment: .leading, spacing: 6) {
-                    linkCopyRow(
-                        title: l10n[.webLinkLabel],
-                        value: space.webShareURLString,
-                        buttonTitle: copiedBadge == "web" ? l10n[.linkCopied] : l10n[.copyWebLink],
-                        onCopy: {
-                            copyTextToClipboard(space.webShareURLString, badgeKey: "web")
-                        }
-                    )
-                    if let url = URL(string: space.webShareURLString) {
-                        Button {
-                            NSWorkspace.shared.open(url)
-                        } label: {
-                            Label(l10n[.openWebLink], systemImage: "safari")
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(palette.accentText)
-                    }
-                }
-
-                Divider().overlay(palette.border)
-
-                // Local materialized disk folder (§6.5)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(l10n[.localFolderLabel])
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.textSecondary)
-
-                    if let dirURL = store.materializedDirectoryURL(forFolderId: folderId) {
-                        Text((dirURL.path as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(palette.textPrimary)
-                            .textSelection(.enabled)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-
-                        HStack(spacing: 8) {
-                            Button(copiedBadge == "path" ? l10n[.folderPathCopied] : l10n[.copyFolderPath]) {
-                                copyTextToClipboard(dirURL.path, badgeKey: "path")
-                            }
-                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-
-                            Button(l10n[.openSpaceFolderInFinder]) {
-                                store.revealSharedSpaceInFinder(folderId: folderId)
-                            }
-                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-                        }
-                    } else {
-                        Text(l10n[.notMaterializedYet])
-                            .font(.system(size: 12))
-                            .foregroundStyle(palette.textMuted)
-                        Button(l10n[.chooseSpacesFolder]) {
-                            _ = store.materializeSpaceToDisk(folderId: folderId, promptIfNeeded: true)
-                        }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-                    }
-                }
-
-                // Owner visibility toggle
-                if space.role == .owner {
-                    Divider().overlay(palette.border)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(l10n[.spaceVisibilityLabel])
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(palette.textSecondary)
-                            if isUpdatingVisibility {
-                                ProgressView().controlSize(.mini)
-                            }
-                        }
-
-                        Picker(
-                            l10n[.spaceVisibilityLabel],
-                            selection: Binding(
-                                get: { space.visibility },
-                                set: { newVis in
-                                    guard newVis != space.visibility else { return }
-                                    Task { await changeVisibility(to: newVis) }
-                                }
-                            )
-                        ) {
-                            Text(l10n[.visibilityPrivate]).tag(SharedSpaceVisibility.private)
-                            Text(l10n[.visibilityPublic]).tag(SharedSpaceVisibility.public)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .disabled(isUpdatingVisibility)
-
-                        if space.visibility == .private {
-                            spaceCallout(icon: "lock.fill", tint: palette.accent, text: l10n[.privateVisibilityHint])
-                        } else {
-                            spaceCallout(icon: "exclamationmark.triangle.fill", tint: .orange, text: l10n[.publicVisibilityWarning])
-                        }
-
-                        if let settingsURL = space.githubSettingsURL {
-                            Button {
-                                NSWorkspace.shared.open(settingsURL)
-                            } label: {
-                                Label(l10n[.spaceSettingsOnGitHub], systemImage: "arrow.up.right.square")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(palette.textSecondary)
-                            .padding(.top, 2)
-                        }
-                    }
-                }
-
-                if let visibilityError {
-                    spaceCallout(icon: "exclamationmark.circle.fill", tint: palette.destructive, text: visibilityError)
-                }
-            }
-            .padding(20)
-        }
-    }
-
-    private func linkCopyRow(
-        title: String,
-        value: String,
-        buttonTitle: String,
-        onCopy: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.textSecondary)
-
+    private func inviteBarSection(folder: LibraryFolder) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(value)
-                    .font(.system(size: 11, design: .monospaced))
+                TextField(l10n[.invitePersonPlaceholder], text: $inviteInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
                     .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .focused($isInviteFieldFocused)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
                     .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(palette.border, lineWidth: 0.75)
+                            .strokeBorder(isInviteFieldFocused ? palette.accentBorder : palette.border, lineWidth: 0.75)
+                    }
+                    .onSubmit {
+                        handleInviteSubmit()
                     }
 
-                Button(buttonTitle, action: onCopy)
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
-            }
-        }
-    }
-
-    private func changeVisibility(to next: SharedSpaceVisibility) async {
-        isUpdatingVisibility = true
-        visibilityError = nil
-        do {
-            try await store.updateSpaceVisibility(folderId: folderId, visibility: next)
-        } catch {
-            visibilityError = error.localizedDescription
-        }
-        isUpdatingVisibility = false
-    }
-
-    // MARK: Tab 2 — People (Phase 3)
-
-    private func peopleTab(space: SharedSpaceConfig) -> some View {
-        let members = store.spaceCollaborators[folderId] ?? []
-        let activeMembers = members.filter { !$0.isPendingInvitation }
-        let pendingMembers = members.filter { $0.isPendingInvitation }
-        let canEditPeople = space.role.canEditDirectly
-
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if space.visibility == .private {
-                    spaceCallout(icon: "lock.fill", tint: palette.accent, text: l10n[.privateVisibilityHint])
-                }
-
-                if canEditPeople {
-                    HStack(spacing: 8) {
-                        TextField(l10n[.invitePersonPlaceholder], text: $inviteInput)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(palette.border, lineWidth: 0.75)
-                            }
-                            .onSubmit {
-                                Task { await sendInvite() }
-                            }
-
-                        Button {
-                            Task { await sendInvite() }
-                        } label: {
-                            HStack(spacing: 5) {
-                                if isInviting { ProgressView().controlSize(.mini) }
-                                Text(l10n[.inviteButton])
-                            }
+                Button {
+                    handleInviteSubmit()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isInviting || isCreating {
+                            ProgressView().controlSize(.mini)
                         }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
-                        .disabled(isInviting || inviteInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Text(l10n[.inviteButton])
                     }
-                } else {
-                    spaceCallout(icon: "info.circle", tint: palette.textSecondary, text: l10n[.editorsOnlyPeopleNote])
                 }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+                .disabled(
+                    SpaceInviteClassifier.classify(inviteInput) == .empty
+                        || isInviting
+                        || isCreating
+                )
+            }
 
-                if let peopleError {
-                    spaceCallout(icon: "exclamationmark.triangle.fill", tint: palette.destructive, text: peopleError)
-                }
-
-                if isLoadingPeople && members.isEmpty {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(l10n[.loadingPeople])
-                            .font(.system(size: 12))
-                            .foregroundStyle(palette.textMuted)
-                    }
-                    .padding(.vertical, 12)
-                } else if members.isEmpty {
-                    Text(l10n[.noMembersYet])
-                        .font(.system(size: 12))
+            if isLookingUp {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(l10n[.lookupChecking])
+                        .font(.system(size: 11.5))
                         .foregroundStyle(palette.textMuted)
-                        .padding(.vertical, 8)
-                } else {
-                    if !activeMembers.isEmpty {
-                        Text(l10n[.activeMembers])
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.textMuted)
-                        ForEach(activeMembers) { person in
-                            collaboratorRow(person, canRemove: space.role.canManagePeople && person.role != .owner)
-                        }
-                    }
-
-                    if !pendingMembers.isEmpty {
-                        Text(l10n[.pendingInvitations])
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.textMuted)
-                            .padding(.top, 6)
-                        ForEach(pendingMembers) { person in
-                            collaboratorRow(person, canRemove: canEditPeople)
-                        }
-                    }
                 }
+            } else if let profile = lookedUpProfile {
+                liveProfilePreviewCard(profile: profile)
+            } else if let notFound = notFoundUsername {
+                spaceCallout(
+                    icon: "person.crop.circle.badge.questionmark",
+                    tint: palette.textSecondary,
+                    text: l10n.userNotFoundHint(notFound)
+                )
+            } else if let emailResult = emailLookupResult {
+                emailLookupCard(result: emailResult, folder: folder)
             }
-            .padding(20)
         }
     }
 
-    private func collaboratorRow(_ person: SpaceCollaborator, canRemove: Bool) -> some View {
+    private func liveProfilePreviewCard(profile: GitHubUserProfile) -> some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(palette.accentSurface)
-                .frame(width: 28, height: 28)
-                .overlay {
-                    Text(String(person.login.prefix(1)).uppercased())
+            userAvatar(url: profile.avatarNSURL, initials: String(profile.displayLabel.prefix(2)).uppercased(), size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(profile.displayLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Text(profile.handle)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(palette.textSecondary)
+            }
+            Spacer()
+            Button(l10n[.inviteButton]) {
+                inviteResolvedUsername(profile.login)
+            }
+            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 24))
+            .disabled(isInviting || isCreating)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(palette.glassPanel, in: .rect(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(palette.accentBorder, lineWidth: 0.75)
+        }
+    }
+
+    @ViewBuilder
+    private func emailLookupCard(result: SpaceEmailLookupResult, folder: LibraryFolder) -> some View {
+        switch result {
+        case .uniqueMatch(let profile):
+            HStack(spacing: 10) {
+                userAvatar(url: profile.avatarNSURL, initials: String(profile.displayLabel.prefix(2)).uppercased(), size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(l10n.isThisGitHubUser(profile.login))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accentText)
+                        .foregroundStyle(palette.textPrimary)
+                    if profile.displayLabel != profile.login {
+                        Text(profile.displayLabel)
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.textSecondary)
+                    }
                 }
+                Spacer()
+                Button(l10n[.inviteButton]) {
+                    inviteResolvedUsername(profile.login)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+                .disabled(isInviting || isCreating)
+
+                if case .email(let originalEmail) = SpaceInviteClassifier.classify(inviteInput) {
+                    Button(l10n[.sendLinkByEmail]) {
+                        emailLookupResult = .noUniqueMatch(email: originalEmail)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(palette.accentSurface.opacity(0.65), in: .rect(cornerRadius: 9, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(palette.accentBorder, lineWidth: 0.75)
+            }
+
+        case .noUniqueMatch(let email):
+            VStack(alignment: .leading, spacing: 8) {
+                Text(l10n.emailInviteNoMatchNotice(email))
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    triggerEmailInviteFallback(email: email, folder: folder)
+                } label: {
+                    Label(l10n[.sendLinkByEmail], systemImage: "envelope")
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 26))
+                .disabled(isCreating)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.glassPanel, in: .rect(cornerRadius: 9, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: 0.75)
+            }
+        }
+    }
+
+    // MARK: - Highlighted Incoming Access Requests (§5.3-C)
+
+    private var incomingAccessRequestsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(accessRequests) { request in
+                HStack(spacing: 10) {
+                    userAvatar(
+                        url: request.avatarNSURL,
+                        initials: String(request.displayLabel.prefix(2)).uppercased(),
+                        size: 28
+                    )
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n.userAsksForAccess(request.login))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+                        if request.displayLabel != request.login {
+                            Text(request.displayLabel)
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+
+                    Spacer()
+
+                    Button {
+                        Task { await acceptIncomingRequest(request) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if busyRequestLogin == request.login {
+                                ProgressView().controlSize(.mini)
+                            }
+                            Text(l10n[.addButton])
+                        }
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
+                    .disabled(busyRequestLogin != nil)
+
+                    Button(l10n[.ignoreButton]) {
+                        store.ignoreAccessRequest(folderId: folderId, requesterLogin: request.login)
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
+                    .disabled(busyRequestLogin == request.login)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(palette.accentSurface, in: .rect(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(palette.accentBorder, lineWidth: 0.9)
+                }
+            }
+        }
+    }
+
+    // MARK: - People With Access (§4.4)
+
+    private var peopleWithAccessSection: some View {
+        let members = store.spaceCollaborators[folderId] ?? []
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(l10n[.peopleWithAccess])
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
+                if isLoadingPeople {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+
+            if space == nil || members.isEmpty {
+                localOrCurrentOwnerRow
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(members) { person in
+                        collaboratorRow(person)
+                    }
+                }
+            }
+        }
+    }
+
+    private var localOrCurrentOwnerRow: some View {
+        let account = store.githubAccount
+        let displayName = account?.displayLabel ?? l10n[.roleOwner]
+        let initials = account?.initials ?? String(l10n[.roleOwner].prefix(1)).uppercased()
+        let roleLabel = space.map { l10n.spaceRoleLabel(rawKey: $0.role.rawValue) } ?? l10n[.roleOwner]
+
+        return HStack(spacing: 10) {
+            userAvatar(url: account?.avatarNSURL, initials: initials, size: 28)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("@\(person.login)")
-                    .font(.system(size: 13, weight: .medium))
+                Text(l10n.shareDialogYouLabel(displayName))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+                if let account {
+                    Text(account.handle)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.textMuted)
+                }
+            }
+
+            Spacer()
+
+            Text(roleLabel)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(palette.textSecondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(palette.glassPanel, in: .rect(cornerRadius: 9, style: .continuous))
+    }
+
+    private func collaboratorRow(_ person: SpaceCollaborator) -> some View {
+        let isSelf = store.githubAccount?.login.caseInsensitiveCompare(person.login) == .orderedSame
+        let displayTitle = isSelf ? l10n.shareDialogYouLabel(person.login) : "@\(person.login)"
+        let canRemove = (space?.role.canManagePeople == true && person.role != .owner)
+            || (person.isPendingInvitation && space?.role.canEditDirectly == true)
+
+        return HStack(spacing: 10) {
+            userAvatar(
+                url: person.avatarURL.flatMap(URL.init(string:)),
+                initials: String(person.login.prefix(2)).uppercased(),
+                size: 28
+            )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(displayTitle)
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(palette.textPrimary)
                 if let email = person.inviteeEmail, !email.isEmpty {
                     Text(email)
@@ -703,233 +511,615 @@ struct ShareSpaceSheet: View {
 
             Spacer()
 
-            pillBadge(
-                text: person.isPendingInvitation ? l10n[.roleInvited] : l10n.spaceRoleLabel(rawKey: person.role.rawValue),
-                tint: person.isPendingInvitation ? Color.orange : palette.textSecondary,
-                background: person.isPendingInvitation ? Color.orange.opacity(0.14) : palette.glassPanel
-            )
+            Text(person.isPendingInvitation ? l10n[.roleInvited] : l10n.spaceRoleLabel(rawKey: person.role.rawValue))
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(person.isPendingInvitation ? Color.orange : palette.textSecondary)
 
             if canRemove {
-                Button(person.isPendingInvitation ? l10n[.cancelInvitation] : l10n[.removePerson]) {
-                    Task {
-                        peopleError = nil
-                        do {
-                            try await store.removeCollaborator(folderId: folderId, collaborator: person)
-                        } catch {
-                            peopleError = error.localizedDescription
-                        }
+                Menu {
+                    Button(
+                        person.isPendingInvitation ? l10n[.cancelInvitation] : l10n[.removePerson],
+                        role: .destructive
+                    ) {
+                        Task { await removePerson(person) }
                     }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.destructive)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .accessibilityLabel(person.isPendingInvitation ? l10n[.cancelInvitation] : l10n[.removePerson])
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(palette.glassPanel, in: .rect(cornerRadius: 8, style: .continuous))
+        .background(palette.glassPanel, in: .rect(cornerRadius: 9, style: .continuous))
     }
 
-    private func sendInvite() async {
-        let username = inviteInput
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "@"))
-        guard !username.isEmpty, !isInviting else { return }
+    // MARK: - General Access (§4.4)
+
+    private var generalAccessSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(l10n[.generalAccess])
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.textSecondary)
+
+            HStack(spacing: 10) {
+                Image(systemName: effectiveVisibility == .private ? "lock.fill" : "globe")
+                    .font(.system(size: 13))
+                    .foregroundStyle(effectiveVisibility == .private ? palette.textSecondary : palette.folderBlue)
+                    .frame(width: 20)
+
+                if canChangeGeneralAccess {
+                    Menu {
+                        Button {
+                            requestVisibilityChange(to: .private)
+                        } label: {
+                            Label(l10n[.onlyInvited], systemImage: "lock")
+                        }
+
+                        Button {
+                            requestVisibilityChange(to: .public)
+                        } label: {
+                            Label(l10n[.anyoneWithLink], systemImage: "globe")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(effectiveVisibility == .private ? l10n[.onlyInvited] : l10n[.anyoneWithLink])
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(palette.textPrimary)
+                                if effectiveVisibility == .public {
+                                    Text(l10n[.anyoneHint])
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            Spacer()
+                            if isUpdatingVisibility {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(palette.textMuted)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .disabled(isUpdatingVisibility || isCreating)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(effectiveVisibility == .private ? l10n[.onlyInvited] : l10n[.anyoneWithLink])
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        if effectiveVisibility == .public {
+                            Text(l10n[.anyoneHint])
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(palette.glassPanel, in: .rect(cornerRadius: 9, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: 0.75)
+            }
+
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textMuted)
+                    .padding(.top, 1)
+                Text(l10n[.privateVisibilityHint])
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: - More Options Disclosure (§4.4)
+
+    private var moreOptionsDisclosure: some View {
+        DisclosureGroup(l10n[.moreOptions], isExpanded: $showMoreOptions) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(l10n[.spaceLanguageLabel])
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer()
+                    if space == nil {
+                        Picker("", selection: $templateLanguage) {
+                            ForEach(AppLanguage.allCases) { lang in
+                                Text(lang.displayName).tag(lang)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 140)
+                    } else if let space {
+                        let langCode = space.language ?? l10n.language.rawValue
+                        Text(AppLanguage(rawValue: langCode)?.displayName ?? langCode)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                    }
+                }
+
+                if space != nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(l10n[.localFolderLabel])
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+
+                        if let dirURL = store.materializedDirectoryURL(forFolderId: folderId) {
+                            Text((dirURL.path as NSString).abbreviatingWithTildeInPath)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(palette.textPrimary)
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+
+                            HStack(spacing: 8) {
+                                Button(l10n[.openSpaceFolderInFinder]) {
+                                    store.revealSharedSpaceInFinder(folderId: folderId)
+                                }
+                                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+
+                                Button(l10n[.copyFolderPath]) {
+                                    _ = DocumentClipboard.write(plain: dirURL.path, rtf: nil)
+                                    onShowToast?(l10n[.folderPathCopied])
+                                }
+                                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                            }
+                        } else {
+                            Button(l10n[.chooseSpacesFolder]) {
+                                _ = store.materializeSpaceToDisk(folderId: folderId, promptIfNeeded: true)
+                            }
+                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                        }
+                    }
+                }
+
+                if let space {
+                    HStack(spacing: 12) {
+                        if let settingsURL = space.githubSettingsURL {
+                            Button {
+                                NSWorkspace.shared.open(settingsURL)
+                            } label: {
+                                Label(l10n[.spaceSettingsOnGitHub], systemImage: "arrow.up.right.square")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(palette.accentText)
+                        }
+
+                        Button {
+                            copyInviteLinkAndNotify(space.macShareURLString, showWhatsAppToast: false)
+                        } label: {
+                            Label(l10n[.copyMacLink], systemImage: "link")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(palette.textSecondary)
+                    }
+                }
+            }
+            .padding(.top, 10)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(palette.textSecondary)
+    }
+
+    // MARK: - Footer (§4.4: Copy link + Share via… | Share or Done)
+
+    private func dialogFooter(folder: LibraryFolder) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                triggerCopyLinkAction()
+            } label: {
+                Label(copiedLinkFeedback ? l10n[.linkCopied] : l10n[.copyLink], systemImage: "link")
+            }
+            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+            .disabled(isCreating)
+
+            Button {
+                triggerShareViaAction(folder: folder)
+            } label: {
+                Label(l10n[.shareVia], systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+            .background(SharingAnchorRepresentable(holder: sharePickerAnchor))
+            .disabled(isCreating)
+
+            Spacer()
+
+            if space != nil {
+                Button(l10n[.done]) {
+                    dismiss()
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                .keyboardShortcut(.defaultAction)
+            } else {
+                Button {
+                    triggerSilentShare(followUp: .shareFolder)
+                } label: {
+                    HStack(spacing: 6) {
+                        if isCreating {
+                            ProgressView().controlSize(.mini)
+                        }
+                        Text(isCreating ? l10n[.creatingSpace] : l10n[.createSpace])
+                    }
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                .disabled(isCreating)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+    }
+
+    // MARK: - Actions & Resumption
+
+    private func scheduleLiveLookup(for raw: String) {
+        lookupTask?.cancel()
+        actionError = nil
+        showCopyLinkFallbackOnError = false
+        emailLookupResult = nil
+
+        let kind = SpaceInviteClassifier.classify(raw)
+        switch kind {
+        case .empty:
+            isLookingUp = false
+            lookedUpProfile = nil
+            notFoundUsername = nil
+        case .email:
+            isLookingUp = false
+            lookedUpProfile = nil
+            notFoundUsername = nil
+        case .username(let username):
+            notFoundUsername = nil
+            guard store.isSignedInToGitHub, SpaceInviteClassifier.isValidGitHubUsername(username) else {
+                isLookingUp = false
+                lookedUpProfile = nil
+                return
+            }
+            isLookingUp = true
+            lookupTask = Task {
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled else { return }
+                do {
+                    let profile = try await store.lookupGitHubUser(username: username)
+                    guard !Task.isCancelled else { return }
+                    isLookingUp = false
+                    lookedUpProfile = profile
+                    notFoundUsername = (profile == nil) ? username : nil
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    isLookingUp = false
+                }
+            }
+        }
+    }
+
+    private func handleInviteSubmit() {
+        let kind = SpaceInviteClassifier.classify(inviteInput)
+        switch kind {
+        case .empty:
+            return
+        case .username:
+            if !store.isSignedInToGitHub {
+                deferredActionAfterSignIn = .inviteInput
+                showInlineSignInSheet = true
+                return
+            }
+            Task { await submitUsernameInvite() }
+        case .email(let email):
+            if !store.isSignedInToGitHub {
+                deferredActionAfterSignIn = .emailInvite(email)
+                showInlineSignInSheet = true
+                return
+            }
+            Task { await submitEmailLookup(email: email) }
+        }
+    }
+
+    private func inviteResolvedUsername(_ username: String) {
+        inviteInput = username
+        handleInviteSubmit()
+    }
+
+    private func submitUsernameInvite() async {
+        guard case .username(let rawUsername) = SpaceInviteClassifier.classify(inviteInput), !isInviting else {
+            return
+        }
+        guard SpaceInviteClassifier.isValidGitHubUsername(rawUsername) else {
+            notFoundUsername = rawUsername
+            return
+        }
+
         isInviting = true
-        peopleError = nil
+        actionError = nil
+        showCopyLinkFallbackOnError = false
+        defer { isInviting = false }
+
         do {
-            try await store.inviteCollaborator(folderId: folderId, username: username)
+            let folderNow = try await ensureFolderSharedSilentlyIfNeeded()
+            if lookedUpProfile?.login.caseInsensitiveCompare(rawUsername) != .orderedSame {
+                let verified = try await store.lookupGitHubUser(username: rawUsername)
+                guard let verified else {
+                    lookedUpProfile = nil
+                    notFoundUsername = rawUsername
+                    return
+                }
+                lookedUpProfile = verified
+            }
+            try await store.inviteCollaborator(folderId: folderNow.id, username: rawUsername)
             inviteInput = ""
+            lookedUpProfile = nil
+            notFoundUsername = nil
             onShowToast?(l10n[.inviteSent])
         } catch SharedSpaceError.invitationLimitReached {
-            peopleError = l10n[.inviteLimitReached]
+            actionError = l10n[.inviteLimitReached]
+            showCopyLinkFallbackOnError = true
         } catch {
-            peopleError = error.localizedDescription
-        }
-        isInviting = false
-    }
-
-    // MARK: Tab 3 — Suggestions (Phase 3)
-
-    private func suggestionsTab(space: SharedSpaceConfig) -> some View {
-        let suggestions = store.spaceSuggestions[folderId] ?? []
-
-        return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    importSuggestionFilePanel()
-                } label: {
-                    Label(l10n[.importSuggestionFile], systemImage: "doc.badge.plus")
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-
-                Spacer()
-
-                Button {
-                    Task { await refreshSuggestions() }
-                } label: {
-                    Label(l10n[.refresh], systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-                .disabled(isLoadingSuggestions)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-
-            Divider().overlay(palette.border)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let suggestionsError {
-                        spaceCallout(icon: "exclamationmark.triangle.fill", tint: palette.destructive, text: suggestionsError)
-                    }
-
-                    if isLoadingSuggestions && suggestions.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(l10n[.loadingSuggestions])
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.textMuted)
-                        }
-                        .padding(.vertical, 24)
-                        .frame(maxWidth: .infinity)
-                    } else if suggestions.isEmpty {
-                        Text(l10n[.noOpenSuggestions])
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.textMuted)
-                            .padding(.vertical, 32)
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        ForEach(suggestions) { suggestion in
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(suggestion.title)
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(palette.textPrimary)
-                                            .lineLimit(1)
-
-                                        if suggestion.isOfflineFile {
-                                            pillBadge(
-                                                text: l10n[.offlineSuggestionBadge],
-                                                tint: palette.accentText,
-                                                background: palette.accentSurface
-                                            )
-                                        }
-
-                                        if suggestion.hasConflict {
-                                            Image(systemName: "exclamationmark.triangle.fill")
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(Color.orange)
-                                                .help(l10n[.suggestionOutOfDate])
-                                        }
-                                    }
-
-                                    HStack(spacing: 6) {
-                                        Text("@\(suggestion.authorLogin)")
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(palette.textSecondary)
-                                        Text("·")
-                                            .foregroundStyle(palette.textMuted)
-                                        Text(l10n.relativeTimestamp(suggestion.createdAt))
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(palette.textMuted)
-                                        if let targetPath = suggestion.targetPath {
-                                            Text("·")
-                                                .foregroundStyle(palette.textMuted)
-                                            Text(targetPath)
-                                                .font(.system(size: 11, design: .monospaced))
-                                                .foregroundStyle(palette.textMuted)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                }
-
-                                Spacer()
-
-                                Button(l10n[.reviewSuggestion]) {
-                                    activeReviewSuggestion = suggestion
-                                }
-                                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: space.role.canAcceptSuggestions, height: 26))
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(palette.glassPanel, in: .rect(cornerRadius: 10, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(palette.border, lineWidth: 0.75)
-                            }
-                        }
-                    }
-                }
-                .padding(20)
-            }
+            actionError = error.localizedDescription
         }
     }
 
-    private func importSuggestionFilePanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            UTType(filenameExtension: "md") ?? .plainText,
-            .plainText,
-        ]
-        panel.prompt = l10n[.importPrompt]
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            if let suggestion = store.importSuggestionFile(url: url, intoFolderId: folderId) {
-                onShowToast?(l10n[.suggestionFileImported])
-                activeReviewSuggestion = suggestion
-            } else {
-                suggestionsError = l10n[.noSupportedMarkdownFiles]
-            }
-        }
-    }
-
-    // MARK: Helpers
-
-    private func refreshActiveTabData() async {
-        guard space != nil else { return }
-        switch selectedTab {
-        case .link:
-            break
-        case .people:
-            guard !isLoadingPeople else { return }
-            isLoadingPeople = true
-            peopleError = nil
-            do {
-                _ = try await store.refreshSpacePeople(folderId: folderId)
-            } catch {
-                peopleError = error.localizedDescription
-            }
-            isLoadingPeople = false
-        case .suggestions:
-            await refreshSuggestions()
-        }
-    }
-
-    private func refreshSuggestions() async {
-        guard !isLoadingSuggestions else { return }
-        isLoadingSuggestions = true
-        suggestionsError = nil
+    private func submitEmailLookup(email: String) async {
+        guard !isLookingUp else { return }
+        isLookingUp = true
+        actionError = nil
         do {
-            _ = try await store.refreshSpaceSuggestions(folderId: folderId)
+            let result = try await store.lookupGitHubUserByEmail(email)
+            isLookingUp = false
+            emailLookupResult = result
         } catch {
-            suggestionsError = error.localizedDescription
+            isLookingUp = false
+            emailLookupResult = .noUniqueMatch(email: email)
         }
-        isLoadingSuggestions = false
     }
 
-    private func copyTextToClipboard(_ text: String, badgeKey: String) {
-        _ = DocumentClipboard.write(plain: text, rtf: nil)
-        copiedBadge = badgeKey
+    private func triggerEmailInviteFallback(email: String, folder: LibraryFolder) {
+        if space == nil && !store.isSignedInToGitHub {
+            deferredActionAfterSignIn = .emailInvite(email)
+            showInlineSignInSheet = true
+            return
+        }
         Task {
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            if copiedBadge == badgeKey {
-                copiedBadge = nil
+            do {
+                let sharedFolder = try await ensureFolderSharedSilentlyIfNeeded()
+                guard let shared = sharedFolder.sharedSpace,
+                      let mailURL = SpaceInviteClassifier.mailtoInviteURL(
+                        email: email,
+                        folderName: sharedFolder.name,
+                        inviteURL: shared.webShareURLString,
+                        language: templateLanguage
+                      ) else {
+                    return
+                }
+                inviteInput = ""
+                emailLookupResult = nil
+                NSWorkspace.shared.open(mailURL)
+            } catch {
+                actionError = error.localizedDescription
             }
+        }
+    }
+
+    private func acceptIncomingRequest(_ request: SpaceAccessRequest) async {
+        busyRequestLogin = request.login
+        actionError = nil
+        showCopyLinkFallbackOnError = false
+        do {
+            try await store.acceptAccessRequest(folderId: folderId, requesterLogin: request.login)
+            onShowToast?(l10n[.inviteSent])
+        } catch SharedSpaceError.invitationLimitReached {
+            actionError = l10n[.inviteLimitReached]
+            showCopyLinkFallbackOnError = true
+        } catch {
+            actionError = error.localizedDescription
+        }
+        busyRequestLogin = nil
+    }
+
+    private func removePerson(_ person: SpaceCollaborator) async {
+        actionError = nil
+        do {
+            try await store.removeCollaborator(folderId: folderId, collaborator: person)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func requestVisibilityChange(to next: SharedSpaceVisibility) {
+        guard next != effectiveVisibility else { return }
+        if next == .public {
+            showMakePublicConfirmation = true
+            return
+        }
+        applyVisibilityChange(to: .private)
+    }
+
+    private func confirmMakePublic() {
+        applyVisibilityChange(to: .public)
+    }
+
+    private func applyVisibilityChange(to next: SharedSpaceVisibility) {
+        if space == nil {
+            draftVisibility = next
+            return
+        }
+        Task {
+            isUpdatingVisibility = true
+            actionError = nil
+            do {
+                try await store.updateSpaceVisibility(folderId: folderId, visibility: next)
+            } catch {
+                actionError = error.localizedDescription
+            }
+            isUpdatingVisibility = false
+        }
+    }
+
+    private func triggerCopyLinkAction() {
+        if let space {
+            copyInviteLinkAndNotify(space.webShareURLString, showWhatsAppToast: true)
+        } else {
+            triggerSilentShare(followUp: .copyLink)
+        }
+    }
+
+    private func triggerShareViaAction(folder: LibraryFolder) {
+        if let space {
+            presentShareViaPicker(folderName: folder.name, url: space.webShareURLString)
+        } else {
+            triggerSilentShare(followUp: .shareVia)
+        }
+    }
+
+    private func triggerSilentShare(followUp: PendingDeferredAction) {
+        guard store.isSignedInToGitHub else {
+            deferredActionAfterSignIn = followUp
+            showInlineSignInSheet = true
+            return
+        }
+        Task {
+            do {
+                let sharedFolder = try await ensureFolderSharedSilentlyIfNeeded()
+                guard let shared = sharedFolder.sharedSpace else { return }
+                if followUp == .shareVia {
+                    presentShareViaPicker(folderName: sharedFolder.name, url: shared.webShareURLString)
+                }
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func executeDeferredActionAfterSignIn() async {
+        guard let pending = deferredActionAfterSignIn else { return }
+        deferredActionAfterSignIn = nil
+        switch pending {
+        case .shareFolder, .copyLink:
+            _ = try? await ensureFolderSharedSilentlyIfNeeded()
+        case .shareVia:
+            if let sharedFolder = try? await ensureFolderSharedSilentlyIfNeeded(),
+               let shared = sharedFolder.sharedSpace {
+                presentShareViaPicker(folderName: sharedFolder.name, url: shared.webShareURLString)
+            }
+        case .inviteInput:
+            await submitUsernameInvite()
+        case .emailInvite(let email):
+            if let folder {
+                triggerEmailInviteFallback(email: email, folder: folder)
+            }
+        }
+    }
+
+    private func ensureFolderSharedSilentlyIfNeeded() async throws -> LibraryFolder {
+        if let folder, folder.sharedSpace != nil {
+            return folder
+        }
+        guard let folder else {
+            throw SharedSpaceError.notFound("Folder not found.")
+        }
+        guard !isCreating else {
+            return folder
+        }
+        isCreating = true
+        actionError = nil
+        defer { isCreating = false }
+
+        let sharedFolder = try await store.shareFolderAsSpace(
+            folderId: folderId,
+            spaceName: folder.name,
+            visibility: draftVisibility,
+            language: templateLanguage
+        )
+        if store.materializedDirectoryURL(forFolderId: folderId) == nil {
+            _ = store.materializeSpaceToDisk(folderId: folderId, promptIfNeeded: false)
+        }
+        if let link = sharedFolder.sharedSpace?.webShareURLString {
+            copyInviteLinkAndNotify(link, showWhatsAppToast: true)
+        }
+        await refreshPeopleList()
+        return sharedFolder
+    }
+
+    private func presentShareViaPicker(folderName: String, url: String) {
+        let message = SpaceTemplates.localizedShareInviteMessage(
+            folderName: folderName,
+            url: url,
+            language: templateLanguage
+        )
+        store.noteSelfCopiedInviteText(message)
+        sharePickerAnchor.present(items: [message]) {
+            copyInviteLinkAndNotify(message, showWhatsAppToast: true)
+        }
+    }
+
+    private func copyInviteLinkAndNotify(_ value: String, showWhatsAppToast: Bool) {
+        store.noteSelfCopiedInviteText(value)
+        _ = DocumentClipboard.write(plain: value, rtf: nil)
+        copiedLinkFeedback = true
+        onShowToast?(showWhatsAppToast ? l10n[.linkCopiedWhatsAppToast] : l10n[.linkCopied])
+        Task {
+            try? await Task.sleep(for: .milliseconds(1800))
+            if copiedLinkFeedback {
+                copiedLinkFeedback = false
+            }
+        }
+    }
+
+    private func refreshPeopleList() async {
+        guard space != nil, !isLoadingPeople else { return }
+        isLoadingPeople = true
+        do {
+            _ = try await store.refreshSpacePeople(folderId: folderId)
+        } catch {
+            // Keep cached/owner row visible silently when offline
+        }
+        isLoadingPeople = false
+    }
+
+    private func errorBannerView(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.destructive)
+                    .padding(.top, 1)
+                Text(text)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if showCopyLinkFallbackOnError, let space {
+                Button(l10n[.copyLink]) {
+                    copyInviteLinkAndNotify(space.webShareURLString, showWhatsAppToast: true)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.destructive.opacity(0.08), in: .rect(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(palette.destructive.opacity(0.24), lineWidth: 0.75)
         }
     }
 
@@ -954,13 +1144,32 @@ struct ShareSpaceSheet: View {
         }
     }
 
-    private func pillBadge(text: String, tint: Color, background: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(background, in: Capsule())
+    @ViewBuilder
+    private func userAvatar(url: URL?, initials: String, size: CGFloat) -> some View {
+        if let url, store.isSignedInToGitHub {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    initialsCircle(initials, size: size)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+        } else {
+            initialsCircle(initials, size: size)
+        }
+    }
+
+    private func initialsCircle(_ initials: String, size: CGFloat) -> some View {
+        Circle()
+            .fill(palette.accentSurface)
+            .frame(width: size, height: size)
+            .overlay {
+                Text(initials.isEmpty ? "?" : initials)
+                    .font(.system(size: max(9, size * 0.39), weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+            }
     }
 }
 
@@ -2019,5 +2228,70 @@ struct CopyForAISheet: View {
                 onShowToast?(l10n.exportFailed(error.localizedDescription))
             }
         }
+    }
+}
+
+// MARK: - Native NSSharingServicePicker Anchor Button (§4.4, §5.3-C)
+
+@MainActor
+final class ClaritySharingServiceAnchorHolder: ObservableObject {
+    weak var anchorView: NSView?
+    static var onPresentShareItems: (([Any]) -> Void)?
+
+    func present(items: [Any], onFallbackCopy: (() -> Void)? = nil) {
+        guard !items.isEmpty else { return }
+        Self.onPresentShareItems?(items)
+        if let anchorView, anchorView.window != nil {
+            let picker = NSSharingServicePicker(items: items)
+            picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
+        } else {
+            _ = NSSharingServicePicker(items: items)
+            onFallbackCopy?()
+        }
+    }
+}
+
+private struct SharingAnchorRepresentable: NSViewRepresentable {
+    let holder: ClaritySharingServiceAnchorHolder
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async {
+            holder.anchorView = view
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            holder.anchorView = nsView
+        }
+    }
+}
+
+struct ShareViaPickerButton: View {
+    let title: String
+    var systemImage: String = "square.and.arrow.up"
+    let palette: ClarityGlassPalette
+    var isProminent: Bool = false
+    var height: CGFloat = 28
+    var disabled: Bool = false
+    let makeShareItems: () -> [Any]
+    var onPresented: (() -> Void)? = nil
+    var onFallbackCopy: (() -> Void)? = nil
+
+    @StateObject private var anchorHolder = ClaritySharingServiceAnchorHolder()
+
+    var body: some View {
+        Button {
+            let items = makeShareItems()
+            anchorHolder.present(items: items, onFallbackCopy: onFallbackCopy)
+            onPresented?()
+        } label: {
+            Label(title, systemImage: systemImage)
+        }
+        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: isProminent, height: height))
+        .background(SharingAnchorRepresentable(holder: anchorHolder))
+        .disabled(disabled)
     }
 }

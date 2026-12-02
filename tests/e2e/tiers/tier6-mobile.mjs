@@ -231,7 +231,7 @@ export function buildTier6Tests() {
           }
           await waitForVisible(app, '#sidebarAccountChipBtn', 'Signed-in account chip on phone');
 
-          // Open Share flow for Physiology I
+          // Open Share flow for Physiology I on phone & verify UX-3 single Share dialog
           if (!(await app.isVisible('#librarySidebar'))) {
             await app.toggleSidebarViaButton();
           }
@@ -244,8 +244,19 @@ export function buildTier6Tests() {
             document.querySelector('#folderActionMenu [data-action="share-space"]')?.click();
           });
           await waitForVisible(app, '#shareSpaceBackdrop', 'Share modal on phone');
+          await waitForVisible(app, '#sharePrimaryActionBtn', 'Primary Share button on mobile');
+          await waitForVisible(app, '#shareViaBtn', 'Share via button on mobile');
           await app.assertZeroSelects('Mobile share modal');
           await assertNoHorizontalOverflow(page, 'mobile share modal');
+
+          // Complete silent share on phone -> Done state cleanly without overflow
+          await app.click('#sharePrimaryActionBtn', 'Share button on mobile');
+          await app.page.waitFor(() => {
+            const btn = document.getElementById('sharePrimaryActionBtn');
+            return Boolean(btn && /done/i.test((btn.textContent || '').trim()));
+          }, { timeoutMs: 8000, label: 'Mobile Share switches to Done' });
+          await assertNoHorizontalOverflow(page, 'mobile share Done state');
+          await app.click('#sharePrimaryActionBtn', 'Done closes mobile Share modal');
           app.assertZeroPageErrors();
         } finally {
           await close();

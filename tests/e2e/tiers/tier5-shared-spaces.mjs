@@ -431,46 +431,72 @@ export function buildTier5Tests() {
             await app.createTextNote({ title: 'Renal Filtration', folderName: 'Physiology I', from: 'sidebar' });
             await app.typeInEditor('# Renal Filtration\n\nGFR is governed by Starling forces.');
 
-            // Open Share as Space while signed out -> prompts device-flow sign-in
-            await openFolderMenuAction(app, 'Physiology I', 'share-space', { shared: false });
-            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+            // Verify stage toolbar Share button visible in local (outlined) state
+            await waitForVisible(app, '#stageShareBtn', 'Stage toolbar Share button on local note');
+            const initialShareBtn = await page.evaluate(() => {
+              const b = document.getElementById('stageShareBtn');
+              return { shared: Boolean(b && b.classList.contains('shared')), text: (b?.textContent || '').trim() };
+            });
+            assert.equal(initialShareBtn.shared, false, 'Share button must be outlined (not .shared) on local folder');
 
-            // Automatically transitions into Share Space creation sheet
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Share Space modal after sign-in', 10000);
-            await waitForVisible(app, '#shareSpaceCreatePane', 'Share Space create pane');
+            // Open unified Share dialog while signed out -> opens single dialog first with Private default & footnote
+            await openFolderMenuAction(app, 'Physiology I', 'share-space', { shared: false });
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share modal');
             await app.assertZeroSelects('#shareSpaceBackdrop');
 
-            // Verify Private is default & history/GDPR warning is visible
+            // Verify Private is default, first-share footnote visible, More options collapsed, no tabs
             const shareState = await page.evaluate(() => {
+              const genLbl = (document.getElementById('shareGeneralAccessLabel')?.textContent || '').trim();
               const priv = document.getElementById('shareVisPrivate');
-              const pub = document.getElementById('shareVisPublic');
-              const histWarn = document.getElementById('shareHistoryWarning');
-              const pubWarn = document.getElementById('sharePublicWarning');
+              const footnote = document.getElementById('shareFirstTimeFootnote');
+              const pubBox = document.getElementById('sharePublicConfirmBox');
+              const moreBody = document.getElementById('shareMoreOptionsBody');
+              const primaryBtn = document.getElementById('sharePrimaryActionBtn');
               return {
-                privSelected: Boolean(priv && (priv.classList.contains('active') || priv.getAttribute('aria-pressed') === 'true')),
-                pubSelected: Boolean(pub && (pub.classList.contains('active') || pub.getAttribute('aria-pressed') === 'true')),
-                histVis: Boolean(histWarn && !histWarn.hidden && getComputedStyle(histWarn).display !== 'none'),
-                pubWarnHidden: Boolean(!pubWarn || pubWarn.hidden),
+                genLbl,
+                privChecked: priv?.getAttribute('aria-checked') === 'true',
+                footnoteVis: Boolean(footnote && !footnote.hidden && getComputedStyle(footnote).display !== 'none'),
+                pubBoxHidden: Boolean(!pubBox || pubBox.hidden),
+                moreHidden: Boolean(!moreBody || moreBody.hidden),
+                primaryText: (primaryBtn?.textContent || '').trim(),
+                hasOldTabs: Boolean(document.getElementById('shareTabSuggestions') || document.getElementById('shareTabPeople')),
               };
             });
-            assert.equal(shareState.privSelected, true, 'Private must be the default space visibility');
-            assert.equal(shareState.pubSelected, false, 'Public must NOT be selected by default');
-            assert.equal(shareState.histVis, true, 'First-share history/GDPR warning must be visible');
-            assert.equal(shareState.pubWarnHidden, true, 'Public copyright warning hidden while Private selected');
+            assert.equal(shareState.hasOldTabs, false, 'Old 3-tab Share bar must be removed in UX-3');
+            assert.equal(shareState.privChecked, true, 'Private must be the default general access');
+            assert.equal(shareState.footnoteVis, true, 'First-share notice footnote must be visible');
+            assert.equal(shareState.pubBoxHidden, true, 'Public copyright confirm hidden while Private selected');
+            assert.equal(shareState.moreHidden, true, 'More options must be collapsed by default');
+            assert.match(shareState.primaryText, /^share$/i);
 
-            // Toggle Public -> copyright warning must appear, then toggle back to Private
-            await app.click('#shareVisPublic', 'Public visibility toggle');
-            await waitForVisible(app, '#sharePublicWarning', 'Copyright/permission warning on Public toggle');
-            await app.click('#shareVisPrivate', 'Private visibility toggle');
-            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Share Space creation sheet');
+            // Toggle General access -> Anyone with link -> shows copyright confirm -> Cancel keeps Private
+            await app.click('#shareGeneralAccessBtn', 'General access dropdown-free menu');
+            await waitForVisible(app, '#shareGeneralAccessMenu', 'General access menu');
+            await app.click('#shareVisPublic', 'Anyone with link option');
+            await waitForVisible(app, '#sharePublicConfirmBox', 'Copyright/permission confirm box on Public toggle');
+            await assertNoGitJargon(page, ['#sharePublicConfirmBox'], 'Public copyright confirmation');
+            await app.click('#shareMakePublicCancelBtn', 'Cancel public visibility');
+            await waitForHidden(app, '#sharePublicConfirmBox', 'Public confirmation dismissed on Cancel');
+            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Unified Share dialog (local)');
 
-            // Create space -> transitions into Manage Space (Link tab) + moves folder to Shared rail
-            await app.click('#shareSpaceCreateBtn', 'Create Space button');
-            await waitForVisible(app, '#shareSpaceManagePane', 'Manage Space 3-tab pane after creation', 10000);
-            const shareLinkVal = await page.evaluate(() => document.getElementById('shareLinkInput')?.value || '');
-            assert.ok(shareLinkVal.includes('#space=gh:alice/physiology-i'), `Expected share link, got "${shareLinkVal}"`);
-            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Manage Space Link tab');
-            await app.click('#shareSpaceCloseBtn', 'Close Share Space modal');
+            // Click Share while signed out -> prompts Two-Step Sign-In cleanly on top -> auto-shares silently & auto-copies link
+            await app.click('#sharePrimaryActionBtn', 'Share primary button');
+            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog remains open in Done state after sign-in', 10000);
+            await app.page.waitFor(() => {
+              const b = document.getElementById('sharePrimaryActionBtn');
+              return Boolean(b && /done/i.test((b.textContent || '').trim()));
+            }, { timeoutMs: 10000, label: 'Share primary button switched to Done' });
+            const afterShare = await page.evaluate(() => ({
+              shareUrl: document.getElementById('shareCopyLinkBtn')?.dataset?.shareUrl || '',
+              clipboard: window.__e2eClipboardText || '',
+              footnoteHidden: Boolean(document.getElementById('shareFirstTimeFootnote')?.hidden),
+            }));
+            assert.ok(afterShare.shareUrl.includes('#space=gh:alice/physiology-i'), `Expected share URL, got "${afterShare.shareUrl}"`);
+            assert.ok(afterShare.clipboard.includes('#space=gh:alice/physiology-i'), 'Share link must be auto-copied');
+            assert.equal(afterShare.footnoteHidden, true, 'First-share footnote hidden after first share');
+            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Unified Share dialog (Done)');
+            await app.click('#sharePrimaryActionBtn', 'Done button closes Share dialog');
 
             // Verify fake repo contents, visibility, topic, and atomic 3-request Git Data API flow
             const repo = gh.getRepo('alice', 'physiology-i');
@@ -1076,7 +1102,7 @@ export function buildTier5Tests() {
         await withSpacesEnv(
           createPage,
           { defaultDeviceLogin: 'alice', autoAuthorizeAfterPolls: 0 },
-          { pollIntervalMs: 4000 },
+          { pollIntervalMs: 120 },
           async ({ app, page, gh }) => {
             gh.seedRepo({
               owner: 'alice',
@@ -1127,15 +1153,38 @@ export function buildTier5Tests() {
             await signInViaSettingsDeviceFlow(app);
             await joinSpaceViaModal(app, 'alice/review-space', 'Review Folder');
 
-            // 1. Review & Accept PR #1
+            // Confirm Share dialog no longer contains Suggestions tab in UX-3
             await openFolderMenuAction(app, 'Review Folder', 'manage-space', { shared: true });
-            await waitForVisible(app, '#shareSpaceManagePane', 'Manage folder pane');
-            await app.click('#shareTabSuggestions', 'Suggestions tab');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share dialog');
+            const hasSuggestionsTab = await page.evaluate(() => Boolean(document.getElementById('shareTabSuggestions')));
+            assert.equal(hasSuggestionsTab, false, 'Suggestions must not be inside the Share dialog');
+            await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
+
+            // Wait until background sync populates openSuggestionsCount so Review Suggestions appears in folder menu
+            await waitUntil(async () => {
+              await page.evaluate(() => {
+                const list = document.getElementById('sharedFolderList');
+                const row = Array.from(list?.querySelectorAll('[data-folder-id]') || [])
+                  .find(r => (r.textContent || '').includes('Review Folder'));
+                row?.querySelector('[data-action="folder-menu"]')?.click();
+              });
+              const found = await page.evaluate(() => Boolean(document.querySelector('#folderActionMenu [data-action="review-suggestions"]')));
+              if (!found) {
+                await page.evaluate(() => document.body.click());
+              }
+              return found;
+            }, { timeoutMs: 8000, intervalMs: 150, label: 'review-suggestions action appears after sync' });
+
+            // 1. Review & Accept PR #1 via standalone #suggestionsBackdrop
+            await page.evaluate(() => {
+              document.querySelector('#folderActionMenu [data-action="review-suggestions"]')?.click();
+            });
+            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal');
             await app.page.waitFor(() => document.querySelectorAll('#suggestionsList .space-list-item button').length >= 3, {
               timeoutMs: 8000,
               label: '3 suggestions listed',
             });
-            await assertNoGitJargon(page, ['#sharePanelSuggestions'], 'Suggestions tab');
+            await assertNoGitJargon(page, ['#suggestionsBackdrop'], 'Suggestions modal');
 
             await page.evaluate(() => {
               const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item'));
@@ -1156,8 +1205,8 @@ export function buildTier5Tests() {
             assert.ok((gh.getRepoFiles('alice', 'review-space')['physiology.md'] || '').includes('Accepted Carol improvement'));
 
             // 2. Review & Decline PR #2
-            await openFolderMenuAction(app, 'Review Folder', 'manage-space', { shared: true });
-            await app.click('#shareTabSuggestions', 'Suggestions tab');
+            await openFolderMenuAction(app, 'Review Folder', 'review-suggestions', { shared: true });
+            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal for PR #2');
             await app.page.waitFor(() => (document.getElementById('suggestionsList')?.textContent || '').includes('Typo draft to decline'), {
               timeoutMs: 8000,
               label: 'PR #2 listed',
@@ -1180,8 +1229,8 @@ export function buildTier5Tests() {
             assert.equal(declinedPr.merged, false);
 
             // 3. Review Conflicting PR #3 -> out-of-date banner -> Accept anyway as separate note
-            await openFolderMenuAction(app, 'Review Folder', 'manage-space', { shared: true });
-            await app.click('#shareTabSuggestions', 'Suggestions tab');
+            await openFolderMenuAction(app, 'Review Folder', 'review-suggestions', { shared: true });
+            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal for PR #3');
             await app.page.waitFor(() => (document.getElementById('suggestionsList')?.textContent || '').includes('Conflicting summary'), {
               timeoutMs: 8000,
               label: 'PR #3 listed',
@@ -1214,7 +1263,7 @@ export function buildTier5Tests() {
       id: 'T5-12',
       tier: 5,
       feature: 'F9-Phase3',
-      title: 'Phase 3: People tab invite, list active/pending, remove collaborator, and plain 50/day invitation limit error',
+      title: 'Phase 3: People list invite, active/pending display, remove collaborator, and plain 50/day invitation limit error',
       async run({ createPage }) {
         await withSpacesEnv(
           createPage,
@@ -1240,12 +1289,12 @@ export function buildTier5Tests() {
             await joinSpaceViaModal(app, 'alice/team-space', 'Team Folder');
 
             await openFolderMenuAction(app, 'Team Folder', 'manage-space', { shared: true });
-            await app.click('#shareTabPeople', 'People tab');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share dialog for People');
             await app.page.waitFor(() => {
               const txt = document.getElementById('peopleList')?.textContent || '';
               return txt.includes('@alice') && txt.includes('@bob');
-            }, { timeoutMs: 8000, label: 'Alice and Bob listed in People tab' });
-            await assertNoGitJargon(page, ['#sharePanelPeople'], 'People tab', { allowGitHubAccount: true });
+            }, { timeoutMs: 8000, label: 'Alice and Bob listed in Share dialog People list' });
+            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Share dialog People list', { allowGitHubAccount: true });
 
             // Invite Carol -> appears as Invited (UX-1 §3 vocabulary)
             await app.fillInput('#peopleInviteInput', 'carol', 'Invite username input');
@@ -1582,17 +1631,23 @@ export function buildTier5Tests() {
             await app.open('/');
             await signInViaSettingsDeviceFlow(app);
 
-            // [📁+] -> New Shared Folder…
+            // [📁+] -> New Shared Folder… creates "Shared folder" and opens unified Share dialog
             await openPlusFolderMenuAction(app, 'new-shared-folder');
             await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog from New Shared Folder…');
-            await app.fillInput('#shareSpaceNameInput', 'Anatomy Notes', 'Shared folder name');
-            await app.click('#shareVisPublic', 'Set Public before creating so Stop Sharing reverses it');
-            await app.click('#shareSpaceCreateBtn', 'Create shared folder');
-            await waitForVisible(app, '#shareSpaceManagePane', 'Manage shared folder pane');
-            await app.click('#shareSpaceCloseBtn', 'Close share dialog');
+            await app.click('#shareGeneralAccessBtn', 'Open General access menu');
+            await waitForVisible(app, '#shareGeneralAccessMenu', 'General access menu');
+            await app.click('#shareVisPublic', 'Choose Anyone with the link can view');
+            await waitForVisible(app, '#sharePublicConfirmBox', 'Public confirmation box');
+            await app.click('#shareMakePublicConfirmBtn', 'Confirm Make public before sharing');
+            await app.click('#sharePrimaryActionBtn', 'Share button');
+            await app.page.waitFor(() => {
+              const btn = document.getElementById('sharePrimaryActionBtn');
+              return Boolean(btn && /done/i.test((btn.textContent || '').trim()));
+            }, { timeoutMs: 8000, label: 'Share switched to Done after silent create' });
+            await app.click('#sharePrimaryActionBtn', 'Done button closes Share dialog');
 
             // Seed collaborator Bob in fake repo
-            gh.getRepo('alice', 'anatomy-notes').collaborators.set('bob', {
+            gh.getRepo('alice', 'shared-folder').collaborators.set('bob', {
               user: gh.getUser('bob'),
               permissions: { admin: false, maintain: false, push: true, pull: true },
             });
@@ -1620,11 +1675,11 @@ export function buildTier5Tests() {
               document.querySelector('#folderActionMenu [data-action="stop-sharing"]')?.click();
             });
             await waitUntil(() => {
-              const repo = gh.getRepo('alice', 'anatomy-notes');
+              const repo = gh.getRepo('alice', 'shared-folder');
               return repo && repo.private === true && !repo.collaborators.has('bob');
             }, { timeoutMs: 8000, label: 'Stop Sharing makes repo private and removes collaborators' });
 
-            const deleteRepoReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname === '/repos/alice/anatomy-notes');
+            const deleteRepoReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname === '/repos/alice/shared-folder');
             assert.equal(deleteRepoReqs.length, 0, 'Stop Sharing must NEVER delete the GitHub repository');
             app.assertZeroPageErrors();
           }
@@ -1814,9 +1869,11 @@ export function buildTier5Tests() {
             await app.open('/');
             await app.waitForLibraries();
 
-            // 1. Trigger signed-out action: [📁+] -> New Shared Folder… -> should queue pending action and show Step 1
+            // 1. Trigger signed-out action: [📁+] -> New Shared Folder… -> opens Share dialog -> clicking Share triggers Step 1
             await openPlusFolderMenuAction(app, 'new-shared-folder');
-            await waitForVisible(app, '#githubAuthBackdrop', 'Two-step Sign-In modal');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share dialog opens on New Shared Folder…');
+            await app.click('#sharePrimaryActionBtn', 'Click Share while signed out');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Two-step Sign-In modal stacked cleanly on top');
             await waitForVisible(app, '#githubDeviceStartSection', 'Step 1 visible');
             await app.requireHidden('#githubWhyBody', 'Why GitHub collapsed initially');
             await app.requireHidden('#githubPatForm', 'Other sign-in options collapsed initially');
@@ -1855,10 +1912,14 @@ export function buildTier5Tests() {
             const successTxt = await page.evaluate(() => document.getElementById('githubAuthSuccessText')?.textContent?.trim() || '');
             assert.match(successTxt, /@alice/);
 
-            // Sheet closes & automatically resumes pending action -> Share dialog opens for newly created Shared folder!
+            // Sheet closes & automatically resumes pending Share action -> Done state & link auto-copied!
             await waitForHidden(app, '#githubAuthBackdrop', 'Sign-In modal closes after success', 6000);
             await waitForVisible(app, '#shareSpaceBackdrop', 'Pending Share action automatically resumed', 6000);
-            await app.click('#shareSpaceCloseBtn', 'Close Share modal');
+            await app.page.waitFor(() => {
+              const btn = document.getElementById('sharePrimaryActionBtn');
+              return Boolean(btn && /done/i.test((btn.textContent || '').trim()));
+            }, { timeoutMs: 6000, label: 'Share switched to Done after auth resume' });
+            await app.click('#sharePrimaryActionBtn', 'Close Share modal via Done');
 
             // 4. Sign out via Column 1 account chip & verify access_denied returns to Step 1 with plain error
             await app.click('#sidebarAccountChipBtn', 'Column 1 account chip');
@@ -1896,9 +1957,11 @@ export function buildTier5Tests() {
             await app.createTextNote({ title: 'Renal Physiology', newFolderName: 'Renal Block', from: 'empty' });
             await app.typeInEditor('# Renal Physiology\n\nGFR notes.');
 
-            // Click Share Folder… while signed out with relayUrl === ""
+            // Click Share Folder… while signed out with relayUrl === "" -> opens Share dialog -> click Share triggers Step 1
             await openFolderMenuAction(app, 'Renal Block', 'share-space', { shared: false });
-            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-In modal');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog for Renal Block');
+            await app.click('#sharePrimaryActionBtn', 'Share button while signed out');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-In modal stacked above Share dialog');
             await assertNoGitJargon(page, ['#githubAuthBackdrop'], 'Guided fallback Step 1', { allowGitHubAccount: true });
 
             // Click Continue with GitHub -> opens 3-step guided panel (NOT an error banner mentioning "relay"!)
@@ -1911,14 +1974,18 @@ export function buildTier5Tests() {
             assert.equal(guidedHref, 'https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad');
             assertNoGitHubNetwork(page, gh, 'guided 3-step screen before token submit');
 
-            // Paste Bob's fake token into Step 3 -> submits -> shows checkmark -> automatically opens Share dialog for Renal Block!
+            // Paste Bob's fake token into Step 3 -> submits -> shows checkmark -> automatically shares Renal Block in Done state!
             await app.fillInput('#githubGuidedCodeInput', gh.getUser('bob').token, 'Guided token paste input');
             await app.click('#githubGuidedSubmitBtn', 'Guided Sign in button');
             await waitForHidden(app, '#githubAuthBackdrop', 'Sign-in closes after guided sign-in', 8000);
             await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog resumed for Renal Block', 6000);
-            const prefilledName = await page.evaluate(() => document.getElementById('shareSpaceNameInput')?.value || '');
-            assert.equal(prefilledName, 'Renal Block');
-            await app.click('#shareSpaceCloseBtn', 'Close Share modal');
+            await app.page.waitFor(() => {
+              const title = document.getElementById('shareSpaceModalTitle')?.textContent || '';
+              const btn = document.getElementById('sharePrimaryActionBtn')?.textContent || '';
+              return title.includes('Renal Block') && /done/i.test(btn.trim());
+            }, { timeoutMs: 8000, label: 'Renal Block shared cleanly on resume' });
+            assert.ok(gh.getRepo('bob', 'renal-block'), 'Expected bob/renal-block repo created automatically on resume');
+            await app.click('#sharePrimaryActionBtn', 'Done closes Share modal');
 
             // Verify @bob account chip rendered at bottom of Column 1
             const chipText = await page.evaluate(() => document.getElementById('sidebarAccountHandle')?.textContent?.trim() || '');
@@ -1998,6 +2065,370 @@ export function buildTier5Tests() {
             await waitForHidden(app, '#spaceContributorBar', 'Contributor bar hidden after sign-out');
             await app.typeInEditor(' (signed-out edit)', { atEnd: true });
             await waitForVisible(app, '#spaceReaderEditHint', 'Role reverted to Reader after sign-out');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+
+    // ================= UX-3: SHARE DIALOG, LIVE INVITES, REQUEST-ACCESS HANDSHAKE & SIDEBAR INVITATIONS =================
+    {
+      id: 'T5-22',
+      tier: 5,
+      feature: 'F10-UX3',
+      title: 'UX-3: Toolbar #stageShareBtn + Single Share Dialog + live username/e-mail lookup vs mailto: fallback + Share via…',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'alice', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page, gh }) => {
+            gh.registerUser({
+              login: 'ali-y',
+              name: 'Ali Yilmaz',
+              email: 'ali.med@uni.de',
+            });
+
+            await app.open('/');
+            await signInViaSettingsDeviceFlow(app);
+
+            await app.createTextNote({ title: 'Sinoatrial Node', newFolderName: 'Electrophysiology', from: 'empty' });
+            await app.typeInEditor('# Sinoatrial Node\n\nPacemaker automaticity.');
+
+            // 1. Stage top-right Share button outlined on local note -> opens Share dialog -> silent Share -> Done + cerulean .shared
+            await waitForVisible(app, '#stageShareBtn', 'Toolbar Share button visible on active local note');
+            const beforeCls = await page.evaluate(() => document.getElementById('stageShareBtn')?.classList.contains('shared') || false);
+            assert.equal(beforeCls, false, 'Toolbar Share button must not have .shared class for local folder');
+
+            await app.click('#stageShareBtn', 'Toolbar Share button');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Single Share dialog');
+            await waitForVisible(app, '#shareFirstTimeFootnote', 'First-share footnote visible before first share');
+            await app.requireHidden('#shareMoreOptionsBody', 'More options collapsed initially');
+
+            await app.click('#sharePrimaryActionBtn', 'Primary Share button');
+            await app.page.waitFor(() => {
+              const btn = document.getElementById('sharePrimaryActionBtn');
+              return Boolean(btn && /done/i.test((btn.textContent || '').trim()));
+            }, { timeoutMs: 8000, label: 'Share silently creates repo and flips button to Done' });
+            await waitForHidden(app, '#shareFirstTimeFootnote', 'First-share footnote hidden after sharing');
+            const sharedBtnState = await page.evaluate(() => ({
+              hasSharedCls: document.getElementById('stageShareBtn')?.classList.contains('shared') || false,
+              clipboard: window.__e2eClipboardText || '',
+            }));
+            assert.equal(sharedBtnState.hasSharedCls, true, 'Toolbar Share button must show cerulean .shared class after share');
+            assert.ok(sharedBtnState.clipboard.includes('#space=gh:alice/electrophysiology'), 'Share URL auto-copied');
+
+            // 2. Live debounced username lookup (GET /users/carol) -> avatar card -> Invite -> Invited row
+            await app.fillInput('#peopleInviteInput', 'carol', 'Username input for live lookup');
+            await waitForVisible(app, '#shareUserLookupCard', 'Live username lookup avatar card', 6000);
+            const lookupText = await page.evaluate(() => ({
+              label: document.getElementById('shareUserLookupLabel')?.textContent?.trim() || '',
+              avatarSrc: document.getElementById('shareUserLookupAvatar')?.getAttribute('src') || '',
+            }));
+            assert.ok(lookupText.label.includes('carol'), `Expected @carol in lookup card, saw "${lookupText.label}"`);
+            assert.ok(lookupText.avatarSrc.includes('/avatars/carol.svg'), `Expected safe local avatar, saw "${lookupText.avatarSrc}"`);
+            await app.click('#shareUserLookupConfirmBtn', 'Confirm Invite on live user lookup card');
+            await app.page.waitFor(() => {
+              const txt = document.getElementById('peopleList')?.textContent || '';
+              return txt.includes('@carol') && /invited/i.test(txt);
+            }, { timeoutMs: 6000, label: 'Carol added as Invited row' });
+
+            // 3. E-mail lookup: unique match -> "Is this @ali-y?" -> Dismiss ("No") triggers mailto fallback card!
+            await app.fillInput('#peopleInviteInput', 'ali.med@uni.de', 'E-mail input matching unique user');
+            await app.click('#peopleInviteBtn', 'Invite with unique e-mail');
+            await waitForVisible(app, '#shareUserLookupCard', 'Unique e-mail match confirmation card', 6000);
+            const emailMatchLabel = await page.evaluate(() => document.getElementById('shareUserLookupLabel')?.textContent?.trim() || '');
+            assert.ok(emailMatchLabel.includes('@ali-y'), `Expected Is this @ali-y? prompt, got "${emailMatchLabel}"`);
+            await app.click('#shareUserLookupDismissBtn', 'Dismiss e-mail match ("No")');
+            await waitForVisible(app, '#shareEmailFallbackCard', 'Mailto fallback card after dismissing e-mail match');
+            const mailHref = await page.evaluate(() => document.getElementById('shareEmailComposeBtn')?.getAttribute('href') || '');
+            assert.ok(mailHref.startsWith('mailto:ali.med%40uni.de') || mailHref.startsWith('mailto:ali.med@uni.de'), `Expected mailto: href, saw "${mailHref}"`);
+
+            // Unknown e-mail must NEVER call PUT /collaborators for an e-mail string
+            await app.fillInput('#peopleInviteInput', 'unknown.student@university.edu', 'Unmatched e-mail input');
+            await app.click('#peopleInviteBtn', 'Invite with unmatched e-mail');
+            await waitForVisible(app, '#shareEmailFallbackCard', 'Mailto fallback for unknown e-mail');
+            const badEmailInvites = gh.getRequests(r => r.method === 'PUT' && r.pathname.includes('unknown.student'));
+            assert.equal(badEmailInvites.length, 0, 'Must never call PUT /collaborators with raw e-mail');
+
+            // Accepting unique e-mail match actually invites @ali-y
+            await app.fillInput('#peopleInviteInput', 'ali.med@uni.de', 'E-mail input to accept @ali-y');
+            await app.click('#peopleInviteBtn', 'Invite with unique e-mail');
+            await waitForVisible(app, '#shareUserLookupConfirmBtn', 'Confirm @ali-y');
+            await app.click('#shareUserLookupConfirmBtn', 'Invite matched @ali-y');
+            await app.page.waitFor(() => (document.getElementById('peopleList')?.textContent || '').includes('@ali-y'), {
+              timeoutMs: 6000,
+              label: 'ali-y invited via unique e-mail match',
+            });
+
+            // 4. Share via…: clipboard fallback AND navigator.share path
+            await page.evaluate(() => {
+              delete navigator.share;
+              window.__e2eClipboardText = '';
+            });
+            await app.click('#shareViaBtn', 'Share via… (clipboard fallback)');
+            await waitUntil(async () => page.evaluate(() => (window.__e2eClipboardText || '').includes('#space=gh:alice/electrophysiology')), {
+              timeoutMs: 4000,
+              label: 'Share via copies localized invite message',
+            });
+
+            await page.evaluate(() => {
+              window.__capturedWebShare = null;
+              navigator.share = async (payload) => { window.__capturedWebShare = payload; };
+            });
+            await app.click('#shareViaBtn', 'Share via… (navigator.share)');
+            const sharedPayload = await waitUntil(async () => page.evaluate(() => window.__capturedWebShare), {
+              timeoutMs: 4000,
+              label: 'navigator.share called',
+            });
+            assert.ok(String(sharedPayload.url || '').includes('#space=gh:alice/electrophysiology'));
+            assert.ok(String(sharedPayload.text || '').includes('ClarityPad'));
+
+            // 5. Expand More options & verify first-share footnote stays suppressed on 2nd folder
+            await app.click('#shareMoreOptionsToggleBtn', 'Expand More options');
+            await waitForVisible(app, '#shareMoreOptionsBody', 'More options body expanded');
+            await waitForVisible(app, '#shareOpenOnGithubLink', 'Open on GitHub link visible in More options');
+            await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Expanded UX-3 Share dialog', { allowGitHubAccount: true });
+            await app.click('#sharePrimaryActionBtn', 'Close Share dialog via Done');
+
+            await app.createTextNote({ title: 'Capillaries', newFolderName: 'Vascular', from: 'sidebar' });
+            await app.click('#stageShareBtn', 'Toolbar Share button on 2nd local folder');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog on 2nd folder');
+            await app.requireHidden('#shareFirstTimeFootnote', 'First-share footnote must not reappear after already shown');
+            await app.assertZeroSelects('#shareSpaceBackdrop');
+            await app.click('#shareSpaceCloseBtn', 'Close 2nd Share dialog');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-23',
+      tier: 5,
+      feature: 'F10-UX3',
+      title: 'UX-3: Two-context Request-Access handshake (§5.3-C): friend requests -> owner Add -> friend polls & auto-joins ("You\'re in!")',
+      async run({ createPage }) {
+        const gh = await startFakeGitHubServer({ defaultDeviceLogin: 'alice', autoAuthorizeAfterPolls: 0 });
+        const tmpOwner = {
+          enabled: true,
+          apiBaseUrl: gh.apiBaseUrl,
+          relayUrl: gh.relayUrl,
+          rawBaseUrl: gh.rawBaseUrl,
+          clientId: 'Ov23li6YBCBkquBUgdR1',
+          pollIntervalMs: 4000,
+          invitationPollMs: 4000,
+        };
+        const tmpFriend = {
+          ...tmpOwner,
+          pollIntervalMs: 300,
+          invitationPollMs: 100,
+        };
+
+        const ownerCtx = await createPage({
+          initScripts: [CLIPBOARD_MOCK_INIT_SCRIPT, buildSpacesConfigInitScript(tmpOwner)],
+        });
+        const friendCtx = await createPage({
+          initScripts: [CLIPBOARD_MOCK_INIT_SCRIPT, buildSpacesConfigInitScript(tmpFriend)],
+        });
+
+        try {
+          // 1. Owner Alice creates & silently shares a Private folder "Cardio Private"
+          await ownerCtx.app.open('/');
+          await signInViaSettingsDeviceFlow(ownerCtx.app);
+          await ownerCtx.app.createTextNote({ title: 'Aortic Stenosis', newFolderName: 'Cardio Private', from: 'empty' });
+          await ownerCtx.app.typeInEditor('# Aortic Stenosis\n\nCrescendo-decrescendo systolic murmur.');
+          await ownerCtx.app.click('#stageShareBtn', 'Owner opens Share dialog');
+          await waitForVisible(ownerCtx.app, '#shareSpaceBackdrop', 'Owner Share dialog');
+          await ownerCtx.app.click('#sharePrimaryActionBtn', 'Owner shares Cardio Private privately');
+          await ownerCtx.app.page.waitFor(() => /done/i.test((document.getElementById('sharePrimaryActionBtn')?.textContent || '').trim()), {
+            timeoutMs: 8000,
+            label: 'Owner finished sharing private folder',
+          });
+          await ownerCtx.app.click('#sharePrimaryActionBtn', 'Owner closes Share dialog');
+
+          // 2. Friend Bob opens the private invite link -> signs in -> sees Request access -> clicks Request access -> waits
+          gh.configureDeviceFlow({ login: 'bob', autoAuthorizeAfterPolls: 0 });
+          await friendCtx.app.open('/#space=gh:alice/cardio-private');
+          await waitForVisible(friendCtx.app, '#joinPreviewSignInBtn', 'Signed-out private folder shows Continue with GitHub', 8000);
+          await friendCtx.app.click('#joinPreviewSignInBtn', 'Friend signs in to open private link');
+          await completeDeviceSignInModal(friendCtx.app, { expectedCode: 'ABCD-1234' });
+
+          await waitForVisible(friendCtx.app, '#joinPreviewRequestAccessBtn', 'Request access primary CTA for signed-in non-member', 8000);
+          await waitForVisible(friendCtx.app, '#joinPreviewOwnerAvatar', 'Owner avatar visible on Request access screen');
+          await friendCtx.app.requireHidden('#joinPreviewAcceptInviteBtn', 'Accept invite hidden without invitation');
+          await friendCtx.app.requireHidden('#joinPreviewAddBtn', 'Add button hidden without private read access');
+          await assertNoGitJargon(friendCtx.page, ['#spaceJoinPreviewStage'], 'Request access stage');
+
+          await friendCtx.app.click('#joinPreviewRequestAccessBtn', 'Friend clicks Request access');
+          await waitForVisible(friendCtx.app, '#joinPreviewWaitingNote', 'Waiting for owner confirmation message visible', 6000);
+          const reqUrlCopied = await friendCtx.page.evaluate(() => window.__e2eClipboardText || '');
+          assert.ok(reqUrlCopied.includes('#space=gh:alice/cardio-private&request=@bob'), `Expected request link, got "${reqUrlCopied}"`);
+
+          // 3. Security guard: Owner receives malformed requester -> NEVER auto-invites or opens access request row
+          await openPlusFolderMenuAction(ownerCtx.app, 'open-invite');
+          await waitForVisible(ownerCtx.app, '#joinSpaceBackdrop', 'Open invite modal for malformed request guard');
+          await ownerCtx.app.fillInput('#joinSpaceInput', '#space=gh:alice/cardio-private&request=bob/../../evil', 'Malformed request input');
+          await ownerCtx.app.click('#joinSpaceSubmitBtn', 'Submit malformed request input');
+          await waitForVisible(ownerCtx.app, '#spaceJoinPreviewStage', 'Malformed request ignored and did not queue access row', 6000);
+          await ownerCtx.app.click('#joinPreviewCloseBtn', 'Close preview');
+          assert.equal(gh.getRepo('alice', 'cardio-private').invitations.size, 0, 'Malformed request must NEVER send invitation');
+
+          // 4. Owner opens Friend Bob's valid &request=@bob link -> opens Share dialog with [Add] / [Ignore] -> still 0 invites until Add clicked!
+          await ownerCtx.page.evaluate(() => {
+            location.hash = '#space=gh:alice/cardio-private&request=@bob';
+          });
+          await waitForVisible(ownerCtx.app, '#shareSpaceBackdrop', 'Owner Share dialog opens from &request=@bob', 8000);
+          await waitForVisible(ownerCtx.app, '#shareAccessRequestsSection', 'Incoming access requests section visible');
+          const reqRowTxt = await ownerCtx.page.evaluate(() => (
+            document.querySelector('#shareAccessRequestsList [data-requester="bob"]')?.textContent || ''
+          ));
+          assert.ok(reqRowTxt.includes('@bob'), `Expected @bob request row, saw "${reqRowTxt}"`);
+          assert.equal(gh.getRepo('alice', 'cardio-private').invitations.size, 0, 'Must NEVER auto-invite before owner clicks Add');
+
+          await ownerCtx.page.evaluate(() => {
+            document.querySelector('#shareAccessRequestsList [data-requester="bob"] [data-action="add-request"]')?.click();
+          });
+          await ownerCtx.app.page.waitFor(() => {
+            const listTxt = document.getElementById('peopleList')?.textContent || '';
+            const reqHidden = Boolean(document.getElementById('shareAccessRequestsSection')?.hidden);
+            return reqHidden && listTxt.includes('@bob');
+          }, { timeoutMs: 8000, label: 'Owner clicked Add -> Bob added/invited & request row cleared' });
+          const invitePutReqs = gh.getRequests(r => r.method === 'PUT' && r.pathname === '/repos/alice/cardio-private/collaborators/bob');
+          assert.equal(invitePutReqs.length, 1, 'Expected exactly 1 PUT /collaborators/bob invitation request after owner clicks Add');
+          const repoState = gh.getRepo('alice', 'cardio-private');
+          assert.equal(repoState.invitations.size === 1 || repoState.collaborators.has('bob'), true, 'Bob must be invited or already auto-joined');
+
+          // 5. Friend Bob's waiting poller detects invitation -> auto-accepts -> shows "You're in!" -> opens Cardio Private!
+          await waitForHidden(friendCtx.app, '#spaceJoinPreviewStage', 'Friend join preview closes upon auto-accept', 8000);
+          await friendCtx.app.page.waitFor(() => {
+            return (document.getElementById('sharedFolderList')?.textContent || '').includes('Cardio Private');
+          }, { timeoutMs: 8000, label: 'Cardio Private joined automatically on Bob client' });
+          await selectSharedFolder(friendCtx.app, 'Cardio Private');
+          await friendCtx.app.selectNote('Aortic Stenosis');
+          assert.ok((await friendCtx.app.getEditorValue()).includes('Crescendo-decrescendo systolic murmur.'));
+          ownerCtx.app.assertZeroPageErrors();
+          friendCtx.app.assertZeroPageErrors();
+        } finally {
+          try { await ownerCtx.close(); } catch {}
+          try { await friendCtx.close(); } catch {}
+          try { await gh.close(); } catch {}
+        }
+      },
+    },
+    {
+      id: 'T5-24',
+      tier: 5,
+      feature: 'F10-UX3',
+      title: 'UX-3: Column 1 Pending Invitations ([✓ Join] / [✕]) + window clipboard invite paste toast & Open Invite Paste button',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'neuro-group',
+              isPrivate: true,
+              invitations: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Neuro Group', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Neuro Group\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'synapses.md': '# Synaptic Transmission\n\nSNARE proteins dock vesicles.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'derm-group',
+              isPrivate: true,
+              invitations: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Derm Group', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Derm Group\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'paste-target',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Paste Target', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Paste Target\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'acid-base.md': '# Acid Base\n\nAnion gap basics.\n',
+              },
+            });
+
+            // Signed out -> Shared section hidden & zero network
+            await app.open('/');
+            await app.waitForLibraries();
+            await app.requireHidden('#sharedFoldersSection', 'Shared section hidden while signed out');
+            assertNoGitHubNetwork(page, gh, 'signed-out boot before pending invitations');
+
+            // Sign in as Bob -> Shared section reveals purely for incoming invitations list
+            await signInViaSettingsDeviceFlow(app);
+            await waitForVisible(app, '#sharedFoldersSection', 'Shared section visible for pending invitations', 8000);
+            await waitForVisible(app, '#sharedPendingInvitationsList', 'Pending invitations list visible', 8000);
+            await app.page.waitFor(() => {
+              return document.querySelectorAll('#sharedPendingInvitationsList [data-invitation-id]').length === 2;
+            }, { timeoutMs: 8000, label: 'Both pending invitations listed in Column 1' });
+            await assertNoGitJargon(page, ['#sharedFoldersSection'], 'Column 1 pending invitations');
+            await app.assertZeroSelects('#sharedFoldersSection');
+
+            // Decline derm-group -> DELETE /user/repository_invitations/:id -> row removed
+            await page.evaluate(() => {
+              const row = document.querySelector('#sharedPendingInvitationsList [data-repo="alice/derm-group"]');
+              row?.querySelector('[data-action="decline-invitation"]')?.click();
+            });
+            await app.page.waitFor(() => {
+              return !document.querySelector('#sharedPendingInvitationsList [data-repo="alice/derm-group"]');
+            }, { timeoutMs: 6000, label: 'Declined invitation disappeared from Column 1' });
+            const delInvReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname.startsWith('/user/repository_invitations/'));
+            assert.equal(delInvReqs.length, 1, 'Decline must call DELETE /user/repository_invitations/:id');
+
+            // Accept neuro-group -> PATCH /user/repository_invitations/:id -> appears in #sharedFolderList & opens note
+            await page.evaluate(() => {
+              const row = document.querySelector('#sharedPendingInvitationsList [data-repo="alice/neuro-group"]');
+              row?.querySelector('[data-action="accept-invitation"]')?.click();
+            });
+            await app.page.waitFor(() => {
+              return (document.getElementById('sharedFolderList')?.textContent || '').includes('Neuro Group');
+            }, { timeoutMs: 8000, label: 'Accepted neuro-group moved into Shared folder list' });
+            await selectSharedFolder(app, 'Neuro Group');
+            await app.selectNote('Synaptic Transmission');
+            assert.ok((await app.getEditorValue()).includes('SNARE proteins dock vesicles.'));
+
+            // Window paste event containing an invite link surfaces non-blocking toast -> Open opens preview
+            await page.evaluate(() => {
+              if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                document.activeElement.blur();
+              }
+              const dt = new DataTransfer();
+              dt.setData('text/plain', 'Join my study notes: https://akifulutas.github.io/claritypad/#space=gh:alice/paste-target');
+              const evt = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+              document.body.dispatchEvent(evt);
+            });
+            await waitForVisible(app, '#clipboardInviteToast', 'Clipboard invite detection toast', 6000);
+            await assertNoGitJargon(page, ['#clipboardInviteToast'], 'Clipboard invite toast');
+            await app.click('#clipboardInviteToast [data-action="open-clipboard-invite"]', 'Open pasted invite from toast');
+            await waitForVisible(app, '#spaceJoinPreviewStage', 'Join preview opened from clipboard toast', 8000);
+            await app.click('#joinPreviewCloseBtn', 'Close paste preview');
+
+            // Also verify Open Invite Link… modal Paste button fills clipboard invite
+            await page.evaluate(() => {
+              window.__e2eClipboardText = 'https://akifulutas.github.io/claritypad/#space=gh:alice/paste-target';
+            });
+            await openPlusFolderMenuAction(app, 'open-invite');
+            await waitForVisible(app, '#joinSpaceBackdrop', 'Open Invite Link modal');
+            await app.click('#joinSpacePasteBtn', 'Paste from clipboard button');
+            await app.page.waitFor(() => (document.getElementById('joinSpaceInput')?.value || '').includes('alice/paste-target'), {
+              timeoutMs: 4000,
+              label: 'Paste button populated #joinSpaceInput',
+            });
+            await app.click('#joinSpaceCloseBtn', 'Close Open Invite Link modal');
             app.assertZeroPageErrors();
           }
         );

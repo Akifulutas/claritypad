@@ -128,6 +128,7 @@ export async function startFakeGitHubServer(options = {}) {
     return {
       login: u.login,
       id: u.id,
+      type: 'User',
       name: u.name,
       email: u.email,
       avatar_url: u.avatar_url,
@@ -860,6 +861,65 @@ export async function startFakeGitHubServer(options = {}) {
         return finishJson(404, { message: 'Not Found' });
       }
 
+      // ---- Public User Lookup & Search Endpoints (UX-3) ----
+      const publicUserMatch = pathname.match(/^\/users\/([^/]+)$/);
+      if (method === 'GET' && publicUserMatch) {
+        const loginRaw = decodeURIComponent(publicUserMatch[1]);
+        const user = usersByLogin.get(loginRaw.toLowerCase()) || null;
+        if (!user) return finishJson(404, { message: 'Not Found' });
+        return finishJson(200, serializeUser(user));
+      }
+
+      if (method === 'GET' && pathname === '/search/users') {
+        const rawQ = String(reqUrl.searchParams.get('q') || '').trim();
+        if (!rawQ) {
+          return finishJson(422, {
+            message: 'Validation Failed',
+            errors: [{ resource: 'Search', field: 'q', code: 'missing' }],
+          });
+        }
+        const tokens = rawQ.split(/\s+/).filter(Boolean);
+        let inEmail = false;
+        let inLogin = false;
+        const terms = [];
+        for (const tok of tokens) {
+          const lower = tok.toLowerCase();
+          const inMatch = lower.match(/^in:(.+)$/);
+          if (inMatch) {
+            const fields = inMatch[1].split(',');
+            if (fields.includes('email')) inEmail = true;
+            if (fields.includes('login')) inLogin = true;
+            continue;
+          }
+          if (/^(type|repos|followers|created):/.test(lower)) continue;
+          terms.push(lower);
+        }
+        const queryTerm = terms.join(' ').trim();
+        const perPage = Math.max(1, Math.min(100, Number(reqUrl.searchParams.get('per_page') || 30)));
+        const items = [];
+        if (queryTerm) {
+          for (const u of usersByLogin.values()) {
+            const emailLc = String(u.email || '').toLowerCase();
+            const loginLc = String(u.login || '').toLowerCase();
+            const nameLc = String(u.name || '').toLowerCase();
+            let matched = false;
+            if (inEmail && !inLogin) {
+              matched = emailLc === queryTerm;
+            } else if (inLogin && !inEmail) {
+              matched = loginLc === queryTerm || loginLc.includes(queryTerm);
+            } else {
+              matched = loginLc === queryTerm || loginLc.includes(queryTerm) || emailLc === queryTerm || nameLc.includes(queryTerm);
+            }
+            if (matched) items.push(serializeUser(u));
+          }
+        }
+        return finishJson(200, {
+          total_count: items.length,
+          incomplete_results: false,
+          items: items.slice(0, perPage),
+        });
+      }
+
       // ---- Repo-scoped Endpoints: /repos/:owner/:repo... ----
       const repoPrefixMatch = pathname.match(/^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/);
       if (repoPrefixMatch) {
@@ -1248,7 +1308,8 @@ export async function startFakeGitHubServer(options = {}) {
             return finishJson(201, serializeInvitation(inv, repo));
           }
           if (method === 'DELETE') {
-            if (!canAdminRepo(repo, authUser)) return finishJson(403, { message: 'Forbidden' });
+            const isSelf = Boolean(authUser && authUser.login.toLowerCase() === targetLc && targetLc !== repo.owner.toLowerCase());
+            if (!canAdminRepo(repo, authUser) && !isSelf) return finishJson(403, { message: 'Forbidden' });
             repo.collaborators.delete(targetLc);
             return finishJson(204, null);
           }
@@ -1536,7 +1597,17 @@ export async function startFakeGitHubServer(options = {}) {
     registerUser,
     getUser: getUserByLogin,
     configureDeviceFlow(patch = {}) {
-      Object.assign(deviceFlowConfig, patch);
+      const normalized = { ...patch };
+      if (normalized.defaultDeviceLogin !== undefined && normalized.login === undefined) {
+        normalized.login = normalized.defaultDeviceLogin;
+      }
+      if (normalized.defaultUserCode !== undefined && normalized.userCode === undefined) {
+        normalized.userCode = normalized.defaultUserCode;
+      }
+      if (normalized.devicePollInterval !== undefined && normalized.interval === undefined) {
+        normalized.interval = normalized.devicePollInterval;
+      }
+      Object.assign(deviceFlowConfig, normalized);
     },
     approveAllDeviceSessions() {
       for (const s of deviceSessions.values()) s.approved = true;

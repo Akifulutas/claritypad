@@ -683,13 +683,152 @@ struct SpaceJoinPreview: Equatable, Sendable {
     let existingFolderId: String?
 }
 
+// MARK: - Invite Input Classification & Profile DTOs (§4.4, §5.3)
+
+enum SpaceInviteInputKind: Equatable, Sendable {
+    case empty
+    case username(String)
+    case email(String)
+}
+
+struct GitHubUserProfile: Identifiable, Codable, Equatable, Sendable {
+    let id: Int
+    let login: String
+    let name: String?
+    let avatarURL: String?
+
+    var handle: String { "@\(login)" }
+
+    var avatarNSURL: URL? {
+        guard let avatarURL, !avatarURL.isEmpty else { return nil }
+        return URL(string: avatarURL)
+    }
+
+    var displayLabel: String {
+        if let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            return trimmed
+        }
+        return login
+    }
+}
+
+enum SpaceEmailLookupResult: Equatable, Sendable {
+    case uniqueMatch(GitHubUserProfile)
+    case noUniqueMatch(email: String)
+}
+
+struct SpaceAccessRequest: Identifiable, Codable, Equatable, Sendable {
+    var id: String { login.lowercased() }
+    let folderId: String
+    let login: String
+    let name: String?
+    let avatarURL: String?
+    let requestedAt: Date
+
+    var handle: String { "@\(login)" }
+
+    var avatarNSURL: URL? {
+        guard let avatarURL, !avatarURL.isEmpty else { return nil }
+        return URL(string: avatarURL)
+    }
+
+    var displayLabel: String {
+        if let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            return trimmed
+        }
+        return login
+    }
+}
+
+enum SpaceInviteClassifier {
+    /// Classifies Invite input strictly per §4.4:
+    /// - empty/whitespace -> `.empty`
+    /// - contains `@` with non-empty local part and domain containing `.` -> `.email`
+    /// - otherwise -> `.username` (leading `@` stripped)
+    static func classify(_ rawInput: String) -> SpaceInviteInputKind {
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .empty }
+
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            let local = String(parts[0])
+            let domain = String(parts[1])
+            if !local.isEmpty,
+               !domain.isEmpty,
+               !local.contains(where: \.isWhitespace),
+               !domain.contains(where: \.isWhitespace),
+               domain.contains("."),
+               !domain.hasPrefix("."),
+               !domain.hasSuffix(".") {
+                return .email(trimmed)
+            }
+        }
+
+        let cleanedUsername = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
+        return cleanedUsername.isEmpty ? .empty : .username(cleanedUsername)
+    }
+
+    /// Strict GitHub username validation (`[A-Za-z0-9-]`, 1...39 chars, never leading/trailing hyphen).
+    static func isValidGitHubUsername(_ raw: String) -> Bool {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, cleaned.count <= 39 else { return false }
+        guard !cleaned.hasPrefix("-"), !cleaned.hasSuffix("-") else { return false }
+        for scalar in cleaned.unicodeScalars {
+            let ok = (scalar.value >= 48 && scalar.value <= 57)     // 0-9
+                || (scalar.value >= 65 && scalar.value <= 90)       // A-Z
+                || (scalar.value >= 97 && scalar.value <= 122)      // a-z
+                || scalar == "-"
+            if !ok { return false }
+        }
+        return true
+    }
+
+    /// Validates & sanitizes an incoming `?request=@username` parameter so untrusted links
+    /// can never inject invalid characters, paths, or markup.
+    static func sanitizeAccessRequester(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let decoded = (raw.removingPercentEncoding ?? raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = decoded.hasPrefix("@") ? String(decoded.dropFirst()) : decoded
+        guard isValidGitHubUsername(stripped) else { return nil }
+        return stripped
+    }
+
+    /// Builds a clean `mailto:` URL for inviting someone by e-mail without Git jargon (§5.3-B).
+    static func mailtoInviteURL(
+        email: String,
+        folderName: String,
+        inviteURL: String,
+        language: AppLanguage
+    ) -> URL? {
+        let body = SpaceTemplates.localizedShareInviteMessage(
+            folderName: folderName,
+            url: inviteURL,
+            language: language
+        )
+        let subject: String
+        switch language {
+        case .english: subject = "ClarityPad notes: \(folderName)"
+        case .turkish: subject = "ClarityPad notları: \(folderName)"
+        case .german: subject = "ClarityPad-Notizen: \(folderName)"
+        }
+        var components = URLComponents()
+        components.scheme = "mailto"
+        components.path = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        components.queryItems = [
+            URLQueryItem(name: "subject", value: subject),
+            URLQueryItem(name: "body", value: body),
+        ]
+        return components.url
+    }
+}
+
 // MARK: - Join Target Parser
 
-/// Parses all supported ClarityPad space link & shorthand formats:
-/// - `claritypad://space/gh/<owner>/<repo>` (+ optional `?note=<path>`)
-/// - `claritypad2://space/gh/<owner>/<repo>` (+ optional `?note=<path>`)
-/// - `https://akifulutas.github.io/claritypad/#space=gh:<owner>/<repo>` (+ optional `/<path>` or `?note=<path>`)
-/// - `https://github.com/<owner>/<repo>`
+/// Parses all supported ClarityPad shared folder link & shorthand formats:
+/// - `claritypad://space/gh/<owner>/<repo>` (+ optional `?note=<path>` & `?request=@<user>`)
+/// - `claritypad2://space/gh/<owner>/<repo>` (+ optional `?note=<path>` & `?request=@<user>`)
+/// - `https://akifulutas.github.io/claritypad/#space=gh:<owner>/<repo>` (+ optional `/<path>`, `?note=`, `&request=@<user>`)
+/// - `https://github.com/<owner>/<repo>` (+ optional `?request=@<user>`)
 /// - `gh:<owner>/<repo>` (+ optional `/<path>`)
 /// - `<owner>/<repo>`
 struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
@@ -697,15 +836,79 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
     let owner: String
     let repo: String
     let notePath: String?
+    let requesterLogin: String?
+
+    init(
+        provider: String = SharedSpacesConstants.defaultProvider,
+        owner: String,
+        repo: String,
+        notePath: String? = nil,
+        requesterLogin: String? = nil
+    ) {
+        self.provider = provider
+        self.owner = owner
+        self.repo = repo
+        self.notePath = notePath
+        self.requesterLogin = requesterLogin
+    }
 
     var fullName: String { "\(owner)/\(repo)" }
+
+    var webShareURLString: String {
+        "\(SharedSpacesConstants.webBaseURL)#space=gh:\(owner)/\(repo)"
+    }
+
+    var macShareURLString: String {
+        "claritypad://space/gh/\(owner)/\(repo)"
+    }
+
+    func webRequestAccessURLString(requesterLogin: String) -> String {
+        let clean = SpaceInviteClassifier.sanitizeAccessRequester(requesterLogin) ?? requesterLogin
+        return "\(webShareURLString)&request=@\(clean)"
+    }
+
+    func macRequestAccessURLString(requesterLogin: String) -> String {
+        let clean = SpaceInviteClassifier.sanitizeAccessRequester(requesterLogin) ?? requesterLogin
+        return "\(macShareURLString)?request=@\(clean)"
+    }
+
+    /// Detects explicit ClarityPad invite/request links on the clipboard (or inside a pasted chat message),
+    /// while ignoring arbitrary plain `word/word` text to avoid false positives (§4.2).
+    static func detectClipboardInviteTarget(_ clipboardText: String?) -> SpaceJoinTarget? {
+        guard let clipboardText else { return nil }
+        let bounded = String(clipboardText.prefix(8_192)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bounded.isEmpty else { return nil }
+
+        let pattern = #"(?:claritypad2?://[^\s<>\"'`]+|https?://[^\s<>\"'`]+|#space=(?:gh|github):[^\s<>\"'`]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return nil
+        }
+        let nsRange = NSRange(bounded.startIndex..<bounded.endIndex, in: bounded)
+        for match in regex.matches(in: bounded, options: [], range: nsRange) {
+            guard let range = Range(match.range, in: bounded) else { continue }
+            var candidate = String(bounded[range])
+            while let last = candidate.last, [".", ",", ";", ")", "]", "!"].contains(String(last)) {
+                candidate.removeLast()
+            }
+            let lower = candidate.lowercased()
+            let isExplicitClarityInvite = lower.hasPrefix("claritypad://")
+                || lower.hasPrefix("claritypad2://")
+                || lower.contains("#space=")
+                || (lower.contains("github.com/") && lower.contains("request="))
+            guard isExplicitClarityInvite, let parsed = parse(candidate) else {
+                continue
+            }
+            return parsed
+        }
+        return nil
+    }
 
     static func parse(_ rawInput: String) -> SpaceJoinTarget? {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        // 1. Custom URL scheme: claritypad://space/gh/<owner>/<repo>?note=<path>
-        //    or claritypad2://space/gh/<owner>/<repo>?note=<path>
+        // 1. Custom URL scheme: claritypad://space/gh/<owner>/<repo>?note=<path>&request=@<user>
+        //    or claritypad2://space/gh/<owner>/<repo>?note=<path>&request=@<user>
         if let components = URLComponents(string: trimmed),
            let scheme = components.scheme?.lowercased(),
            (scheme == "claritypad" || scheme == "claritypad2") {
@@ -731,26 +934,60 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
                 rawNote = segments.dropFirst(2).joined(separator: "/")
             }
             let validatedNote = sanitizeOptionalNotePath(rawNote)
-            return SpaceJoinTarget(provider: SharedSpacesConstants.defaultProvider, owner: owner, repo: repo, notePath: validatedNote)
+            let requester = SpaceInviteClassifier.sanitizeAccessRequester(
+                components.queryItems?.first(where: { $0.name == "request" })?.value
+            )
+            return SpaceJoinTarget(
+                provider: SharedSpacesConstants.defaultProvider,
+                owner: owner,
+                repo: repo,
+                notePath: validatedNote,
+                requesterLogin: requester
+            )
         }
 
-        // 2. Web share link with hash: https://akifulutas.github.io/claritypad/#space=gh:<owner>/<repo>[/<path>]
+        // 2. Web share link with hash: https://akifulutas.github.io/claritypad/#space=gh:<owner>/<repo>[/<path>][&request=@<user>]
         if let components = URLComponents(string: trimmed),
            let scheme = components.scheme?.lowercased(),
            (scheme == "https" || scheme == "http") {
+            let queryNote = components.queryItems?.first(where: { $0.name == "note" })?.value
+            let queryRequester = SpaceInviteClassifier.sanitizeAccessRequester(
+                components.queryItems?.first(where: { $0.name == "request" })?.value
+            )
+
             if let fragment = components.fragment, !fragment.isEmpty {
                 let fragParts = fragment.split(separator: "&")
+                var parsedSpace: SpaceJoinTarget? = nil
+                var fragRequester: String? = nil
+                var fragNote: String? = nil
+
                 for part in fragParts {
                     let s = String(part)
                     if s.hasPrefix("space=") {
                         let value = String(s.dropFirst("space=".count))
                         let decoded = value.removingPercentEncoding ?? value
-                        if let parsed = parseShorthand(decoded) {
-                            let queryNote = components.queryItems?.first(where: { $0.name == "note" })?.value
-                            let finalNote = parsed.notePath ?? sanitizeOptionalNotePath(queryNote)
-                            return SpaceJoinTarget(provider: parsed.provider, owner: parsed.owner, repo: parsed.repo, notePath: finalNote)
-                        }
+                        parsedSpace = parseShorthand(decoded)
+                    } else if s.hasPrefix("request=") {
+                        let value = String(s.dropFirst("request=".count))
+                        let decoded = value.removingPercentEncoding ?? value
+                        fragRequester = SpaceInviteClassifier.sanitizeAccessRequester(decoded)
+                    } else if s.hasPrefix("note=") {
+                        let value = String(s.dropFirst("note=".count))
+                        let decoded = value.removingPercentEncoding ?? value
+                        fragNote = sanitizeOptionalNotePath(decoded)
                     }
+                }
+
+                if let parsed = parsedSpace {
+                    let finalNote = parsed.notePath ?? fragNote ?? sanitizeOptionalNotePath(queryNote)
+                    let finalRequester = fragRequester ?? parsed.requesterLogin ?? queryRequester
+                    return SpaceJoinTarget(
+                        provider: parsed.provider,
+                        owner: parsed.owner,
+                        repo: parsed.repo,
+                        notePath: finalNote,
+                        requesterLogin: finalRequester
+                    )
                 }
             }
             // Also support direct GitHub repo URL: https://github.com/<owner>/<repo>
@@ -764,7 +1001,13 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
                 if segments.count >= 5 && segments[2] == "blob" {
                     notePath = sanitizeOptionalNotePath(segments.dropFirst(4).joined(separator: "/"))
                 }
-                return SpaceJoinTarget(provider: SharedSpacesConstants.defaultProvider, owner: owner, repo: repo, notePath: notePath)
+                return SpaceJoinTarget(
+                    provider: SharedSpacesConstants.defaultProvider,
+                    owner: owner,
+                    repo: repo,
+                    notePath: notePath,
+                    requesterLogin: queryRequester
+                )
             }
             return nil
         }
@@ -778,10 +1021,24 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
         if working.hasPrefix("#") {
             working.removeFirst()
         }
+        var extraRequester: String? = nil
+        var extraNote: String? = nil
         if working.lowercased().hasPrefix("space=") {
             working = String(working.dropFirst("space=".count))
             if !working.contains("?") {
                 if let ampIdx = working.firstIndex(of: "&") {
+                    let tail = String(working[working.index(after: ampIdx)...])
+                    for part in tail.split(separator: "&") {
+                        let kv = part.split(separator: "=", maxSplits: 1)
+                        if kv.count == 2 {
+                            let val = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                            if kv[0] == "request" {
+                                extraRequester = SpaceInviteClassifier.sanitizeAccessRequester(val)
+                            } else if kv[0] == "note" {
+                                extraNote = val
+                            }
+                        }
+                    }
                     working = String(working[..<ampIdx])
                 }
                 working = working.removingPercentEncoding ?? working
@@ -796,14 +1053,20 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
             provider = "github"
         }
 
-        var queryNote: String? = nil
+        var queryNote: String? = extraNote
+        var queryRequester: String? = extraRequester
         if let qIdx = working.firstIndex(of: "?") {
             let query = String(working[working.index(after: qIdx)...])
             working = String(working[..<qIdx])
             for pair in query.split(separator: "&") {
                 let kv = pair.split(separator: "=", maxSplits: 1)
-                if kv.count == 2 && kv[0] == "note" {
-                    queryNote = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                if kv.count == 2 {
+                    let val = String(kv[1]).removingPercentEncoding ?? String(kv[1])
+                    if kv[0] == "note" {
+                        queryNote = val
+                    } else if kv[0] == "request" {
+                        queryRequester = SpaceInviteClassifier.sanitizeAccessRequester(val)
+                    }
                 }
             }
         }
@@ -826,7 +1089,8 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
             provider: provider,
             owner: owner,
             repo: repo,
-            notePath: sanitizeOptionalNotePath(extraPath)
+            notePath: sanitizeOptionalNotePath(extraPath),
+            requesterLogin: queryRequester
         )
     }
 

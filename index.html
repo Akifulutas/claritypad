@@ -2154,6 +2154,10 @@
       display: grid;
     }
 
+    #githubAuthBackdrop {
+      z-index: 1055;
+    }
+
     .backup-panel {
       width: 100%;
       max-width: min(640px, 100%);
@@ -3341,6 +3345,216 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    /* Stage Share Button (§0.2, §4.1 #5) */
+    .stage-share-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--accent-border);
+      background: var(--glass-surface);
+      color: var(--accent-text);
+      backdrop-filter: blur(14px) saturate(160%);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+      flex-shrink: 0;
+    }
+    .stage-share-btn:hover {
+      background: var(--accent-surface);
+    }
+    .stage-share-btn.shared {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .stage-share-btn.shared:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    /* Sidebar Pending Invitations (§4.2) */
+    .shared-invitation-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 9px;
+      margin-bottom: 4px;
+      border-radius: 10px;
+      border: 1px solid rgba(53, 132, 242, 0.28);
+      background: rgba(53, 132, 242, 0.08);
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .shared-invitation-info {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .shared-invitation-text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 1.3;
+    }
+    .shared-invitation-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .shared-invite-mini-btn {
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface-raised);
+      color: var(--text-primary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .shared-invite-mini-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    /* Single Share Dialog (§4.4 & §5.3) */
+    .share-lookup-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      margin-bottom: 10px;
+      border-radius: 11px;
+      border: 1px solid rgba(53, 132, 242, 0.34);
+      background: rgba(53, 132, 242, 0.08);
+      font-size: 12.5px;
+    }
+    .share-lookup-person {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .share-request-row {
+      border-color: rgba(53, 132, 242, 0.42) !important;
+      background: rgba(53, 132, 242, 0.10) !important;
+    }
+    .share-general-access-wrap {
+      position: relative;
+    }
+    .share-general-access-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 550;
+      cursor: pointer;
+      text-align: left;
+    }
+    .share-general-access-menu {
+      margin-top: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface-raised);
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .share-general-access-option {
+      width: 100%;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 12.5px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .share-general-access-option:hover,
+    .share-general-access-option.active {
+      background: rgba(53, 132, 242, 0.12);
+    }
+    .share-footnote {
+      font-size: 11.5px;
+      color: var(--text-tertiary);
+      line-height: 1.45;
+      margin: 8px 0 0;
+    }
+    .share-dialog-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--glass-border-subtle);
+    }
+    .share-person-role-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .share-person-role-btn:hover {
+      background: var(--glass-btn-hover);
+      color: var(--text-primary);
+    }
+    .share-inline-role-menu {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .share-invite-paste-toast {
+      position: fixed;
+      bottom: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1220;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface-raised);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+      font-size: 13px;
+      color: var(--text-primary);
+    }
+    .share-invite-paste-toast[hidden] { display: none !important; }
     .shared-section-label {
       background: transparent;
       margin-top: 10px;
@@ -3788,6 +4002,7 @@
           <ul class="sidebar-list" id="folderList" role="list"></ul>
           <div id="sharedFoldersSection" hidden>
             <div class="folders-section-label shared-section-label" id="sharedFoldersHeading" data-i18n="sharedSection">Shared</div>
+            <ul class="sidebar-list" id="sharedPendingInvitationsList" role="list" hidden></ul>
             <ul class="sidebar-list" id="sharedFolderList" role="list"></ul>
           </div>
         </div>
@@ -3862,6 +4077,7 @@
           <button type="button" class="tahoe-circle-btn" id="outlineBtn" onclick="toggleOutline()" data-tooltip="Toggle Contents (Cmd+Shift+O)" aria-label="Toggle Contents" aria-pressed="false">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
           </button>
+          <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="openShareDialogForActiveNote()" hidden>Share</button>
         </div>
       </div>
 
@@ -3895,13 +4111,20 @@
             <div class="space-banner-actions">
               <button type="button" class="backup-pill primary" id="joinPreviewAddBtn" data-i18n="addToMyNotes" onclick="confirmJoinPreviewSpace(false)" hidden>Add to my notes</button>
               <button type="button" class="backup-pill primary" id="joinPreviewAcceptInviteBtn" data-i18n="joinFolder" onclick="confirmJoinPreviewSpace(true)" hidden>Join folder</button>
+              <button type="button" class="backup-pill" id="joinPreviewDeclineInviteBtn" data-i18n="decline" onclick="declineJoinPreviewInvitation()" hidden>Decline</button>
+              <button type="button" class="backup-pill primary" id="joinPreviewRequestAccessBtn" data-i18n="requestAccess" onclick="submitJoinPreviewRequestAccess()" hidden>Request access</button>
               <button type="button" class="backup-pill primary" id="joinPreviewSignInBtn" data-i18n="continueGitHub" onclick="signInAndRefreshJoinPreview()" hidden>Continue with GitHub</button>
+              <button type="button" class="backup-pill" id="joinPreviewSwitchAccountBtn" data-i18n="signInAnotherAccount" onclick="signInWithAnotherAccountFromPreview()" hidden>Sign in with another account</button>
               <button type="button" class="backup-pill" id="joinPreviewCloseBtn" data-i18n="close" onclick="closeJoinPreviewStage()">Close</button>
             </div>
           </div>
           <div class="space-info-box" id="joinPreviewPrivateHint" hidden>
-            <span id="joinPreviewPrivateHintText"></span>
-            <button type="button" class="backup-pill" id="joinPreviewCopyHandleBtn" onclick="copyCurrentGithubHandle()" hidden>Copy</button>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <img class="space-avatar" id="joinPreviewOwnerAvatar" alt="" hidden />
+              <span id="joinPreviewPrivateHintText"></span>
+              <button type="button" class="backup-pill" id="joinPreviewCopyHandleBtn" onclick="copyCurrentGithubHandle()" hidden>Copy</button>
+            </div>
+            <p class="backup-meta-line" id="joinPreviewWaitingNote" style="margin-top:6px;" hidden></p>
           </div>
           <div class="space-info-box" id="joinPreviewStatusText" hidden></div>
           <div class="space-join-layout" id="joinPreviewContentWrap" hidden>
@@ -4527,9 +4750,9 @@
     </div>
   </div>
 
-  <!-- 2. Share Folder Sheet -->
+  <!-- 2. Single Share Dialog (§4.4 — Google Docs style) -->
   <div class="backup-backdrop" id="shareSpaceBackdrop" role="dialog" aria-modal="true" aria-labelledby="shareSpaceModalTitle" onclick="closeShareSpaceModal()">
-    <div class="backup-panel" id="shareSpaceModal" onclick="event.stopPropagation()">
+    <div class="backup-panel" id="shareSpaceModal" onclick="event.stopPropagation()" style="max-width:500px;">
       <div class="backup-header">
         <div class="backup-header-title">
           <h2 id="shareSpaceModalTitle" data-i18n="share">Share</h2>
@@ -4538,71 +4761,104 @@
       </div>
       <div class="backup-body">
         <div class="backup-banner" id="shareSpaceBanner" hidden></div>
-        <!-- Create Mode -->
-        <div id="shareSpaceCreatePane" hidden>
-          <label class="space-field-label">
-            <span data-i18n="folderNameLabel">Folder name</span>
-            <input type="text" class="space-text-input" id="shareSpaceNameInput" placeholder="Physiology I" />
-          </label>
-          <div class="backup-section">
-            <div class="backup-section-title" data-i18n="generalAccess">General access</div>
-            <div class="backup-pill-row" role="radiogroup" aria-label="General access">
-              <button type="button" class="backup-pill active" id="shareVisPrivate" data-visibility="private" aria-pressed="true" onclick="selectShareVisibility('private')" data-i18n="onlyInvited">Only people added</button>
-              <button type="button" class="backup-pill" id="shareVisPublic" data-visibility="public" aria-pressed="false" onclick="selectShareVisibility('public')" data-i18n="anyoneWithLink">Anyone with the link can view</button>
-            </div>
-            <p class="backup-meta-line" id="shareVisibilityExplain" style="margin-top:6px;"></p>
-            <div class="space-warning-box" id="sharePublicWarning" style="margin-top:8px;" hidden data-i18n="publicCopyrightWarning">Anyone can read this. Don't publish exams/workbooks you aren't allowed to share.</div>
+
+        <!-- Add people row (§4.4 & §5.3-A/B) -->
+        <div id="peopleInviteRow" class="backup-pill-row" style="margin-bottom:8px;">
+          <input type="text" class="space-text-input" id="peopleInviteInput" style="flex:1;min-width:200px;" placeholder="Add people (GitHub username or e-mail)" data-i18n-placeholder="addPeople" aria-label="Add people" oninput="onShareInviteInputChanged()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInviteSpacePerson();}" />
+          <button type="button" class="backup-pill primary" id="peopleInviteBtn" data-i18n="inviteBtn" onclick="submitInviteSpacePerson()">Invite</button>
+        </div>
+
+        <!-- Live username or unique email match preview card -->
+        <div class="share-lookup-card" id="shareUserLookupCard" hidden>
+          <div class="share-lookup-person">
+            <img class="space-avatar" id="shareUserLookupAvatar" alt="" hidden />
+            <span id="shareUserLookupLabel"></span>
           </div>
-          <div class="backup-section">
-            <div class="backup-section-title" data-i18n="language">Language</div>
-            <div class="backup-pill-row" id="shareSpaceLangSelect" role="radiogroup" aria-label="Folder language">
-              <button type="button" class="backup-pill" data-lang="en" onclick="selectShareSpaceLanguage('en')">English</button>
-              <button type="button" class="backup-pill" data-lang="tr" onclick="selectShareSpaceLanguage('tr')">Türkçe</button>
-              <button type="button" class="backup-pill" data-lang="de" onclick="selectShareSpaceLanguage('de')">Deutsch</button>
-            </div>
-          </div>
-          <div class="space-warning-box" id="shareHistoryWarning" style="margin-bottom:12px;" data-i18n="firstShareHistoryWarning">Deleted notes stay in the version history and in copies others already synced. Don't put personal or sensitive data here.</div>
           <div class="backup-pill-row">
-            <button type="button" class="backup-pill primary" id="shareSpaceCreateBtn" data-i18n="share" onclick="submitCreateSharedSpace()">Share</button>
+            <button type="button" class="backup-pill primary" id="shareUserLookupConfirmBtn" data-i18n="inviteBtn" onclick="confirmInviteLookupCandidate()">Invite</button>
+            <button type="button" class="backup-pill" id="shareUserLookupDismissBtn" data-i18n="noBtn" onclick="dismissInviteLookupCandidate()">No</button>
           </div>
         </div>
 
-        <!-- Manage Mode -->
-        <div id="shareSpaceManagePane" hidden>
-          <div class="space-sheet-tabs" role="tablist">
-            <button type="button" class="backup-pill active" id="shareTabLink" role="tab" aria-selected="true" data-i18n="tabLink" onclick="switchShareSpaceTab('link')">Link</button>
-            <button type="button" class="backup-pill" id="shareTabPeople" role="tab" aria-selected="false" data-i18n="peopleWithAccess" onclick="switchShareSpaceTab('people')">People with access</button>
-            <button type="button" class="backup-pill" id="shareTabSuggestions" role="tab" aria-selected="false" onclick="switchShareSpaceTab('suggestions')"><span data-i18n="suggestions">Suggestions</span> <span id="shareSuggestionsCountBadge"></span></button>
-          </div>
+        <!-- E-mail mailto fallback when GitHub username is not uniquely resolved -->
+        <div class="share-lookup-card" id="shareEmailFallbackCard" hidden>
+          <span id="shareEmailFallbackText" style="min-width:0;flex:1;"></span>
+          <a href="#" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="shareEmailComposeBtn" data-i18n="sendLinkByEmail" style="text-decoration:none;">Send e-mail</a>
+        </div>
 
-          <div id="sharePanelLink">
-            <label class="space-field-label">
-              <span data-i18n="inviteLinkLabel">Share link</span>
-              <input type="text" class="space-text-input" id="shareLinkInput" readonly />
-            </label>
-            <div class="backup-pill-row">
-              <button type="button" class="backup-pill primary" id="shareCopyLinkBtn" data-i18n="copyLink" onclick="copyActiveSpaceLink()">Copy link</button>
+        <div class="backup-banner" id="peopleErrorBanner" hidden></div>
+
+        <!-- Incoming access requests (§5.3-C) -->
+        <div class="backup-section" id="shareAccessRequestsSection" hidden>
+          <ul class="space-list" id="shareAccessRequestsList" role="list"></ul>
+        </div>
+
+        <!-- People with access list (§4.4) -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="peopleWithAccess">People with access</div>
+          <ul class="space-list" id="peopleList" role="list"></ul>
+        </div>
+
+        <!-- General access dropdown-free menu -->
+        <div class="backup-section" id="shareGeneralAccessRow">
+          <div class="backup-section-title" data-i18n="generalAccess">General access</div>
+          <div class="share-general-access-wrap">
+            <button type="button" class="share-general-access-btn" id="shareGeneralAccessBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleShareGeneralAccessMenu()">
+              <span id="shareGeneralAccessLabel" data-i18n="onlyInvited">Only people added</span>
+              <span aria-hidden="true">▾</span>
+            </button>
+            <div class="share-general-access-menu" id="shareGeneralAccessMenu" role="menu" hidden>
+              <button type="button" class="share-general-access-option" id="shareVisPrivate" role="menuitemradio" data-visibility="private" aria-checked="true" onclick="chooseShareGeneralAccess('private')">
+                <strong data-i18n="onlyInvited">Only people added</strong>
+                <span class="backup-meta-line" data-i18n="privateExplain">Only people you add can open and edit this shared folder.</span>
+              </button>
+              <button type="button" class="share-general-access-option" id="shareVisPublic" role="menuitemradio" data-visibility="public" aria-checked="false" onclick="chooseShareGeneralAccess('public')">
+                <strong data-i18n="anyoneWithLink">Anyone with the link can view</strong>
+                <span class="backup-meta-line" data-i18n="anyoneHint">Signed-in visitors can suggest changes</span>
+              </button>
+            </div>
+          </div>
+          <div class="space-warning-box" id="sharePublicConfirmBox" style="margin-top:8px;" hidden>
+            <div data-i18n="publicCopyrightWarning">Anyone can read this. Don't publish exams or workbooks you aren't allowed to share.</div>
+            <div class="backup-pill-row" style="margin-top:8px;">
+              <button type="button" class="backup-pill primary" id="shareMakePublicConfirmBtn" data-i18n="makePublic" onclick="confirmMakeFolderPublic()">Make public</button>
+              <button type="button" class="backup-pill" id="shareMakePublicCancelBtn" data-i18n="cancel" onclick="cancelMakeFolderPublic()">Cancel</button>
+            </div>
+          </div>
+          <div class="space-info-box" id="sharePrivateRoleNotice" style="margin-top:8px;" data-i18n="privateInviteNotice">Everyone you add can edit. To let people only read, choose "Anyone with the link can view".</div>
+          <p class="share-footnote" id="shareFirstTimeFootnote" data-i18n="firstShareHistoryWarning" hidden>Deleted notes stay in the version history and in copies others already synced. Don't put personal or sensitive data here.</p>
+        </div>
+
+        <!-- More options disclosure (§4.4) -->
+        <div class="auth-disclosures" style="margin-top:10px;padding-top:8px;">
+          <button type="button" class="auth-disclosure-btn" id="shareMoreOptionsToggleBtn" aria-expanded="false" onclick="toggleShareMoreOptions()">
+            <span data-i18n="moreOptions">More options</span>
+            <span id="shareMoreOptionsCaret" aria-hidden="true">▸</span>
+          </button>
+          <div id="shareMoreOptionsBody" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;" hidden>
+            <div>
+              <div class="backup-section-title" data-i18n="language">Language</div>
+              <div class="backup-pill-row" id="shareSpaceLangSelect" role="radiogroup" aria-label="Folder language">
+                <button type="button" class="backup-pill" data-lang="en" onclick="selectShareSpaceLanguage('en')">English</button>
+                <button type="button" class="backup-pill" data-lang="tr" onclick="selectShareSpaceLanguage('tr')">Türkçe</button>
+                <button type="button" class="backup-pill" data-lang="de" onclick="selectShareSpaceLanguage('de')">Deutsch</button>
+              </div>
+            </div>
+            <div class="backup-pill-row" id="shareGithubLinkRow" hidden>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="backup-pill" id="shareOpenOnGithubLink" data-i18n="openOnGithub" style="text-decoration:none;">Open on GitHub</a>
               <a href="#" class="backup-pill" id="shareOpenMacAppLink" data-i18n="openInMacApp" style="text-decoration:none;">Open in Mac app</a>
-              <button type="button" class="backup-pill" id="shareSyncNowBtn" data-i18n="syncNow" onclick="syncManagedSpaceNow()">Sync</button>
+              <button type="button" class="backup-pill" id="shareSyncNowBtn" data-i18n="syncNow" onclick="syncManagedSpaceNow()">Sync Now</button>
             </div>
-            <div class="space-info-box" id="sharePrivateRoleNotice" style="margin-top:12px;"></div>
           </div>
+        </div>
 
-          <div id="sharePanelPeople" hidden>
-            <div id="peopleInviteRow" class="backup-pill-row" style="margin-bottom:10px;">
-              <input type="text" class="space-text-input" id="peopleInviteInput" style="flex:1;min-width:180px;" placeholder="Add people (GitHub username or e-mail)" data-i18n-placeholder="addPeople" aria-label="Add people" />
-              <button type="button" class="backup-pill primary" id="peopleInviteBtn" data-i18n="inviteBtn" onclick="submitInviteSpacePerson()">Invite</button>
-            </div>
-            <div class="backup-banner" id="peopleErrorBanner" hidden></div>
-            <ul class="space-list" id="peopleList" role="list"></ul>
+        <!-- Bottom Action Bar: Copy link + Share via… (left), Share / Done (right) -->
+        <div class="share-dialog-footer">
+          <div class="backup-pill-row">
+            <button type="button" class="backup-pill" id="shareCopyLinkBtn" data-i18n="copyLink" onclick="copyOrShareSpaceLink()">Copy link</button>
+            <button type="button" class="backup-pill" id="shareViaBtn" data-i18n="shareVia" onclick="shareSpaceViaSystemOrCopy()">Share via…</button>
           </div>
-
-          <div id="sharePanelSuggestions" hidden>
-            <div class="backup-pill-row" style="margin-bottom:10px;">
-              <button type="button" class="backup-pill" id="refreshSuggestionsBtn" data-i18n="refresh" onclick="refreshManagedSpaceSuggestions()">Reload</button>
-            </div>
-            <ul class="space-list" id="suggestionsList" role="list"></ul>
-          </div>
+          <button type="button" class="backup-pill primary" id="sharePrimaryActionBtn" data-i18n="share" onclick="handleShareDialogPrimaryClick()">Share</button>
         </div>
       </div>
     </div>
@@ -4620,14 +4876,22 @@
       <div class="backup-body">
         <div class="backup-banner" id="joinSpaceErrorBanner" hidden></div>
         <label class="space-field-label">
-          <span data-i18n="openInvitePrompt">Paste an invite link or owner/folder</span>
+          <span data-i18n="openInvitePrompt">Paste an invite link or owner/name</span>
           <input type="text" class="space-text-input" id="joinSpaceInput" placeholder="Paste invite link or owner/folder" />
         </label>
         <div class="backup-pill-row">
           <button type="button" class="backup-pill primary" id="joinSpaceSubmitBtn" data-i18n="open" onclick="submitJoinSpaceInput()">Open</button>
+          <button type="button" class="backup-pill" id="joinSpacePasteBtn" data-i18n="pasteLink" onclick="pasteInviteFromClipboardButton()">Paste link</button>
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Non-blocking invite link clipboard toast (§4.2) -->
+  <div class="share-invite-paste-toast" id="clipboardInviteToast" role="status" hidden>
+    <span id="clipboardInviteToastText"></span>
+    <button type="button" class="shared-invite-mini-btn primary" id="clipboardInviteOpenBtn" data-action="open-clipboard-invite" data-i18n="open" onclick="openDetectedClipboardInvite()">Open</button>
+    <button type="button" class="shared-invite-mini-btn" id="clipboardInviteDismissBtn" aria-label="Close" onclick="dismissClipboardInviteToast()">✕</button>
   </div>
 
   <!-- 4. Version History Side Sheet -->
@@ -4701,6 +4965,24 @@
           <button type="button" class="backup-pill" id="suggestionAcceptSeparateBtn" data-i18n="acceptSeparateNote" onclick="acceptActiveSuggestion(true)" hidden>Accept anyway as separate note</button>
           <button type="button" class="backup-pill danger" id="suggestionDeclineBtn" data-i18n="reject" onclick="declineActiveSuggestion()">Reject</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6B. Folder Suggestions List Modal (§5.6 — separated from Share dialog) -->
+  <div class="backup-backdrop" id="suggestionsBackdrop" role="dialog" aria-modal="true" aria-labelledby="suggestionsModalTitle" onclick="closeSuggestionsModal()">
+    <div class="backup-panel" id="suggestionsModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="suggestionsModalTitle" data-i18n="suggestions">Suggestions</h2>
+        </div>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill" id="refreshSuggestionsBtn" data-i18n="refresh" onclick="refreshManagedSpaceSuggestions()">Reload</button>
+          <button type="button" class="tahoe-circle-btn" id="suggestionsCloseBtn" onclick="closeSuggestionsModal()" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="backup-body">
+        <ul class="space-list" id="suggestionsList" role="list"></ul>
       </div>
     </div>
   </div>
@@ -5728,6 +6010,31 @@
         linkLocalFolder: "Link to a folder on this computer…",
         externalChangesTitle: "External changes",
         reviewAndSend: "Review & send",
+        // UX-3 keys (EN)
+        youLabel: "you",
+        moreOptions: "More options",
+        openOnGithub: "Open on GitHub",
+        makePublic: "Make public",
+        noBtn: "No",
+        isThisUser: "Is this @{handle}?",
+        userNotFound: "No GitHub user called \"{x}\". Check the spelling or invite by e-mail.",
+        sendLinkByEmail: "Send e-mail",
+        emailInviteFallback: "We'll send {email} a link. When they open it, they can request access.",
+        asksForAccess: "@{handle} asks for access",
+        addPerson: "Add",
+        ignorePerson: "Ignore",
+        invitationRowText: "Invitation: {folder} from @{owner}",
+        joinBtnShort: "Join",
+        decline: "Decline",
+        needAccessTitle: "You need access to \"{folder}\"",
+        accessRequestedWaiting: "Waiting for {owner} to approve access… We'll open it automatically as soon as they add you.",
+        youreInToast: "You're in! Opened \"{folder}\".",
+        signInAnotherAccount: "Sign in with another account",
+        linkCopiedWhatsAppToast: "Link copied — send it on WhatsApp or e-mail",
+        shareViaMessage: "📚 Join my \"{folder}\" notes in ClarityPad: {link}\nReading needs no account. To edit, sign in with a free GitHub account.",
+        requestAccessMessage: "Hi {owner}, please let me into \"{folder}\" on ClarityPad: {link}",
+        pasteLink: "Paste link",
+        openClipboardInvitePrompt: "Open invite link for '{folder}'?",
         noteType_lecture_notes: "Lecture notes",
         noteType_exam_analysis: "Exam analysis",
         noteType_solved_problems: "Solved problems",
@@ -5940,6 +6247,31 @@
         linkLocalFolder: "Bu bilgisayardaki bir klasöre bağla…",
         externalChangesTitle: "Harici değişiklikler",
         reviewAndSend: "İncele ve gönder",
+        // UX-3 keys (TR)
+        youLabel: "sen",
+        moreOptions: "Diğer seçenekler",
+        openOnGithub: "GitHub'da aç",
+        makePublic: "Herkese açık yap",
+        noBtn: "Hayır",
+        isThisUser: "Bu @{handle} mi?",
+        userNotFound: "\"{x}\" adlı GitHub kullanıcısı bulunamadı. Yazımı kontrol et veya e-posta ile davet et.",
+        sendLinkByEmail: "E-posta gönder",
+        emailInviteFallback: "{email} adresine bağlantı göndereceğiz. Açtıklarında erişim isteyebilirler.",
+        asksForAccess: "@{handle} erişim istiyor",
+        addPerson: "Ekle",
+        ignorePerson: "Yoksay",
+        invitationRowText: "Davet: {folder} (@{owner})",
+        joinBtnShort: "Katıl",
+        decline: "Reddet",
+        needAccessTitle: "\"{folder}\" klasörü için erişim gerekiyor",
+        accessRequestedWaiting: "{owner} erişimi onaylayana kadar bekleniyor… Eklediğinde otomatik açılacak.",
+        youreInToast: "Katıldın! \"{folder}\" açıldı.",
+        signInAnotherAccount: "Başka bir hesapla giriş yap",
+        linkCopiedWhatsAppToast: "Bağlantı kopyalandı — WhatsApp veya e-posta ile gönderebilirsin",
+        shareViaMessage: "📚 ClarityPad'deki \"{folder}\" notlarıma katıl: {link}\nOkumak için hesap gerekmez. Düzenlemek için ücretsiz bir GitHub hesabıyla giriş yap.",
+        requestAccessMessage: "Merhaba {owner}, lütfen beni ClarityPad'deki \"{folder}\" klasörüne ekle: {link}",
+        pasteLink: "Bağlantıyı yapıştır",
+        openClipboardInvitePrompt: "'{folder}' için davet bağlantısı açılsın mı?",
         noteType_lecture_notes: "Ders notları",
         noteType_exam_analysis: "Sınav analizi",
         noteType_solved_problems: "Çözümlü sorular",
@@ -6152,6 +6484,31 @@
         linkLocalFolder: "Mit einem Ordner auf diesem Computer verknüpfen…",
         externalChangesTitle: "Externe Änderungen",
         reviewAndSend: "Prüfen & senden",
+        // UX-3 keys (DE)
+        youLabel: "du",
+        moreOptions: "Weitere Optionen",
+        openOnGithub: "Auf GitHub öffnen",
+        makePublic: "Öffentlich machen",
+        noBtn: "Nein",
+        isThisUser: "Ist das @{handle}?",
+        userNotFound: "Kein GitHub-Konto namens „{x}“ gefunden. Prüfe die Schreibweise oder lade per E-Mail ein.",
+        sendLinkByEmail: "E-Mail senden",
+        emailInviteFallback: "Wir senden {email} einen Link. Beim Öffnen kann Zugriff angefordert werden.",
+        asksForAccess: "@{handle} bittet um Zugriff",
+        addPerson: "Hinzufügen",
+        ignorePerson: "Ignorieren",
+        invitationRowText: "Einladung: {folder} von @{owner}",
+        joinBtnShort: "Beitreten",
+        decline: "Ablehnen",
+        needAccessTitle: "Du benötigst Zugriff auf „{folder}“",
+        accessRequestedWaiting: "Warte auf Freigabe durch {owner}… Sobald du hinzugefügt wirst, öffnet sich der Ordner automatisch.",
+        youreInToast: "Dabei! „{folder}“ geöffnet.",
+        signInAnotherAccount: "Mit anderem Konto anmelden",
+        linkCopiedWhatsAppToast: "Link kopiert — per WhatsApp oder E-Mail teilen",
+        shareViaMessage: "📚 Tritt meinen Notizen „{folder}“ in ClarityPad bei: {link}\nZum Lesen ist kein Konto nötig. Zum Bearbeiten kostenlos mit GitHub anmelden.",
+        requestAccessMessage: "Hallo {owner}, bitte gib mir Zugriff auf „{folder}“ in ClarityPad: {link}",
+        pasteLink: "Link einfügen",
+        openClipboardInvitePrompt: "Einladungslink für ‚{folder}‘ öffnen?",
         noteType_lecture_notes: "Vorlesungsnotizen",
         noteType_exam_analysis: "Prüfungsanalyse",
         noteType_solved_problems: "Gelöste Aufgaben",
@@ -12566,16 +12923,23 @@
         return row;
       };
 
-      if (spacesActive && sharedFolderListEl && typeof sharedFolderListEl.appendChild === "function") {
-        const localFolders = folders.filter(f => !f.sharedSpace);
-        const sharedFolders = folders.filter(f => Boolean(f.sharedSpace));
-        reconcileListChildren(folderListEl, localFolders.map(buildFolderRow));
-        reconcileListChildren(sharedFolderListEl, sharedFolders.map(buildFolderRow));
-        if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
-          sharedSectionEl.hidden = sharedFolders.length === 0;
-          if (sharedSectionEl.style) sharedSectionEl.style.display = sharedFolders.length > 0 ? "" : "none";
-        }
-      } else {
+        if (spacesActive && sharedFolderListEl && typeof sharedFolderListEl.appendChild === "function") {
+          const localFolders = folders.filter(f => !f.sharedSpace);
+          const sharedFolders = folders.filter(f => Boolean(f.sharedSpace));
+          reconcileListChildren(folderListEl, localFolders.map(buildFolderRow));
+          reconcileListChildren(sharedFolderListEl, sharedFolders.map(buildFolderRow));
+          const pendingInvCount = (typeof spaceRuntime !== "undefined" && Array.isArray(spaceRuntime.incomingInvitations))
+            ? spaceRuntime.incomingInvitations.length
+            : 0;
+          if (typeof renderSidebarPendingInvitations === "function") {
+            renderSidebarPendingInvitations();
+          }
+          if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
+            const showSharedSection = sharedFolders.length > 0 || pendingInvCount > 0;
+            sharedSectionEl.hidden = !showSharedSection;
+            if (sharedSectionEl.style) sharedSectionEl.style.display = showSharedSection ? "" : "none";
+          }
+        } else {
         reconcileListChildren(folderListEl, folders.map(buildFolderRow));
         if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
           sharedSectionEl.hidden = true;
@@ -20226,6 +20590,9 @@ ${bodyTex}
       const fastTestMode = Number.isFinite(cfg.pollIntervalMs) && cfg.pollIntervalMs >= 10 && cfg.pollIntervalMs < 5000;
       return {
         pollIntervalMs: Number.isFinite(cfg.pollIntervalMs) && cfg.pollIntervalMs >= 50 ? cfg.pollIntervalMs : 60000,
+        invitationPollMs: Number.isFinite(cfg.invitationPollMs) && cfg.invitationPollMs >= 20
+          ? cfg.invitationPollMs
+          : (fastTestMode ? cfg.pollIntervalMs : 20000),
         pushDebounceMs: Number.isFinite(cfg.pushDebounceMs) && cfg.pushDebounceMs >= 0 ? cfg.pushDebounceMs : 25000,
         forkRetryDelayMs: Number.isFinite(cfg.forkRetryDelayMs) && cfg.forkRetryDelayMs >= 0 ? cfg.forkRetryDelayMs : 1200,
         devicePollMs: fastTestMode ? cfg.pollIntervalMs : null,
@@ -21019,6 +21386,74 @@ ${bodyTex}
       return "reader";
     }
 
+    function sanitizeAccessRequester(raw) {
+      const clean = String(raw == null ? "" : raw).trim().replace(/^@/, "");
+      return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(clean) ? clean : null;
+    }
+
+    function classifyInviteInput(raw) {
+      const clean = String(raw == null ? "" : raw).trim();
+      if (!clean) return { kind: "empty", value: "" };
+      if (!/\s/.test(clean) && clean.includes("@") && !clean.startsWith("@")) {
+        const atIdx = clean.indexOf("@");
+        const local = clean.slice(0, atIdx);
+        const domain = clean.slice(atIdx + 1);
+        if (local.length > 0 && domain.includes(".") && !domain.startsWith(".") && !domain.endsWith(".")) {
+          return { kind: "email", value: clean, valid: true };
+        }
+      }
+      const handle = clean.replace(/^@/, "");
+      return { kind: "username", value: handle, valid: Boolean(sanitizeAccessRequester(handle)) };
+    }
+
+    function localizedShareInviteMessage(folderName, url, language = appLanguage) {
+      const table = APP_I18N[(language === "tr" || language === "de") ? language : "en"] || APP_I18N.en;
+      return String(table.shareViaMessage || APP_I18N.en.shareViaMessage)
+        .split("{folder}").join(String(folderName || ""))
+        .split("{link}").join(String(url || ""));
+    }
+
+    function localizedRequestAccessMessage(owner, folderName, url, language = appLanguage) {
+      const table = APP_I18N[(language === "tr" || language === "de") ? language : "en"] || APP_I18N.en;
+      return String(table.requestAccessMessage || APP_I18N.en.requestAccessMessage)
+        .split("{owner}").join(String(owner || ""))
+        .split("{folder}").join(String(folderName || ""))
+        .split("{link}").join(String(url || ""));
+    }
+
+    function buildMailtoInviteUrl(email, folderName, inviteUrl, language = appLanguage) {
+      const subject = `ClarityPad: ${String(folderName || t("sharedFolder"))}`;
+      const body = localizedShareInviteMessage(folderName, inviteUrl, language);
+      return `mailto:${encodeURIComponent(String(email || "").trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    }
+
+    function buildSpaceRequestAccessUrl(owner, repo, requesterLogin) {
+      const base = buildSpaceShareWebUrl(owner, repo);
+      const req = sanitizeAccessRequester(requesterLogin);
+      return req ? `${base}&request=@${req}` : base;
+    }
+
+    function extractInviteLinkFromText(text) {
+      const raw = String(text == null ? "" : text).trim();
+      if (!raw) return null;
+      const webM = raw.match(/https?:\/\/[^\s]*#space=[^\s]+/i);
+      if (webM) {
+        const parsed = parseSpaceJoinTarget(webM[0]);
+        if (parsed) return { target: parsed, rawUrl: webM[0] };
+      }
+      const schemeM = raw.match(/claritypad2?:\/\/space\/gh\/[^\s]+/i);
+      if (schemeM) {
+        const parsed = parseSpaceJoinTarget(schemeM[0]);
+        if (parsed) return { target: parsed, rawUrl: schemeM[0] };
+      }
+      const hashM = raw.match(/#space=[^\s]+/i);
+      if (hashM) {
+        const parsed = parseSpaceJoinTarget(hashM[0]);
+        if (parsed) return { target: parsed, rawUrl: hashM[0] };
+      }
+      return null;
+    }
+
     function parseSpaceJoinTarget(rawInput) {
       const trimmed = String(rawInput == null ? "" : rawInput).trim();
       if (!trimmed) return null;
@@ -21026,20 +21461,31 @@ ${bodyTex}
       let owner = "";
       let repo = "";
       let notePath = null;
+      let requesterLogin = null;
 
-      // 1. Custom schemes: claritypad://space/gh/<owner>/<repo>?note=<path> or claritypad2://...
+      const parseParamString = (qs) => {
+        if (!qs) return;
+        const qp = new URLSearchParams(qs);
+        const np = qp.get("note");
+        if (!notePath && np && validateSpaceNotePath(np).valid) notePath = np;
+        const reqRaw = qp.get("request");
+        const cleanReq = sanitizeAccessRequester(reqRaw);
+        if (cleanReq) requesterLogin = cleanReq;
+      };
+
+      // 1. Custom schemes: claritypad://space/gh/<owner>/<repo>?note=<path>&request=@user
       const schemeMatch = trimmed.match(/^claritypad2?:\/\/space\/gh\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/i);
       if (schemeMatch) {
         owner = decodeURIComponent(schemeMatch[1]);
         repo = decodeURIComponent(schemeMatch[2]);
-        if (schemeMatch[3]) {
-          const qp = new URLSearchParams(schemeMatch[3]);
-          const np = qp.get("note");
-          if (np && validateSpaceNotePath(np).valid) notePath = np;
-        }
+        if (schemeMatch[3]) parseParamString(schemeMatch[3]);
       } else {
-        // 2. Web URL or hash fragment: ...#space=gh:<o>/<r>[/<path>] or bare #space=gh:<o>/<r>
+        // 2. Web URL or hash fragment: ...#space=gh:<o>/<r>[/<path>][&request=@u] or bare #space=gh:<o>/<r>
         let shorthand = trimmed;
+        const urlParts = trimmed.split("#");
+        if (urlParts.length > 1 && urlParts[0].includes("?")) {
+          parseParamString(urlParts[0].slice(urlParts[0].indexOf("?") + 1));
+        }
         const hashIdx = shorthand.indexOf("#space=");
         if (hashIdx !== -1) {
           shorthand = shorthand.slice(hashIdx + "#space=".length);
@@ -21052,9 +21498,13 @@ ${bodyTex}
 
         let queryPart = "";
         const qIdx = shorthand.indexOf("?");
-        if (qIdx !== -1) {
-          queryPart = shorthand.slice(qIdx + 1);
-          shorthand = shorthand.slice(0, qIdx);
+        const ampIdx = shorthand.indexOf("&");
+        const paramSepIdx = (qIdx !== -1 && ampIdx !== -1)
+          ? Math.min(qIdx, ampIdx)
+          : (qIdx !== -1 ? qIdx : ampIdx);
+        if (paramSepIdx !== -1) {
+          queryPart = shorthand.slice(paramSepIdx + 1);
+          shorthand = shorthand.slice(0, paramSepIdx);
         }
         const parts = shorthand.split("/").filter(Boolean);
         if (parts.length >= 2) {
@@ -21067,16 +21517,12 @@ ${bodyTex}
             if (validateSpaceNotePath(candidatePath).valid) notePath = candidatePath;
           }
         }
-        if (!notePath && queryPart) {
-          const qp = new URLSearchParams(queryPart);
-          const np = qp.get("note");
-          if (np && validateSpaceNotePath(np).valid) notePath = np;
-        }
+        if (queryPart) parseParamString(queryPart);
       }
 
       if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner)) return null;
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(repo) || repo === "." || repo === "..") return null;
-      return { provider: "github", owner, repo, notePath };
+      return { provider: "github", owner, repo, notePath, requesterLogin };
     }
 
     const GIT_JARGON_RE = /(?<![\p{L}\p{N}_])(git|commit|commits|push|pushed|pull|pulled|branch|branches|merge|merged|pr|pull request|fork|forked|repo|repository|repositories|sha|fast-forward|non-fast-forward)(?![\p{L}\p{N}_])/iu;
@@ -21439,12 +21885,18 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         if (typeof spaceRuntime !== "undefined") {
           spaceRuntime.pendingAuthCallback = null;
           spaceRuntime.pendingAuthAction = null;
+          spaceRuntime.incomingInvitations = [];
+          if (spaceRuntime.invitationPollTimer) {
+            clearInterval(spaceRuntime.invitationPollTimer);
+            spaceRuntime.invitationPollTimer = null;
+          }
         }
         if (isIdbActive() && typeof clarityDb.deleteSecret === "function") {
           await clarityDb.deleteSecret(SHARED_SPACES_SECRET_KEY).catch(() => {});
         }
         if (typeof renderSettingsGithubRow === "function") renderSettingsGithubRow();
         if (typeof renderSidebarAccountChip === "function") renderSidebarAccountChip();
+        if (typeof renderLibrarySidebar === "function") renderLibrarySidebar();
         if (typeof syncSharedSpacesChrome === "function") syncSharedSpacesChrome();
       },
 
@@ -21583,6 +22035,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         if (typeof renderSettingsGithubRow === "function") renderSettingsGithubRow();
         if (typeof renderSidebarAccountChip === "function") renderSidebarAccountChip();
         if (typeof syncSharedSpacesChrome === "function") syncSharedSpacesChrome();
+        if (typeof refreshMyPendingInvitations === "function") {
+          void refreshMyPendingInvitations({ autoAcceptRequested: true }).catch(() => {});
+        }
         return account;
       },
 
@@ -21913,6 +22368,34 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         return true;
       }
 
+      async function declineUserInvitation(invitationId) {
+        await apiRequest(`/user/repository_invitations/${encodeURIComponent(String(invitationId))}`, {
+          method: "DELETE"
+        });
+        return true;
+      }
+
+      async function fetchUserProfile(username) {
+        const clean = sanitizeAccessRequester(username);
+        if (!clean) return null;
+        const res = await apiRequest(`/users/${encodeURIComponent(clean)}`, { allowNotFound: true, maxRetries: 0 });
+        return res.status === 404 ? null : res.data;
+      }
+
+      async function searchUserByEmail(email) {
+        const clean = String(email || "").trim();
+        if (!clean || !clean.includes("@")) return { uniqueMatch: null, totalCount: 0 };
+        const q = encodeURIComponent(`${clean} in:email`);
+        const res = await apiRequest(`/search/users?q=${q}&per_page=2`, { maxRetries: 0 });
+        const data = res.data || {};
+        const items = Array.isArray(data.items) ? data.items : [];
+        if (items.length === 1 && items[0] && items[0].login) {
+          const full = await fetchUserProfile(items[0].login).catch(() => null);
+          return { uniqueMatch: (full && full.login) ? full : items[0], totalCount: 1 };
+        }
+        return { uniqueMatch: null, totalCount: Number(data.total_count) || items.length };
+      }
+
       async function listCollaborators(owner, repo) {
         const res = await apiRequest(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/collaborators`);
         return Array.isArray(res.data) ? res.data : [];
@@ -22064,6 +22547,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         getFileAtRef,
         listUserInvitations,
         acceptUserInvitation,
+        declineUserInvitation,
+        fetchUserProfile,
+        searchUserByEmail,
         listCollaborators,
         listRepoInvitations,
         inviteCollaborator,
@@ -22141,40 +22627,92 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     // -------------------------------------------------------------------------
     // Shared Spaces Runtime State & Sync Engine (Phases 1, 3 & 4)
     // -------------------------------------------------------------------------
-    const spaceRuntime = {
-      initialized: false,
-      pollTimer: null,
-      pushTimers: new Map(),
-      activeSyncs: new Set(),
-      contributorDirtyNotes: new Set(),
-      readerDirtyNotes: new Set(),
-      joinPreview: null,
-      managedFolderId: null,
-      shareWizardFolderId: null,
-      shareWizardVisibility: "private",
-      shareWizardLanguage: "en",
-      shareActiveTab: "link",
-      historyNoteId: null,
-      historyCommits: [],
-      historySelectedSha: null,
-      historySelectedText: null,
-      conflictNoteId: null,
-      suggestionsByFolder: new Map(),
-      droppedSuggestionsByFolder: new Map(),
-      activeSuggestionReview: null,
-      copyAiFolderId: null,
-      copyAiSelectedNoteIds: new Set(),
-      promptsFolderId: null,
-      pasteAiFolderId: null,
-      localDirHandles: new Map(),
-      externalChangesByFolder: new Map(),
-      externalModalFolderId: null,
-      pendingAuthCallback: null,
-      pendingAuthAction: null,
-      lastResumedAuthAction: null,
-      lastOpenedVerifyUrl: null,
-      authSuccessTimer: null
-    };
+      const spaceRuntime = {
+        initialized: false,
+        pollTimer: null,
+        invitationPollTimer: null,
+        incomingInvitations: [],
+        accessRequestsByFolder: new Map(),
+        requestedSpaceKeys: new Set(),
+        detectedClipboardInvite: null,
+        inviteLookupTimer: null,
+        inviteLookupCandidate: null,
+        shareDialogFolderId: null,
+        shareDialogDoneJustShared: false,
+        firstShareNoticeShown: false,
+        pushTimers: new Map(),
+        activeSyncs: new Set(),
+        contributorDirtyNotes: new Set(),
+        readerDirtyNotes: new Set(),
+        joinPreview: null,
+        managedFolderId: null,
+        shareWizardFolderId: null,
+        shareWizardVisibility: "private",
+        shareWizardLanguage: "en",
+        shareActiveTab: "link",
+        historyNoteId: null,
+        historyCommits: [],
+        historySelectedSha: null,
+        historySelectedText: null,
+        conflictNoteId: null,
+        suggestionsByFolder: new Map(),
+        droppedSuggestionsByFolder: new Map(),
+        activeSuggestionReview: null,
+        copyAiFolderId: null,
+        copyAiSelectedNoteIds: new Set(),
+        promptsFolderId: null,
+        pasteAiFolderId: null,
+        localDirHandles: new Map(),
+        externalChangesByFolder: new Map(),
+        externalModalFolderId: null,
+        pendingAuthCallback: null,
+        pendingAuthAction: null,
+        lastResumedAuthAction: null,
+        lastOpenedVerifyUrl: null,
+        authSuccessTimer: null
+      };
+
+      const REQUESTED_SPACES_PREF_KEY = "claritypad.spaces.requestedAccess.v1";
+      const FIRST_SHARE_PREF_KEY = "claritypad.spaces.firstShareShown.v1";
+
+      function loadRequestedSpaceKeys() {
+        try {
+          const raw = safeGetStorage(REQUESTED_SPACES_PREF_KEY);
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) {
+              spaceRuntime.requestedSpaceKeys = new Set(arr.map(x => String(x || "").toLowerCase()).filter(Boolean));
+            }
+          }
+          spaceRuntime.firstShareNoticeShown = safeGetStorage(FIRST_SHARE_PREF_KEY) === "1";
+        } catch (_) {}
+      }
+
+      function persistRequestedSpaceKeys() {
+        safeSetStorage(REQUESTED_SPACES_PREF_KEY, JSON.stringify(Array.from(spaceRuntime.requestedSpaceKeys)));
+      }
+
+      function spaceKeyFor(owner, repo) {
+        return `${String(owner || "").trim().toLowerCase()}/${String(repo || "").trim().toLowerCase()}`;
+      }
+
+      function markAccessRequestedForSpace(owner, repo) {
+        const key = spaceKeyFor(owner, repo);
+        if (!key || key === "/") return;
+        spaceRuntime.requestedSpaceKeys.add(key);
+        persistRequestedSpaceKeys();
+      }
+
+      function hasRequestedAccessForSpace(owner, repo) {
+        return spaceRuntime.requestedSpaceKeys.has(spaceKeyFor(owner, repo));
+      }
+
+      function clearRequestedAccessForSpace(owner, repo) {
+        const key = spaceKeyFor(owner, repo);
+        if (spaceRuntime.requestedSpaceKeys.delete(key)) {
+          persistRequestedSpaceKeys();
+        }
+      }
 
     function getSharedFolderById(folderId) {
       if (!folderId || !workspaceState || !Array.isArray(workspaceState.folders)) return null;
@@ -22447,6 +22985,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           etag: "",
           status: "synced",
           deletedRemotePaths: [],
+          openSuggestionsCount: 0,
           systemFiles,
           prompts,
           localFolderLinked: false
@@ -22487,6 +23026,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           if (head.etag) ss.etag = head.etag;
 
           if (head.notModified || (head.sha && head.sha === ss.lastSyncedCommitSha)) {
+            await this.refreshOpenSuggestionsCount(folderId);
             ss.status = hasUnresolvedSpaceConflicts(folderId) ? "attention" : "synced";
             ss.lastSyncedAt = Date.now();
             saveWorkspaceIndex();
@@ -22702,6 +23242,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           }
 
           if (baseBatch.length > 0) await putSharedBaseBatch(baseBatch);
+          await this.refreshOpenSuggestionsCount(folderId);
           ss.lastSyncedCommitSha = headSha;
           ss.lastSyncedAt = now;
           ss.status = (conflictCreated || hasUnresolvedSpaceConflicts(folderId)) ? "attention" : "synced";
@@ -23162,6 +23703,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
             etag: "",
             status: "synced",
             deletedRemotePaths: [],
+            openSuggestionsCount: 0,
             systemFiles: {},
             prompts: {},
             localFolderLinked: false
@@ -23237,6 +23779,27 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         };
       },
 
+      async refreshOpenSuggestionsCount(folderId) {
+        const folder = getSharedFolderById(folderId);
+        if (!folder || !folder.sharedSpace) return 0;
+        const ss = folder.sharedSpace;
+        if (!canDirectEditRole(ss.role) || !isSpacesNetworkAllowed()) return 0;
+        if (typeof deviceFlowAuth === "object" && !deviceFlowAuth.isSignedIn()) {
+          return Number(ss.openSuggestionsCount || 0);
+        }
+        try {
+          const prs = await githubClient.listPullRequests(ss.owner, ss.repo, "open");
+          const nextCount = prs.length;
+          if (ss.openSuggestionsCount !== nextCount) {
+            ss.openSuggestionsCount = nextCount;
+            saveWorkspaceIndex();
+          }
+          return nextCount;
+        } catch (_) {
+          return Number(ss.openSuggestionsCount || 0);
+        }
+      },
+
       async listSpaceSuggestions(folderId) {
         const folder = getSharedFolderById(folderId);
         if (!folder) return [];
@@ -23259,6 +23822,10 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               mergeable: pr.mergeable,
               source: "remote"
             }));
+            if (ss.openSuggestionsCount !== remoteItems.length) {
+              ss.openSuggestionsCount = remoteItems.length;
+              saveWorkspaceIndex();
+            }
           } catch (_) {}
         }
         const combined = dropped.concat(remoteItems);
@@ -23362,6 +23929,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           saveWorkspaceIndex(realNote ? [realNote] : null);
           await this.pushSpace(folderId, { commitMessageOverride: `Add ${title}` });
           await githubClient.closePullRequest(ss.owner, ss.repo, sug.number).catch(() => {});
+          await this.refreshOpenSuggestionsCount(folderId);
           syncWorkspaceView();
           return true;
         }
@@ -23390,6 +23958,11 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         }
         const ss = folder.sharedSpace;
         await githubClient.closePullRequest(ss.owner, ss.repo, suggestion.number);
+        ss.openSuggestionsCount = Math.max(0, Number(ss.openSuggestionsCount || 0) - 1);
+        const cached = (spaceRuntime.suggestionsByFolder.get(folderId) || []).filter(x => x.id !== suggestion.id);
+        spaceRuntime.suggestionsByFolder.set(folderId, cached);
+        saveWorkspaceIndex();
+        await this.refreshOpenSuggestionsCount(folderId);
         return true;
       },
 
@@ -23871,6 +24444,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     function onAppFocusForSpaces() {
       if (!isSpacesNetworkAllowed()) return;
+      if (deviceFlowAuth.isSignedIn() && typeof refreshMyPendingInvitations === "function") {
+        void refreshMyPendingInvitations({ autoAcceptRequested: true }).catch(() => {});
+      }
       const sharedFolders = (workspaceState.folders || []).filter(f => Boolean(f.sharedSpace));
       sharedFolders.forEach(f => {
         void spaceSync.pullSpace(f.id, { silent: true }).catch(() => {});
@@ -24062,34 +24638,51 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       openGithubAuthModal();
     }
 
-    function syncSharedSpacesChrome() {
-      const enabled = isSharedSpacesEnabled();
-      const syncDot = document.getElementById("spaceSyncDot");
-      const banners = document.getElementById("spaceNoteBanners");
-      const chipsEl = document.getElementById("spaceFrontmatterChips");
-      const conflictBar = document.getElementById("spaceConflictBanner");
-      const contributorBar = document.getElementById("spaceContributorBar");
-      const readerBar = document.getElementById("spaceReaderEditHint");
-      const externalBar = document.getElementById("spaceExternalChangesBar");
-
-      renderSidebarAccountChip();
-      if (!enabled) {
-        if (syncDot) { syncDot.hidden = true; if (syncDot.style) syncDot.style.display = "none"; }
-        if (banners) { banners.hidden = true; if (banners.style) banners.style.display = "none"; }
-        if (preview && preview.classList) preview.classList.remove("shared-space-note");
-        renderSettingsGithubRow();
-        return;
+      function syncStageShareButton(isSharedNote, isLocalNote) {
+        const shareBtn = document.getElementById("stageShareBtn");
+        if (!shareBtn) return;
+        const active = isSharedSpacesEnabled() && (isSharedNote || isLocalNote);
+        shareBtn.hidden = !active;
+        if (shareBtn.style) shareBtn.style.display = active ? "" : "none";
+        if (active) {
+          shareBtn.classList.toggle("shared", Boolean(isSharedNote));
+          shareBtn.textContent = t("share");
+          shareBtn.setAttribute("aria-label", t("share"));
+        }
       }
 
-      const activeNote = workspaceState && workspaceState.activeNoteId
-        ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null
-        : null;
-      const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
-      const isSharedNote = Boolean(activeNote && folder);
+      function syncSharedSpacesChrome() {
+        const enabled = isSharedSpacesEnabled();
+        const syncDot = document.getElementById("spaceSyncDot");
+        const banners = document.getElementById("spaceNoteBanners");
+        const chipsEl = document.getElementById("spaceFrontmatterChips");
+        const conflictBar = document.getElementById("spaceConflictBanner");
+        const contributorBar = document.getElementById("spaceContributorBar");
+        const readerBar = document.getElementById("spaceReaderEditHint");
+        const externalBar = document.getElementById("spaceExternalChangesBar");
 
-      if (preview && preview.classList) {
-        preview.classList.toggle("shared-space-note", isSharedNote);
-      }
+        renderSidebarAccountChip();
+        if (!enabled) {
+          if (syncDot) { syncDot.hidden = true; if (syncDot.style) syncDot.style.display = "none"; }
+          syncStageShareButton(false, false);
+          if (banners) { banners.hidden = true; if (banners.style) banners.style.display = "none"; }
+          if (preview && preview.classList) preview.classList.remove("shared-space-note");
+          renderSettingsGithubRow();
+          return;
+        }
+
+        const joinPreviewOpen = typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive();
+        const activeNote = !joinPreviewOpen && workspaceState && workspaceState.activeNoteId
+          ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null
+          : null;
+        const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
+        const isSharedNote = Boolean(activeNote && folder);
+        const isLocalNote = Boolean(activeNote && !folder);
+        syncStageShareButton(isSharedNote, isLocalNote);
+
+        if (preview && preview.classList) {
+          preview.classList.toggle("shared-space-note", isSharedNote);
+        }
 
       if (syncDot) {
         syncDot.hidden = !isSharedNote;
@@ -24331,14 +24924,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         addItem("manage-space", t("shareEllipsis"), () => openShareSpaceModal(folder.id));
         addItem("copy-link", t("copyLink"), () => copySpaceLink(folder.id));
-        const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
-          + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
-        if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
-          addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, () => {
-            openShareSpaceModal(folder.id);
-            switchShareSpaceTab("suggestions");
-          });
-        }
+      const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
+        + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
+      if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
+        addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, () => {
+          openSuggestionsModal(folder.id);
+        });
+      }
         addSep();
         appendExpandableMenuSubmenu(menu, {
           toggleAction: "use-with-ai-toggle",
@@ -24804,18 +25396,112 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       }
     }
 
-    // --- Modal 2: Share as Space / Manage Space (3 Tabs: Link / People / Suggestions) ---
+    function openShareDialogForActiveNote() {
+      if (!isSharedSpacesEnabled()) return;
+      const activeNote = workspaceState && workspaceState.activeNoteId
+        ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
+        : null;
+      const fid = (activeNote && activeNote.folderId) || (workspaceState && workspaceState.activeFolderId);
+      if (fid) openShareSpaceModal(fid);
+    }
+
+    // --- Modal 2: Single Share Dialog (§4.4, §5.2, §5.3) ---
+    function syncShareGeneralAccessUi(vis) {
+      const next = vis === "public" ? "public" : "private";
+      spaceRuntime.shareWizardVisibility = next;
+      const isPub = next === "public";
+      const lbl = document.getElementById("shareGeneralAccessLabel");
+      const privOpt = document.getElementById("shareVisPrivate");
+      const pubOpt = document.getElementById("shareVisPublic");
+      const roleNotice = document.getElementById("sharePrivateRoleNotice");
+      if (lbl) lbl.textContent = isPub ? t("anyoneWithLink") : t("onlyInvited");
+      if (privOpt) { privOpt.classList.toggle("active", !isPub); privOpt.setAttribute("aria-checked", String(!isPub)); }
+      if (pubOpt) { pubOpt.classList.toggle("active", isPub); pubOpt.setAttribute("aria-checked", String(isPub)); }
+      if (roleNotice) roleNotice.textContent = isPub ? t("publicRoleNotice") : t("privateInviteNotice");
+    }
+
+    function toggleShareGeneralAccessMenu(forceOpen = null) {
+      const menu = document.getElementById("shareGeneralAccessMenu");
+      const btn = document.getElementById("shareGeneralAccessBtn");
+      if (!menu) return;
+      const next = typeof forceOpen === "boolean" ? forceOpen : menu.hidden;
+      menu.hidden = !next;
+      if (btn) btn.setAttribute("aria-expanded", String(next));
+    }
+
+    async function chooseShareGeneralAccess(vis) {
+      toggleShareGeneralAccessMenu(false);
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      const confirmBox = document.getElementById("sharePublicConfirmBox");
+      if (vis === "public") {
+        if (folder && folder.sharedSpace && folder.sharedSpace.visibility === "public") {
+          syncShareGeneralAccessUi("public");
+          return;
+        }
+        if (confirmBox) confirmBox.hidden = false;
+        return;
+      }
+      if (confirmBox) confirmBox.hidden = true;
+      if (folder && folder.sharedSpace) {
+        if (folder.sharedSpace.role !== "owner") {
+          setSpacesBanner("shareSpaceBanner", "Only the folder owner can change general access.", "warning");
+          return;
+        }
+        if (folder.sharedSpace.visibility !== "private") {
+          try {
+            await githubClient.updateRepoVisibility(folder.sharedSpace.owner, folder.sharedSpace.repo, true);
+            folder.sharedSpace.visibility = "private";
+            saveWorkspaceIndex();
+          } catch (err) {
+            setSpacesBanner("shareSpaceBanner", sanitizeSpaceErrorMessage(err), "error");
+            return;
+          }
+        }
+      }
+      syncShareGeneralAccessUi("private");
+    }
+
+    async function confirmMakeFolderPublic() {
+      const confirmBox = document.getElementById("sharePublicConfirmBox");
+      if (confirmBox) confirmBox.hidden = true;
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      if (folder && folder.sharedSpace) {
+        if (folder.sharedSpace.role !== "owner") {
+          setSpacesBanner("shareSpaceBanner", "Only the folder owner can change general access.", "warning");
+          return;
+        }
+        try {
+          await githubClient.updateRepoVisibility(folder.sharedSpace.owner, folder.sharedSpace.repo, false);
+          folder.sharedSpace.visibility = "public";
+          saveWorkspaceIndex();
+        } catch (err) {
+          setSpacesBanner("shareSpaceBanner", sanitizeSpaceErrorMessage(err), "error");
+          return;
+        }
+      }
+      syncShareGeneralAccessUi("public");
+    }
+
+    function cancelMakeFolderPublic() {
+      const confirmBox = document.getElementById("sharePublicConfirmBox");
+      if (confirmBox) confirmBox.hidden = true;
+    }
+
     function selectShareVisibility(vis) {
-      spaceRuntime.shareWizardVisibility = vis === "public" ? "public" : "private";
-      const privBtn = document.getElementById("shareVisPrivate");
-      const pubBtn = document.getElementById("shareVisPublic");
-      const expEl = document.getElementById("shareVisibilityExplain");
-      const warnEl = document.getElementById("sharePublicWarning");
-      const isPub = spaceRuntime.shareWizardVisibility === "public";
-      if (privBtn) { privBtn.classList.toggle("active", !isPub); privBtn.setAttribute("aria-pressed", String(!isPub)); }
-      if (pubBtn) { pubBtn.classList.toggle("active", isPub); pubBtn.setAttribute("aria-pressed", String(isPub)); }
-      if (expEl) expEl.textContent = isPub ? t("publicExplain") : t("privateExplain");
-      if (warnEl) warnEl.hidden = !isPub;
+      syncShareGeneralAccessUi(vis);
+    }
+
+    function toggleShareMoreOptions() {
+      const body = document.getElementById("shareMoreOptionsBody");
+      const btn = document.getElementById("shareMoreOptionsToggleBtn");
+      const caret = document.getElementById("shareMoreOptionsCaret");
+      if (!body) return;
+      const next = body.hidden;
+      body.hidden = !next;
+      if (btn) btn.setAttribute("aria-expanded", String(next));
+      if (caret) caret.textContent = next ? "▾" : "▸";
     }
 
     function selectShareSpaceLanguage(lang) {
@@ -24831,112 +25517,409 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       }
     }
 
+    function clearShareLookupCards() {
+      spaceRuntime.inviteLookupCandidate = null;
+      const card = document.getElementById("shareUserLookupCard");
+      const emailCard = document.getElementById("shareEmailFallbackCard");
+      if (card) card.hidden = true;
+      if (emailCard) emailCard.hidden = true;
+    }
+
+    function renderShareLookupCard(user, isEmailMatch = false) {
+      const card = document.getElementById("shareUserLookupCard");
+      const avatarEl = document.getElementById("shareUserLookupAvatar");
+      const labelEl = document.getElementById("shareUserLookupLabel");
+      const emailCard = document.getElementById("shareEmailFallbackCard");
+      if (emailCard) emailCard.hidden = true;
+      if (!card || !user || !user.login) return;
+      spaceRuntime.inviteLookupCandidate = user;
+      if (avatarEl) {
+        const safeUrl = isSafeAvatarUrl(user.avatar_url) ? user.avatar_url : "";
+        if (safeUrl) {
+          avatarEl.src = safeUrl;
+          avatarEl.hidden = false;
+        } else {
+          avatarEl.hidden = true;
+        }
+      }
+      if (labelEl) {
+        const prefix = isEmailMatch ? `${tFmt("isThisUser", { handle: user.login })} ` : "";
+        const displayName = user.name && user.name !== user.login ? `${user.name} ` : "";
+        labelEl.textContent = `${prefix}${displayName}@${user.login}`.trim();
+      }
+      card.hidden = false;
+    }
+
+    function renderEmailFallbackCard(email, folder) {
+      clearShareLookupCards();
+      const emailCard = document.getElementById("shareEmailFallbackCard");
+      const textEl = document.getElementById("shareEmailFallbackText");
+      const composeBtn = document.getElementById("shareEmailComposeBtn");
+      if (!emailCard) return;
+      const inviteUrl = folder && folder.sharedSpace
+        ? buildSpaceShareWebUrl(folder.sharedSpace.owner, folder.sharedSpace.repo)
+        : "";
+      if (textEl) textEl.textContent = tFmt("emailInviteFallback", { email });
+      if (composeBtn) {
+        composeBtn.href = inviteUrl
+          ? buildMailtoInviteUrl(email, folder ? folder.name : t("sharedFolder"), inviteUrl, appLanguage)
+          : "#";
+      }
+      emailCard.hidden = false;
+    }
+
+    function onShareInviteInputChanged() {
+      if (spaceRuntime.inviteLookupTimer) {
+        clearTimeout(spaceRuntime.inviteLookupTimer);
+        spaceRuntime.inviteLookupTimer = null;
+      }
+      setSpacesBanner("peopleErrorBanner", "");
+      clearShareLookupCards();
+      const inp = document.getElementById("peopleInviteInput");
+      const val = inp ? inp.value.trim() : "";
+      if (!val || !isSpacesNetworkAllowed()) return;
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      if (!folder || !folder.sharedSpace || !deviceFlowAuth.isSignedIn()) return;
+
+      const classified = classifyInviteInput(val);
+      if (classified.kind !== "username" || !classified.valid || classified.value.length < 2) return;
+      spaceRuntime.inviteLookupTimer = setTimeout(async () => {
+        try {
+          const profile = await githubClient.fetchUserProfile(classified.value);
+          const curInp = document.getElementById("peopleInviteInput");
+          if (curInp && classifyInviteInput(curInp.value.trim()).value.toLowerCase() === classified.value.toLowerCase()) {
+            if (profile && profile.login) {
+              renderShareLookupCard(profile, false);
+            }
+          }
+        } catch (_) {}
+      }, 240);
+    }
+
+    function dismissInviteLookupCandidate() {
+      const inp = document.getElementById("peopleInviteInput");
+      const classified = classifyInviteInput(inp ? inp.value : "");
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      clearShareLookupCards();
+      if (classified.kind === "email" && folder && folder.sharedSpace) {
+        renderEmailFallbackCard(classified.value, folder);
+      }
+    }
+
+    async function confirmInviteLookupCandidate() {
+      const candidate = spaceRuntime.inviteLookupCandidate;
+      if (!candidate || !candidate.login) return;
+      const fid = spaceRuntime.shareDialogFolderId;
+      if (!fid) return;
+      clearShareLookupCards();
+      await performInviteByUsername(fid, candidate.login);
+    }
+
+    function renderShareAccessRequests(folderId) {
+      const sec = document.getElementById("shareAccessRequestsSection");
+      const list = document.getElementById("shareAccessRequestsList");
+      if (!sec || !list) return;
+      list.innerHTML = "";
+      const requests = spaceRuntime.accessRequestsByFolder.get(folderId) || [];
+      if (requests.length === 0) {
+        sec.hidden = true;
+        return;
+      }
+      sec.hidden = false;
+      requests.forEach(req => {
+        const li = document.createElement("li");
+        li.className = "space-list-item share-request-row";
+        li.setAttribute("data-requester", req.login);
+        const left = document.createElement("div");
+        left.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;";
+        if (isSafeAvatarUrl(req.avatarUrl)) {
+          const img = document.createElement("img");
+          img.className = "space-avatar";
+          img.src = req.avatarUrl;
+          img.alt = "";
+          left.appendChild(img);
+        }
+        const txt = document.createElement("span");
+        txt.style.fontWeight = "600";
+        txt.textContent = tFmt("asksForAccess", { handle: req.login });
+        left.appendChild(txt);
+        li.appendChild(left);
+
+        const actions = document.createElement("div");
+        actions.className = "backup-pill-row";
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "shared-invite-mini-btn primary";
+        addBtn.setAttribute("data-action", "add-request");
+        addBtn.textContent = t("addPerson");
+        addBtn.onclick = async () => {
+          try {
+            await performInviteByUsername(folderId, req.login);
+            removePendingAccessRequest(folderId, req.login);
+          } catch (_) {}
+        };
+        const ignBtn = document.createElement("button");
+        ignBtn.type = "button";
+        ignBtn.className = "shared-invite-mini-btn";
+        ignBtn.setAttribute("data-action", "ignore-request");
+        ignBtn.textContent = t("ignorePerson");
+        ignBtn.onclick = () => {
+          removePendingAccessRequest(folderId, req.login);
+        };
+        actions.appendChild(addBtn);
+        actions.appendChild(ignBtn);
+        li.appendChild(actions);
+        list.appendChild(li);
+      });
+    }
+
+    function removePendingAccessRequest(folderId, login) {
+      const clean = sanitizeAccessRequester(login);
+      if (!clean) return;
+      const cur = spaceRuntime.accessRequestsByFolder.get(folderId) || [];
+      const next = cur.filter(r => r.login.toLowerCase() !== clean.toLowerCase());
+      if (next.length > 0) spaceRuntime.accessRequestsByFolder.set(folderId, next);
+      else spaceRuntime.accessRequestsByFolder.delete(folderId);
+      renderShareAccessRequests(folderId);
+    }
+
+    async function queueIncomingAccessRequest(target) {
+      const requester = target && sanitizeAccessRequester(target.requesterLogin);
+      if (!requester) return false;
+      const folder = workspaceState.folders.find(f =>
+        f.sharedSpace &&
+        f.sharedSpace.owner.toLowerCase() === target.owner.toLowerCase() &&
+        f.sharedSpace.repo.toLowerCase() === target.repo.toLowerCase()
+      );
+      if (!folder || folder.sharedSpace.role !== "owner") return false;
+      const profile = await githubClient.fetchUserProfile(requester).catch(() => null);
+      const entry = {
+        login: (profile && profile.login) || requester,
+        name: (profile && profile.name) || "",
+        avatarUrl: (profile && profile.avatar_url) || ""
+      };
+      const cur = spaceRuntime.accessRequestsByFolder.get(folder.id) || [];
+      if (!cur.some(x => x.login.toLowerCase() === entry.login.toLowerCase())) {
+        cur.push(entry);
+        spaceRuntime.accessRequestsByFolder.set(folder.id, cur);
+      }
+      openShareSpaceModal(folder.id);
+      return true;
+    }
+
+    function renderShareLocalOnlyPeople(listEl) {
+      if (!listEl) return;
+      listEl.innerHTML = "";
+      const acct = deviceFlowAuth.getAccount();
+      const li = document.createElement("li");
+      li.className = "space-list-item";
+      const left = document.createElement("div");
+      left.style.cssText = "display:flex;align-items:center;gap:8px;";
+      if (acct && isSafeAvatarUrl(acct.avatarUrl)) {
+        const img = document.createElement("img");
+        img.className = "space-avatar";
+        img.src = acct.avatarUrl;
+        img.alt = "";
+        left.appendChild(img);
+      }
+      const label = document.createElement("span");
+      const namePart = acct ? `${acct.name && acct.name !== acct.login ? acct.name + " " : ""}@${acct.login}` : t("owner");
+      label.textContent = `${namePart} (${t("youLabel")})`;
+      left.appendChild(label);
+      const roleSpan = document.createElement("span");
+      roleSpan.className = "backup-meta-line";
+      roleSpan.textContent = t("owner");
+      li.appendChild(left);
+      li.appendChild(roleSpan);
+      listEl.appendChild(li);
+    }
+
+    async function ensureFolderSharedSilently(folderId, { copyLink = false } = {}) {
+      const folder = workspaceState.folders.find(f => f.id === folderId);
+      if (!folder) return null;
+      if (folder.sharedSpace) return folder;
+      if (!deviceFlowAuth.isSignedIn()) {
+        return null;
+      }
+      const primaryBtn = document.getElementById("sharePrimaryActionBtn");
+      if (primaryBtn) primaryBtn.disabled = true;
+      setSpacesBanner("shareSpaceBanner", t("syncing"), "info");
+      try {
+        const vis = spaceRuntime.shareWizardVisibility === "public" ? "public" : "private";
+        const lang = spaceRuntime.shareWizardLanguage || appLanguage || "en";
+        const shared = await spaceSync.shareFolderAsSpace(folder.id, {
+          name: folder.name,
+          visibility: vis,
+          language: lang
+        });
+        spaceRuntime.firstShareNoticeShown = true;
+        safeSetStorage(FIRST_SHARE_PREF_KEY, "1");
+        spaceRuntime.shareDialogDoneJustShared = true;
+        setSpacesBanner("shareSpaceBanner", "");
+        if (copyLink && shared && shared.sharedSpace) {
+          const url = buildSpaceShareWebUrl(shared.sharedSpace.owner, shared.sharedSpace.repo);
+          await copyTextToClipboardSafe(url);
+          showToast(t("linkCopiedWhatsAppToast"), 3500);
+        }
+        openShareSpaceModal(folder.id);
+        return shared;
+      } catch (err) {
+        setSpacesBanner("shareSpaceBanner", sanitizeSpaceErrorMessage(err), "error");
+        throw err;
+      } finally {
+        if (primaryBtn) primaryBtn.disabled = false;
+      }
+    }
+
     function openShareSpaceModal(folderId) {
       if (!isSharedSpacesEnabled()) return;
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!folder) return;
       setSpacesBanner("shareSpaceBanner", "");
       setSpacesBanner("peopleErrorBanner", "");
+      clearShareLookupCards();
+      toggleShareGeneralAccessMenu(false);
+      const confirmBox = document.getElementById("sharePublicConfirmBox");
+      if (confirmBox) confirmBox.hidden = true;
 
       const titleEl = document.getElementById("shareSpaceModalTitle");
-      const createPane = document.getElementById("shareSpaceCreatePane");
-      const managePane = document.getElementById("shareSpaceManagePane");
+      const primaryBtn = document.getElementById("sharePrimaryActionBtn");
+      const inviteRow = document.getElementById("peopleInviteRow");
+      const inviteInput = document.getElementById("peopleInviteInput");
+      const githubRow = document.getElementById("shareGithubLinkRow");
+      const ghLink = document.getElementById("shareOpenOnGithubLink");
+      const macLink = document.getElementById("shareOpenMacAppLink");
+      const firstFootnote = document.getElementById("shareFirstTimeFootnote");
+      const moreBody = document.getElementById("shareMoreOptionsBody");
+      const moreBtn = document.getElementById("shareMoreOptionsToggleBtn");
+      const moreCaret = document.getElementById("shareMoreOptionsCaret");
       const backdrop = document.getElementById("shareSpaceBackdrop");
+      const listEl = document.getElementById("peopleList");
+      const generalBtn = document.getElementById("shareGeneralAccessBtn");
 
-      if (!folder.sharedSpace) {
-        if (!deviceFlowAuth.isSignedIn()) {
-          requestSignInForAction({ type: "share", folderId }, () => openShareSpaceModal(folderId));
-          return;
-        }
-        spaceRuntime.shareWizardFolderId = folder.id;
-        spaceRuntime.managedFolderId = null;
-        if (titleEl) titleEl.textContent = tFmt("shareDialogTitle", { folder: folder.name });
-        if (createPane) createPane.hidden = false;
-        if (managePane) managePane.hidden = true;
-        const nameInput = document.getElementById("shareSpaceNameInput");
-        if (nameInput) nameInput.value = folder.name;
-        selectShareVisibility("private");
-        selectShareSpaceLanguage(appLanguage || "en");
+      spaceRuntime.shareDialogFolderId = folder.id;
+      spaceRuntime.shareWizardFolderId = folder.sharedSpace ? null : folder.id;
+      spaceRuntime.managedFolderId = folder.sharedSpace ? folder.id : null;
+      if (titleEl) titleEl.textContent = tFmt("shareDialogTitle", { folder: folder.name });
+      if (inviteInput) inviteInput.value = "";
+      if (moreBody) moreBody.hidden = true;
+      if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+      if (moreCaret) moreCaret.textContent = "▸";
+      selectShareSpaceLanguage((folder.sharedSpace && folder.sharedSpace.language) || appLanguage || "en");
+
+      const isAlreadyShared = Boolean(folder.sharedSpace);
+      const canManage = !isAlreadyShared || folder.sharedSpace.role === "owner";
+      const copyBtn = document.getElementById("shareCopyLinkBtn");
+      if (inviteRow) inviteRow.hidden = isAlreadyShared && !canManage;
+      if (generalBtn) generalBtn.disabled = isAlreadyShared && !canManage;
+
+      if (!isAlreadyShared) {
+        if (copyBtn && copyBtn.dataset) delete copyBtn.dataset.shareUrl;
+        syncShareGeneralAccessUi("private");
+        if (primaryBtn) primaryBtn.textContent = t("share");
+        if (githubRow) githubRow.hidden = true;
+        if (firstFootnote) firstFootnote.hidden = spaceRuntime.firstShareNoticeShown;
+        renderShareLocalOnlyPeople(listEl);
+        renderShareAccessRequests(folder.id);
       } else {
-        spaceRuntime.managedFolderId = folder.id;
-        spaceRuntime.shareWizardFolderId = null;
-        if (titleEl) titleEl.textContent = tFmt("shareDialogTitle", { folder: folder.name });
-        if (createPane) createPane.hidden = true;
-        if (managePane) managePane.hidden = false;
         const ss = folder.sharedSpace;
-        const linkInput = document.getElementById("shareLinkInput");
-        const macLink = document.getElementById("shareOpenMacAppLink");
-        const roleNotice = document.getElementById("sharePrivateRoleNotice");
-        if (linkInput) linkInput.value = buildSpaceShareWebUrl(ss.owner, ss.repo);
+        const shareUrl = buildSpaceShareWebUrl(ss.owner, ss.repo);
+        if (copyBtn && copyBtn.dataset) copyBtn.dataset.shareUrl = shareUrl;
+        syncShareGeneralAccessUi(ss.visibility === "public" ? "public" : "private");
+        if (primaryBtn) primaryBtn.textContent = t("done");
+        if (githubRow) githubRow.hidden = false;
+        if (ghLink) ghLink.href = `https://github.com/${encodeURIComponent(ss.owner)}/${encodeURIComponent(ss.repo)}`;
         if (macLink) macLink.href = buildSpaceMacAppUrl(ss.owner, ss.repo);
-        if (roleNotice) roleNotice.textContent = ss.visibility === "private" ? t("privateInviteNotice") : t("publicRoleNotice");
-
-        const peopleTab = document.getElementById("shareTabPeople");
-        if (peopleTab) peopleTab.hidden = !canDirectEditRole(ss.role);
-        switchShareSpaceTab("link");
+        if (firstFootnote) firstFootnote.hidden = true;
+        renderShareAccessRequests(folder.id);
+        void refreshManagedSpacePeople();
       }
       if (backdrop && backdrop.classList) backdrop.classList.add("open");
     }
 
     function closeShareSpaceModal() {
+      clearShareLookupCards();
+      toggleShareGeneralAccessMenu(false);
+      spaceRuntime.shareDialogDoneJustShared = false;
       const backdrop = document.getElementById("shareSpaceBackdrop");
       if (backdrop && backdrop.classList) backdrop.classList.remove("open");
     }
 
-    async function submitCreateSharedSpace() {
-      const fid = spaceRuntime.shareWizardFolderId;
-      if (!fid) return;
-      const nameInput = document.getElementById("shareSpaceNameInput");
-      const createBtn = document.getElementById("shareSpaceCreateBtn");
-      setSpacesBanner("shareSpaceBanner", "Sharing folder…", "info");
-      if (createBtn) createBtn.disabled = true;
-      try {
-        const folder = await spaceSync.shareFolderAsSpace(fid, {
-          name: nameInput ? nameInput.value : "",
-          visibility: spaceRuntime.shareWizardVisibility,
-          language: spaceRuntime.shareWizardLanguage
-        });
-        setSpacesBanner("shareSpaceBanner", "");
-        openShareSpaceModal(folder.id);
-        showToast(`"${folder.name}" is now shared.`, 3500);
-      } catch (err) {
-        setSpacesBanner("shareSpaceBanner", sanitizeSpaceErrorMessage(err), "error");
-      } finally {
-        if (createBtn) createBtn.disabled = false;
+    async function handleShareDialogPrimaryClick() {
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      if (!folder) {
+        closeShareSpaceModal();
+        return;
       }
+      if (!folder.sharedSpace) {
+        if (!deviceFlowAuth.isSignedIn()) {
+          requestSignInForAction({ type: "share", folderId: fid }, () => {
+            openShareSpaceModal(fid);
+            void ensureFolderSharedSilently(fid, { copyLink: true }).catch(() => {});
+          });
+          return;
+        }
+        await ensureFolderSharedSilently(fid, { copyLink: true }).catch(() => {});
+        return;
+      }
+      closeShareSpaceModal();
     }
 
-    function switchShareSpaceTab(tab) {
-      spaceRuntime.shareActiveTab = tab;
-      const tabs = [
-        { id: "link", btn: "shareTabLink", panel: "sharePanelLink" },
-        { id: "people", btn: "shareTabPeople", panel: "sharePanelPeople" },
-        { id: "suggestions", btn: "shareTabSuggestions", panel: "sharePanelSuggestions" }
-      ];
-      tabs.forEach(item => {
-        const active = item.id === tab;
-        const b = document.getElementById(item.btn);
-        const p = document.getElementById(item.panel);
-        if (b) { b.classList.toggle("active", active); b.setAttribute("aria-selected", String(active)); }
-        if (p) p.hidden = !active;
-      });
-      if (tab === "people") void refreshManagedSpacePeople();
-      if (tab === "suggestions") void refreshManagedSpaceSuggestions();
+    async function copyOrShareSpaceLink() {
+      const fid = spaceRuntime.shareDialogFolderId;
+      const folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      if (!folder) return;
+      if (!folder.sharedSpace) {
+        if (!deviceFlowAuth.isSignedIn()) {
+          requestSignInForAction({ type: "share", folderId: fid }, () => {
+            openShareSpaceModal(fid);
+            void ensureFolderSharedSilently(fid, { copyLink: true }).catch(() => {});
+          });
+          return;
+        }
+        await ensureFolderSharedSilently(fid, { copyLink: true }).catch(() => {});
+        return;
+      }
+      const url = buildSpaceShareWebUrl(folder.sharedSpace.owner, folder.sharedSpace.repo);
+      await copyTextToClipboardSafe(url);
+      showToast(t("linkCopied"), 2500);
     }
 
-    function copyActiveSpaceLink() {
-      const inp = document.getElementById("shareLinkInput");
-      if (inp && inp.value) {
-        void copyTextToClipboardSafe(inp.value);
-        showToast(t("linkCopied"), 2500);
+    async function shareSpaceViaSystemOrCopy() {
+      const fid = spaceRuntime.shareDialogFolderId;
+      let folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      if (!folder) return;
+      if (!folder.sharedSpace) {
+        if (!deviceFlowAuth.isSignedIn()) {
+          requestSignInForAction({ type: "share", folderId: fid }, () => openShareSpaceModal(fid));
+          return;
+        }
+        folder = await ensureFolderSharedSilently(fid, { copyLink: false }).catch(() => null);
+        if (!folder || !folder.sharedSpace) return;
       }
+      const url = buildSpaceShareWebUrl(folder.sharedSpace.owner, folder.sharedSpace.repo);
+      const message = localizedShareInviteMessage(folder.name, url, appLanguage);
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: folder.name, text: message, url });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      await copyTextToClipboardSafe(message);
+      showToast(t("linkCopiedWhatsAppToast"), 3000);
     }
 
     async function syncManagedSpaceNow() {
-      if (!spaceRuntime.managedFolderId) return;
+      const fid = spaceRuntime.shareDialogFolderId || spaceRuntime.managedFolderId;
+      if (!fid) return;
       setSpacesBanner("shareSpaceBanner", t("syncing"), "info");
       try {
-        await spaceSync.syncSpace(spaceRuntime.managedFolderId, { silent: false });
+        await spaceSync.syncSpace(fid, { silent: false });
         setSpacesBanner("shareSpaceBanner", t("synced"), "success");
       } catch (err) {
         setSpacesBanner("shareSpaceBanner", sanitizeSpaceErrorMessage(err), "error");
@@ -24944,15 +25927,14 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     }
 
     async function refreshManagedSpacePeople() {
-      const fid = spaceRuntime.managedFolderId;
+      const fid = spaceRuntime.shareDialogFolderId || spaceRuntime.managedFolderId;
       const listEl = document.getElementById("peopleList");
       if (!fid || !listEl) return;
       listEl.innerHTML = "";
       const folder = getSharedFolderById(fid);
       if (!folder) return;
       const canManage = folder.sharedSpace.role === "owner";
-      const inviteRow = document.getElementById("peopleInviteRow");
-      if (inviteRow) inviteRow.hidden = !canManage;
+      const myLogin = (deviceFlowAuth.getAccount() && deviceFlowAuth.getAccount().login || "").toLowerCase();
 
       const { collaborators, invitations } = await spaceSync.listSpacePeople(fid);
       collaborators.forEach(col => {
@@ -24967,26 +25949,45 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           img.alt = "";
           left.appendChild(img);
         }
+        const login = col.login || "member";
+        const isSelf = myLogin && login.toLowerCase() === myLogin;
         const label = document.createElement("span");
-        label.textContent = `@${col.login || "member"}`;
+        label.textContent = `@${login}${isSelf ? ` (${t("youLabel")})` : ""}`;
         left.appendChild(label);
         li.appendChild(left);
 
-        const isOwner = col.login && col.login.toLowerCase() === folder.sharedSpace.owner.toLowerCase();
-        if (canManage && !isOwner) {
+        const isOwner = login.toLowerCase() === String(folder.sharedSpace.owner || "").toLowerCase();
+        if (isOwner) {
+          const roleLbl = document.createElement("span");
+          roleLbl.className = "backup-meta-line";
+          roleLbl.textContent = t("owner");
+          li.appendChild(roleLbl);
+        } else if (canManage) {
+          const roleMenuWrap = document.createElement("div");
+          roleMenuWrap.className = "share-inline-role-menu";
+          const roleLbl = document.createElement("span");
+          roleLbl.className = "backup-meta-line";
+          roleLbl.textContent = t("canEdit");
           const rmBtn = document.createElement("button");
           rmBtn.type = "button";
           rmBtn.className = "backup-pill danger";
           rmBtn.textContent = t("removeBtn");
           rmBtn.onclick = async () => {
             try {
-              await spaceSync.removeSpacePerson(fid, col.login);
+              await spaceSync.removeSpacePerson(fid, login);
               await refreshManagedSpacePeople();
             } catch (err) {
               setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
             }
           };
-          li.appendChild(rmBtn);
+          roleMenuWrap.appendChild(roleLbl);
+          roleMenuWrap.appendChild(rmBtn);
+          li.appendChild(roleMenuWrap);
+        } else {
+          const roleLbl = document.createElement("span");
+          roleLbl.className = "backup-meta-line";
+          roleLbl.textContent = t("canEdit");
+          li.appendChild(roleLbl);
         }
         listEl.appendChild(li);
       });
@@ -24994,10 +25995,27 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       invitations.forEach(inv => {
         const li = document.createElement("li");
         li.className = "space-list-item";
-        const label = document.createElement("span");
+        const left = document.createElement("div");
+        left.style.cssText = "display:flex;align-items:center;gap:8px;";
         const login = (inv.invitee && inv.invitee.login) || inv.email || "Invited";
-        label.textContent = `@${login} · ${t("pendingLabel")}`;
-        li.appendChild(label);
+        if (inv.invitee && isSafeAvatarUrl(inv.invitee.avatar_url)) {
+          const img = document.createElement("img");
+          img.className = "space-avatar";
+          img.src = inv.invitee.avatar_url;
+          img.alt = "";
+          left.appendChild(img);
+        }
+        const label = document.createElement("span");
+        label.textContent = `@${login}`;
+        left.appendChild(label);
+        li.appendChild(left);
+
+        const right = document.createElement("div");
+        right.className = "share-inline-role-menu";
+        const invBadge = document.createElement("span");
+        invBadge.className = "backup-meta-line";
+        invBadge.textContent = t("invited");
+        right.appendChild(invBadge);
         if (canManage && inv.id) {
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
@@ -25011,37 +26029,106 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
             }
           };
-          li.appendChild(cancelBtn);
+          right.appendChild(cancelBtn);
         }
+        li.appendChild(right);
         listEl.appendChild(li);
       });
     }
 
-    async function submitInviteSpacePerson() {
-      const fid = spaceRuntime.managedFolderId;
-      const inp = document.getElementById("peopleInviteInput");
-      if (!fid || !inp) return;
+    async function performInviteByUsername(fid, username) {
       setSpacesBanner("peopleErrorBanner", "");
-      const username = inp.value.trim();
-      if (!username) return;
       try {
         await spaceSync.inviteSpacePerson(fid, username);
-        inp.value = "";
+        const inp = document.getElementById("peopleInviteInput");
+        if (inp) inp.value = "";
+        clearShareLookupCards();
         setSpacesBanner("peopleErrorBanner", `Invitation sent to @${username.replace(/^@/, "")}.`, "success");
         await refreshManagedSpacePeople();
       } catch (err) {
-        setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
+        if (err && err.status === 404) {
+          setSpacesBanner("peopleErrorBanner", tFmt("userNotFound", { x: username.replace(/^@/, "") }), "error");
+        } else {
+          setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
+        }
+        throw err;
       }
     }
 
-    async function refreshManagedSpaceSuggestions() {
-      const fid = spaceRuntime.managedFolderId;
+    async function submitInviteSpacePerson() {
+      let fid = spaceRuntime.shareDialogFolderId || spaceRuntime.managedFolderId;
+      let folder = fid ? workspaceState.folders.find(f => f.id === fid) : null;
+      const inp = document.getElementById("peopleInviteInput");
+      if (!folder || !inp) return;
+      const raw = inp.value.trim();
+      if (!raw) return;
+
+      if (!folder.sharedSpace) {
+        if (!deviceFlowAuth.isSignedIn()) {
+          requestSignInForAction({ type: "share", folderId: fid }, () => openShareSpaceModal(fid));
+          return;
+        }
+        folder = await ensureFolderSharedSilently(fid, { copyLink: false }).catch(() => null);
+        if (!folder || !folder.sharedSpace) return;
+        fid = folder.id;
+      }
+
+      setSpacesBanner("peopleErrorBanner", "");
+      const classified = classifyInviteInput(raw);
+      if (classified.kind === "email") {
+        try {
+          const emailRes = await githubClient.searchUserByEmail(classified.value);
+          if (emailRes && emailRes.uniqueMatch && emailRes.uniqueMatch.login) {
+            renderShareLookupCard(emailRes.uniqueMatch, true);
+          } else {
+            renderEmailFallbackCard(classified.value, folder);
+          }
+        } catch (_) {
+          renderEmailFallbackCard(classified.value, folder);
+        }
+        return;
+      }
+
+      if (!classified.valid) {
+        setSpacesBanner("peopleErrorBanner", tFmt("userNotFound", { x: classified.value }), "error");
+        return;
+      }
+
+      try {
+        const profile = await githubClient.fetchUserProfile(classified.value);
+        if (!profile || !profile.login) {
+          setSpacesBanner("peopleErrorBanner", tFmt("userNotFound", { x: classified.value }), "error");
+          return;
+        }
+        await performInviteByUsername(fid, profile.login);
+      } catch (err) {
+        if (err && err.status === 404) {
+          setSpacesBanner("peopleErrorBanner", tFmt("userNotFound", { x: classified.value }), "error");
+        } else {
+          setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
+        }
+      }
+    }
+
+    function openSuggestionsModal(folderId) {
+      if (!isSharedSpacesEnabled()) return;
+      spaceRuntime.managedFolderId = folderId;
+      const backdrop = document.getElementById("suggestionsBackdrop");
+      if (backdrop && backdrop.classList) backdrop.classList.add("open");
+      void refreshManagedSpaceSuggestions(folderId);
+    }
+
+    function closeSuggestionsModal() {
+      const backdrop = document.getElementById("suggestionsBackdrop");
+      if (backdrop && backdrop.classList) backdrop.classList.remove("open");
+    }
+
+    async function refreshManagedSpaceSuggestions(folderIdOverride = null) {
+      const fid = folderIdOverride || spaceRuntime.managedFolderId || spaceRuntime.shareDialogFolderId;
       const listEl = document.getElementById("suggestionsList");
-      const badge = document.getElementById("shareSuggestionsCountBadge");
       if (!fid || !listEl) return;
       listEl.innerHTML = "";
       const items = await spaceSync.listSpaceSuggestions(fid);
-      if (badge) badge.textContent = items.length > 0 ? `(${items.length})` : "";
       if (items.length === 0) {
         const empty = document.createElement("li");
         empty.className = "space-list-item";
@@ -25066,14 +26153,187 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         const revBtn = document.createElement("button");
         revBtn.type = "button";
         revBtn.className = "backup-pill primary";
-        revBtn.textContent = t("reviewSuggestion");
+        revBtn.textContent = t("review");
         revBtn.onclick = () => {
-          closeShareSpaceModal();
+          closeSuggestionsModal();
           void openSuggestionReviewModal(fid, sug);
         };
         li.appendChild(revBtn);
         listEl.appendChild(li);
       });
+    }
+
+    // --- Sidebar Invitations, Waiting Request Poller & Paste Detection (§4.2, §5.3-C) ---
+    function renderSidebarPendingInvitations() {
+      const listEl = document.getElementById("sharedPendingInvitationsList");
+      if (!listEl || typeof listEl.appendChild !== "function") return;
+      const enabled = isSharedSpacesEnabled();
+      const invites = enabled ? (spaceRuntime.incomingInvitations || []) : [];
+      listEl.innerHTML = "";
+      listEl.hidden = invites.length === 0;
+      if (listEl.style) listEl.style.display = invites.length > 0 ? "" : "none";
+
+      invites.forEach(inv => {
+        const repoObj = inv && inv.repository ? inv.repository : {};
+        const fullName = String(repoObj.full_name || "");
+        const parts = fullName.split("/");
+        const owner = parts[0] || (repoObj.owner && repoObj.owner.login) || "";
+        const repo = parts[1] || repoObj.name || "";
+        const li = document.createElement("li");
+        li.className = "shared-invitation-row";
+        li.setAttribute("data-invitation-id", String(inv.id || ""));
+        li.setAttribute("data-repo", fullName);
+
+        const info = document.createElement("div");
+        info.className = "shared-invitation-info";
+        info.innerHTML = createSvgIconMarkup('<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>');
+        const txt = document.createElement("span");
+        txt.className = "shared-invitation-text";
+        txt.textContent = tFmt("invitationRowText", { folder: repo, owner });
+        info.appendChild(txt);
+
+        const acts = document.createElement("div");
+        acts.className = "shared-invitation-actions";
+        const joinBtn = document.createElement("button");
+        joinBtn.type = "button";
+        joinBtn.className = "shared-invite-mini-btn primary";
+        joinBtn.setAttribute("data-action", "accept-invitation");
+        joinBtn.textContent = `✓ ${t("joinBtnShort")}`;
+        joinBtn.onclick = e => {
+          e.stopPropagation();
+          void acceptIncomingInvitationFromSidebar(inv);
+        };
+        const declineBtn = document.createElement("button");
+        declineBtn.type = "button";
+        declineBtn.className = "shared-invite-mini-btn";
+        declineBtn.setAttribute("data-action", "decline-invitation");
+        declineBtn.setAttribute("aria-label", t("decline"));
+        declineBtn.textContent = "✕";
+        declineBtn.onclick = e => {
+          e.stopPropagation();
+          void declineIncomingInvitationById(inv.id);
+        };
+        acts.appendChild(joinBtn);
+        acts.appendChild(declineBtn);
+
+        li.appendChild(info);
+        li.appendChild(acts);
+        listEl.appendChild(li);
+      });
+    }
+
+    async function acceptIncomingInvitationFromSidebar(inv) {
+      if (!inv || !inv.repository || !inv.repository.full_name) return null;
+      const [owner, repo] = String(inv.repository.full_name).split("/");
+      const info = await spaceSync.inspectSpaceTarget({ provider: "github", owner, repo, notePath: null, requesterLogin: null });
+      info.derivedRole = "invited";
+      info.pendingInvitation = inv;
+      const folder = await spaceSync.joinSpaceFromPreview(info, { acceptInvitation: true });
+      clearRequestedAccessForSpace(owner, repo);
+      spaceRuntime.incomingInvitations = spaceRuntime.incomingInvitations.filter(x => x.id !== inv.id);
+      if (spaceRuntime.joinPreview && spaceRuntime.joinPreview.target &&
+          spaceKeyFor(spaceRuntime.joinPreview.target.owner, spaceRuntime.joinPreview.target.repo) === spaceKeyFor(owner, repo)) {
+        closeJoinPreviewStage();
+      }
+      if (typeof renderLibrarySidebar === "function") renderLibrarySidebar();
+      await selectFolder(folder.id);
+      return folder;
+    }
+
+    async function declineIncomingInvitationById(invitationId) {
+      if (!invitationId) return false;
+      await githubClient.declineUserInvitation(invitationId).catch(() => false);
+      spaceRuntime.incomingInvitations = spaceRuntime.incomingInvitations.filter(x => x.id !== invitationId);
+      if (typeof renderLibrarySidebar === "function") renderLibrarySidebar();
+      return true;
+    }
+
+    async function refreshMyPendingInvitations({ autoAcceptRequested = true } = {}) {
+      if (!isSpacesNetworkAllowed() || !deviceFlowAuth.isSignedIn()) {
+        spaceRuntime.incomingInvitations = [];
+        renderSidebarPendingInvitations();
+        return [];
+      }
+      const invites = await githubClient.listUserInvitations().catch(() => []);
+      if (autoAcceptRequested && invites.length > 0 && spaceRuntime.requestedSpaceKeys.size > 0) {
+        const remaining = [];
+        for (let i = 0; i < invites.length; i++) {
+          const inv = invites[i];
+          const full = String((inv && inv.repository && inv.repository.full_name) || "").toLowerCase();
+          if (full && spaceRuntime.requestedSpaceKeys.has(full)) {
+            const folder = await acceptIncomingInvitationFromSidebar(inv).catch(() => null);
+            if (folder) {
+              stopWaitingForRequestAccessPoller();
+              showToast(tFmt("youreInToast", { folder: folder.name }), 4000);
+              continue;
+            }
+          }
+          remaining.push(inv);
+        }
+        spaceRuntime.incomingInvitations = remaining;
+      } else {
+        spaceRuntime.incomingInvitations = invites;
+      }
+      if (typeof renderLibrarySidebar === "function") renderLibrarySidebar();
+      return spaceRuntime.incomingInvitations;
+    }
+
+    function stopWaitingForRequestAccessPoller() {
+      if (spaceRuntime.invitationPollTimer) {
+        clearInterval(spaceRuntime.invitationPollTimer);
+        spaceRuntime.invitationPollTimer = null;
+      }
+    }
+
+    function startWaitingForRequestAccessPoller() {
+      stopWaitingForRequestAccessPoller();
+      if (!isSpacesNetworkAllowed() || !deviceFlowAuth.isSignedIn()) return;
+      const ms = getSpacesTimingConfig().invitationPollMs;
+      spaceRuntime.invitationPollTimer = setInterval(() => {
+        if (!spaceRuntime.joinPreview || !deviceFlowAuth.isSignedIn()) {
+          stopWaitingForRequestAccessPoller();
+          return;
+        }
+        void refreshMyPendingInvitations({ autoAcceptRequested: true });
+      }, ms);
+    }
+
+    function handlePotentialInvitePasteText(text) {
+      if (!isSharedSpacesEnabled()) return false;
+      const found = extractInviteLinkFromText(text);
+      if (!found) return false;
+      spaceRuntime.detectedClipboardInvite = found.target;
+      const toast = document.getElementById("clipboardInviteToast");
+      const txtEl = document.getElementById("clipboardInviteToastText");
+      if (txtEl) txtEl.textContent = tFmt("openClipboardInvitePrompt", { folder: found.target.repo });
+      if (toast) toast.hidden = false;
+      return true;
+    }
+
+    function dismissClipboardInviteToast() {
+      const toast = document.getElementById("clipboardInviteToast");
+      if (toast) toast.hidden = true;
+      spaceRuntime.detectedClipboardInvite = null;
+    }
+
+    async function openDetectedClipboardInvite() {
+      const target = spaceRuntime.detectedClipboardInvite;
+      dismissClipboardInviteToast();
+      if (!target) return;
+      if (target.requesterLogin && await queueIncomingAccessRequest(target)) {
+        return;
+      }
+      await openSpaceJoinPreview(target);
+    }
+
+    async function pasteInviteFromClipboardButton() {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+          const txt = await navigator.clipboard.readText();
+          const inp = document.getElementById("joinSpaceInput");
+          if (inp && txt) inp.value = txt.trim();
+        }
+      } catch (_) {}
     }
 
     // --- Modal 3 & Stage Preview: Join a Space ---
@@ -25101,11 +26361,15 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         return;
       }
       closeJoinSpaceModal();
+      if (target.requesterLogin && await queueIncomingAccessRequest(target)) {
+        return;
+      }
       await openSpaceJoinPreview(target);
     }
 
     async function openSpaceJoinPreview(target) {
       if (!isSpacesNetworkAllowed() || !target) return;
+      stopWaitingForRequestAccessPoller();
       spaceRuntime.joinPreview = { target, loading: true };
       syncWorkspaceView();
       const titleEl = document.getElementById("joinPreviewTitle");
@@ -25113,8 +26377,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const statusEl = document.getElementById("joinPreviewStatusText");
       const addBtn = document.getElementById("joinPreviewAddBtn");
       const acceptBtn = document.getElementById("joinPreviewAcceptInviteBtn");
+      const declineBtn = document.getElementById("joinPreviewDeclineInviteBtn");
+      const requestBtn = document.getElementById("joinPreviewRequestAccessBtn");
       const signInBtn = document.getElementById("joinPreviewSignInBtn");
+      const switchBtn = document.getElementById("joinPreviewSwitchAccountBtn");
       const privHint = document.getElementById("joinPreviewPrivateHint");
+      const ownerAvatarEl = document.getElementById("joinPreviewOwnerAvatar");
+      const waitingNoteEl = document.getElementById("joinPreviewWaitingNote");
       const contentWrap = document.getElementById("joinPreviewContentWrap");
 
       if (titleEl) titleEl.textContent = target.repo;
@@ -25122,8 +26391,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (statusEl) { statusEl.hidden = false; statusEl.textContent = "Loading shared folder…"; }
       if (addBtn) addBtn.hidden = true;
       if (acceptBtn) acceptBtn.hidden = true;
+      if (declineBtn) declineBtn.hidden = true;
+      if (requestBtn) requestBtn.hidden = true;
       if (signInBtn) signInBtn.hidden = true;
+      if (switchBtn) switchBtn.hidden = true;
       if (privHint) privHint.hidden = true;
+      if (ownerAvatarEl) ownerAvatarEl.hidden = true;
+      if (waitingNoteEl) waitingNoteEl.hidden = true;
       if (contentWrap) contentWrap.hidden = true;
 
       try {
@@ -25135,6 +26409,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
         if (info.derivedRole === "invited" && info.pendingInvitation) {
           if (acceptBtn) acceptBtn.hidden = false;
+          if (declineBtn) declineBtn.hidden = false;
         } else if (info.capabilities.canRead) {
           if (addBtn) addBtn.hidden = false;
         } else {
@@ -25142,9 +26417,24 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           const hintText = document.getElementById("joinPreviewPrivateHintText");
           const copyBtn = document.getElementById("joinPreviewCopyHandleBtn");
           if (deviceFlowAuth.isSignedIn()) {
+            if (titleEl) titleEl.textContent = tFmt("needAccessTitle", { folder: info.spaceDisplayName });
+            const ownerProf = await githubClient.fetchUserProfile(target.owner).catch(() => null);
+            if (ownerAvatarEl && ownerProf && isSafeAvatarUrl(ownerProf.avatar_url)) {
+              ownerAvatarEl.src = ownerProf.avatar_url;
+              ownerAvatarEl.hidden = false;
+            }
             const login = (deviceFlowAuth.getAccount() && deviceFlowAuth.getAccount().login) || "";
             if (hintText) hintText.textContent = `${t("askOwnerPrivate")} @${login}`;
-            if (copyBtn) copyBtn.hidden = !login;
+            if (copyBtn) copyBtn.hidden = true;
+            if (requestBtn) requestBtn.hidden = false;
+            if (switchBtn) switchBtn.hidden = false;
+            if (hasRequestedAccessForSpace(target.owner, target.repo)) {
+              if (waitingNoteEl) {
+                waitingNoteEl.textContent = tFmt("accessRequestedWaiting", { owner: target.owner });
+                waitingNoteEl.hidden = false;
+              }
+              startWaitingForRequestAccessPoller();
+            }
           } else {
             if (hintText) hintText.textContent = t("signInToCheckPrivate");
             if (copyBtn) copyBtn.hidden = true;
@@ -25198,6 +26488,10 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (!info) return;
       try {
         const folder = await spaceSync.joinSpaceFromPreview(info, { acceptInvitation });
+        clearRequestedAccessForSpace(info.target.owner, info.target.repo);
+        if (info.pendingInvitation && info.pendingInvitation.id) {
+          spaceRuntime.incomingInvitations = spaceRuntime.incomingInvitations.filter(x => x.id !== info.pendingInvitation.id);
+        }
         closeJoinPreviewStage();
         await selectFolder(folder.id);
         showToast(`Added "${folder.name}" to your notes.`, 3000);
@@ -25206,7 +26500,56 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       }
     }
 
+    async function declineJoinPreviewInvitation() {
+      const info = spaceRuntime.joinPreview;
+      if (info && info.pendingInvitation && info.pendingInvitation.id) {
+        await declineIncomingInvitationById(info.pendingInvitation.id);
+      }
+      closeJoinPreviewStage();
+    }
+
+    async function submitJoinPreviewRequestAccess() {
+      const info = spaceRuntime.joinPreview;
+      if (!info || !info.target) return;
+      if (!deviceFlowAuth.isSignedIn()) {
+        signInAndRefreshJoinPreview();
+        return;
+      }
+      const myLogin = (deviceFlowAuth.getAccount() && deviceFlowAuth.getAccount().login) || "";
+      const { owner, repo } = info.target;
+      markAccessRequestedForSpace(owner, repo);
+      const reqUrl = buildSpaceRequestAccessUrl(owner, repo, myLogin);
+      const msg = localizedRequestAccessMessage(owner, info.spaceDisplayName || repo, reqUrl, appLanguage);
+
+      const waitingNoteEl = document.getElementById("joinPreviewWaitingNote");
+      if (waitingNoteEl) {
+        waitingNoteEl.textContent = tFmt("accessRequestedWaiting", { owner });
+        waitingNoteEl.hidden = false;
+      }
+      startWaitingForRequestAccessPoller();
+
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title: info.spaceDisplayName || repo, text: msg, url: reqUrl });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
+      }
+      await copyTextToClipboardSafe(msg);
+      showToast(t("linkCopiedWhatsAppToast"), 3500);
+    }
+
+    async function signInWithAnotherAccountFromPreview() {
+      const target = spaceRuntime.joinPreview && spaceRuntime.joinPreview.target;
+      await deviceFlowAuth.signOut();
+      requestSignInForAction({ type: "join", target }, () => {
+        if (target) void openSpaceJoinPreview(target);
+      });
+    }
+
     function closeJoinPreviewStage() {
+      stopWaitingForRequestAccessPoller();
       spaceRuntime.joinPreview = null;
       try {
         if (typeof location !== "undefined" && location && String(location.hash || "").startsWith("#space=")) {
@@ -25734,6 +27077,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         ["pasteAiBackdrop", closePasteAiModal],
         ["spacePromptsBackdrop", closeSpacePromptsModal],
         ["copyForAiBackdrop", closeCopyForAiModal],
+        ["suggestionsBackdrop", closeSuggestionsModal],
         ["suggestionReviewBackdrop", closeSuggestionReviewModal],
         ["spaceConflictBackdrop", closeSpaceConflictModal],
         ["versionHistoryBackdrop", closeVersionHistoryModal],
@@ -25758,11 +27102,15 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (!hash.startsWith("#space=")) return false;
       const target = parseSpaceJoinTarget(hash);
       if (!target) return false;
+      if (target.requesterLogin && await queueIncomingAccessRequest(target)) {
+        return true;
+      }
       await openSpaceJoinPreview(target);
       return true;
     }
 
     async function initSharedSpaces() {
+      loadRequestedSpaceKeys();
       if (!isSharedSpacesEnabled()) {
         syncSharedSpacesChrome();
         return false;
@@ -25772,12 +27120,28 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
           window.addEventListener("hashchange", () => { void checkSpaceHashRoute(); });
           window.addEventListener("focus", () => onAppFocusForSpaces());
+          window.addEventListener("paste", (e) => {
+            const targetEl = e && e.target;
+            if (targetEl && (targetEl.tagName === "INPUT" || targetEl.tagName === "TEXTAREA" || targetEl.isContentEditable)) {
+              return;
+            }
+            const pasted = e && e.clipboardData && typeof e.clipboardData.getData === "function"
+              ? e.clipboardData.getData("text/plain")
+              : "";
+            if (pasted) handlePotentialInvitePasteText(pasted);
+          });
         }
       }
       await deviceFlowAuth.loadSession();
       renderSettingsGithubRow();
       syncSharedSpacesChrome();
       if (!isSpacesNetworkAllowed()) return false;
+      if (deviceFlowAuth.isSignedIn()) {
+        void refreshMyPendingInvitations({ autoAcceptRequested: true }).catch(() => {});
+        (workspaceState.folders || [])
+          .filter(f => Boolean(f.sharedSpace) && canDirectEditRole(f.sharedSpace.role))
+          .forEach(f => { void spaceSync.refreshOpenSuggestionsCount(f.id).catch(() => {}); });
+      }
       startSpacesPollTimerIfNeeded();
       await checkSpaceHashRoute();
       return true;
@@ -25827,6 +27191,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         deriveSpaceRoleAndCapabilities,
         toPersistedSpaceRole,
         parseSpaceJoinTarget,
+        sanitizeAccessRequester,
+        classifyInviteInput,
+        localizedShareInviteMessage,
+        localizedRequestAccessMessage,
+        buildMailtoInviteUrl,
+        buildSpaceRequestAccessUrl,
+        extractInviteLinkFromText,
         sanitizeSpaceErrorMessage,
         buildSpaceJson,
         buildReadmeMd,
@@ -25850,6 +27221,24 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         submitGithubPatSignIn,
         renderSidebarAccountChip,
         openSidebarAccountMenu,
+        openShareDialogForActiveNote,
+        openShareSpaceModal,
+        handleShareDialogPrimaryClick,
+        submitInviteSpacePerson,
+        confirmInviteLookupCandidate,
+        dismissInviteLookupCandidate,
+        onShareInviteInputChanged,
+        chooseShareGeneralAccess,
+        confirmMakeFolderPublic,
+        shareSpaceViaSystemOrCopy,
+        openSuggestionsModal,
+        refreshMyPendingInvitations,
+        acceptIncomingInvitationFromSidebar,
+        declineIncomingInvitationById,
+        submitJoinPreviewRequestAccess,
+        markAccessRequestedForSpace,
+        hasRequestedAccessForSpace,
+        handlePotentialInvitePasteText,
         deviceFlowAuth,
         githubClient,
         spaceSync,

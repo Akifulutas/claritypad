@@ -28,9 +28,12 @@ final class LibraryStore: ObservableObject {
     static let undoWindowSeconds: TimeInterval = 5.0
     static var spacePushDebounceNanoseconds: UInt64 = 25_000_000_000
     static let spacePollIntervalNanoseconds: UInt64 = 60_000_000_000
+    static var invitationPollIntervalNanoseconds: UInt64 = 20_000_000_000
 
     private static let rootBookmarkDefaultsKey = "QuickMD.LibraryRootBookmark"
     private static let rootPathDefaultsKey = "QuickMD.LibraryRootPath"
+    private static let hasShownFirstShareNoticeDefaultsKey = "ClarityPad2.HasShownFirstShareNotice"
+    private static let requestedAccessKeysDefaultsKey = "ClarityPad2.RequestedAccessSpaceKeys"
 
     // MARK: Published State
 
@@ -59,6 +62,17 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var spaceExternalChanges: [String: [SpaceExternalChange]] = [:]
     @Published private(set) var spaceSuggestions: [String: [SpaceSuggestion]] = [:]
     @Published private(set) var spaceCollaborators: [String: [SpaceCollaborator]] = [:]
+    @Published private(set) var myPendingInvitations: [SpaceInvitation] = []
+    @Published private(set) var pendingAccessRequests: [String: [SpaceAccessRequest]] = [:]
+    @Published var pendingShareRequestFolderId: String?
+    @Published private(set) var requestedSpaceKeys: Set<String> = []
+    @Published private(set) var lastAutoJoinedFolderId: String?
+    @Published private(set) var detectedClipboardInviteTarget: SpaceJoinTarget?
+    @Published var hasShownFirstShareNotice: Bool = false {
+        didSet {
+            spaceSyncEngine.diskManager.defaults.set(hasShownFirstShareNotice, forKey: Self.hasShownFirstShareNoticeDefaultsKey)
+        }
+    }
     @Published private(set) var activeSyncingFolderIds: Set<String> = []
     @Published private(set) var pendingContributorNoteIds: Set<String> = []
     @Published private(set) var lastSpaceErrorMessage: String?
@@ -91,18 +105,23 @@ final class LibraryStore: ObservableObject {
     let spaceSyncEngine: SpaceSyncEngine
     private var spacePushTasks: [String: Task<Void, Never>] = [:]
     private var spacePollTask: Task<Void, Never>?
+    private var invitationPollTask: Task<Void, Never>?
     private var spaceWatchers: [String: SpaceDirectoryWatcher] = [:]
     private var pendingDeletedRemotePaths: [String: Set<String>] = [:]
     private var suppressSpacePushScheduling = false
     private var selfWritingMaterializedFolderIds = Set<String>()
     private var authPollTask: Task<Void, Never>?
     private var cachedSpaceSystemFiles: [String: [String: String]] = [:]
+    private var handledClipboardInviteKeys = Set<String>()
 
     /// Optional UI save-location prompt invoked when leaving an unsaved `needsSaveLocation` draft.
     @MainActor var saveDestinationHandler: ((LibraryNote, String) -> URL?)?
 
     /// Optional UI callback invoked whenever a `PendingAuthAction` resumes after sign-in (§5.1-A).
     @MainActor var pendingAuthActionHandler: ((PendingAuthAction) -> Void)?
+
+    /// Optional UI callback when opening a `?request=@user` link should focus/open a folder's Share dialog (§5.3-C).
+    @MainActor var openShareDialogHandler: ((String) -> Void)?
 
     // MARK: Computed Views
 
@@ -254,6 +273,11 @@ final class LibraryStore: ObservableObject {
             cacheContent(activeContent, for: activeId)
         }
         if SharedSpacesFeatureGate.isActive {
+            let defaults = self.spaceSyncEngine.diskManager.defaults
+            self.hasShownFirstShareNotice = defaults.bool(forKey: Self.hasShownFirstShareNoticeDefaultsKey)
+            if let savedKeys = defaults.array(forKey: Self.requestedAccessKeysDefaultsKey) as? [String] {
+                self.requestedSpaceKeys = Set(savedKeys.map { $0.lowercased() })
+            }
             let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             if hasInjectedEngine || !isRunningTests {
                 self.githubAccount = self.spaceSyncEngine.auth.currentSession()
@@ -264,6 +288,8 @@ final class LibraryStore: ObservableObject {
 
     deinit {
         activeSecurityScopedRoot?.stopAccessingSecurityScopedResource()
+        invitationPollTask?.cancel()
+        spacePollTask?.cancel()
         for watcher in spaceWatchers.values {
             watcher.stop()
         }
@@ -2832,6 +2858,11 @@ final class LibraryStore: ObservableObject {
         lastResumedAuthAction = nil
         isSignInSheetPresented = false
 
+        stopPendingInvitationPolling()
+        myPendingInvitations = []
+        pendingAccessRequests = [:]
+        pendingShareRequestFolderId = nil
+        lastAutoJoinedFolderId = nil
         var changedRoles = false
         for idx in index.folders.indices {
             if let space = index.folders[idx].sharedSpace,
@@ -2893,7 +2924,74 @@ final class LibraryStore: ObservableObject {
         return .networkError(error.localizedDescription)
     }
 
-    // MARK: Shared Spaces — URL Scheme & Join
+    // MARK: Shared Spaces — URL Scheme, Invitations, Clipboard Detector & Request-Access (§4.2, §4.4, §5.3)
+
+    /// Pure invite-link detector for clipboard text and chat snippets (§4.2).
+    nonisolated static func detectClipboardInviteTarget(_ rawText: String?) -> SpaceJoinTarget? {
+        SpaceJoinTarget.detectClipboardInviteTarget(rawText)
+    }
+
+    func noteSelfCopiedInviteText(_ text: String) {
+        if let target = SpaceJoinTarget.detectClipboardInviteTarget(text) {
+            handledClipboardInviteKeys.insert(Self.clipboardInviteKey(for: target))
+        }
+    }
+
+    @discardableResult
+    func checkClipboardForInviteLink(_ overrideText: String? = nil) -> SpaceJoinTarget? {
+        guard SharedSpacesFeatureGate.isActive else { return nil }
+        let raw = overrideText ?? NSPasteboard.general.string(forType: .string)
+        guard let target = SpaceJoinTarget.detectClipboardInviteTarget(raw) else {
+            return nil
+        }
+        let key = Self.clipboardInviteKey(for: target)
+        guard !handledClipboardInviteKeys.contains(key) else {
+            return nil
+        }
+
+        if let existing = index.folders.first(where: {
+            $0.sharedSpace?.owner.caseInsensitiveCompare(target.owner) == .orderedSame
+                && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
+        }) {
+            if let requester = target.requesterLogin,
+               existing.sharedSpace?.role.canManagePeople == true,
+               requester.caseInsensitiveCompare(githubAccount?.login ?? "") != .orderedSame {
+                handledClipboardInviteKeys.insert(key)
+                detectedClipboardInviteTarget = target
+                return target
+            }
+            return nil
+        }
+
+        handledClipboardInviteKeys.insert(key)
+        detectedClipboardInviteTarget = target
+        return target
+    }
+
+    func acceptClipboardInviteBanner() {
+        guard let target = detectedClipboardInviteTarget else { return }
+        detectedClipboardInviteTarget = nil
+        if let existingFolder = index.folders.first(where: {
+            $0.sharedSpace?.owner.caseInsensitiveCompare(target.owner) == .orderedSame
+                && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
+        }) {
+            selectFolder(existingFolder.id)
+            if let requester = target.requesterLogin,
+               existingFolder.sharedSpace?.role.canManagePeople == true {
+                pendingShareRequestFolderId = existingFolder.id
+                openShareDialogHandler?(existingFolder.id)
+                Task { _ = await self.recordIncomingAccessRequest(folderId: existingFolder.id, requesterLogin: requester) }
+            }
+            return
+        }
+        pendingSpaceJoinTarget = target
+        spaceJoinErrorMessage = nil
+        Task { _ = try? await inspectJoinTarget(target) }
+    }
+
+    func dismissClipboardInviteBanner() {
+        detectedClipboardInviteTarget = nil
+    }
 
     @discardableResult
     func handleIncomingURL(_ url: URL) -> Bool {
@@ -2903,6 +3001,7 @@ final class LibraryStore: ObservableObject {
         guard SharedSpacesFeatureGate.isActive else {
             return false
         }
+
         if let existingFolder = index.folders.first(where: {
             $0.sharedSpace?.owner.caseInsensitiveCompare(target.owner) == .orderedSame
                 && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
@@ -2911,6 +3010,12 @@ final class LibraryStore: ObservableObject {
             if let notePath = target.notePath,
                let matchingNote = index.notes.first(where: { $0.folderId == existingFolder.id && $0.remote?.path == notePath }) {
                 selectNote(matchingNote.id)
+            }
+            if let requester = target.requesterLogin,
+               existingFolder.sharedSpace?.role.canManagePeople == true {
+                pendingShareRequestFolderId = existingFolder.id
+                openShareDialogHandler?(existingFolder.id)
+                Task { _ = await self.recordIncomingAccessRequest(folderId: existingFolder.id, requesterLogin: requester) }
             }
             Task { try? await pullSpace(folderId: existingFolder.id) }
             return true
@@ -2945,6 +3050,14 @@ final class LibraryStore: ObservableObject {
                 && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
         })?.id
 
+        if let existingId,
+           let requester = target.requesterLogin,
+           sharedSpace(forFolderId: existingId)?.role.canManagePeople == true {
+            _ = await recordIncomingAccessRequest(folderId: existingId, requesterLogin: requester)
+            pendingShareRequestFolderId = existingId
+            openShareDialogHandler?(existingId)
+        }
+
         do {
             let preview = try await spaceSyncEngine.inspectJoinTarget(target, existingFolderId: existingId)
             pendingSpaceJoinPreview = preview
@@ -2956,10 +3069,220 @@ final class LibraryStore: ObservableObject {
     }
 
     func dismissPendingSpaceJoin() {
+        stopPendingInvitationPolling()
         pendingSpaceJoinTarget = nil
         pendingSpaceJoinPreview = nil
         spaceJoinErrorMessage = nil
         isLoadingJoinPreview = false
+    }
+
+    func markAccessRequested(owner: String, repo: String) {
+        let key = Self.normalizedRepoKey(owner: owner, repo: repo)
+        requestedSpaceKeys.insert(key)
+        persistRequestedSpaceKeys()
+    }
+
+    func hasRequestedAccess(owner: String, repo: String) -> Bool {
+        requestedSpaceKeys.contains(Self.normalizedRepoKey(owner: owner, repo: repo))
+    }
+
+    func clearAccessRequested(owner: String, repo: String) {
+        let key = Self.normalizedRepoKey(owner: owner, repo: repo)
+        if requestedSpaceKeys.remove(key) != nil {
+            persistRequestedSpaceKeys()
+        }
+    }
+
+    /// Refreshes pending invitations from GitHub (`GET /user/repository_invitations`).
+    /// If `autoAcceptRequested` is true and the user previously requested access to a matching folder,
+    /// automatically accepts the invitation and opens the folder (§5.3-C #4).
+    @discardableResult
+    func refreshMyPendingInvitations(autoAcceptRequested: Bool = true) async -> [SpaceInvitation] {
+        guard SharedSpacesFeatureGate.isActive, spaceSyncEngine.auth.isSignedIn else {
+            myPendingInvitations = []
+            return []
+        }
+        guard let fetched = try? await spaceSyncEngine.client.fetchMyPendingInvitations() else {
+            return myPendingInvitations
+        }
+
+        var remaining: [SpaceInvitation] = []
+        for inv in fetched {
+            let alreadyJoined = index.folders.contains {
+                $0.sharedSpace?.owner.caseInsensitiveCompare(inv.owner) == .orderedSame
+                    && $0.sharedSpace?.repo.caseInsensitiveCompare(inv.repo) == .orderedSame
+            }
+            if alreadyJoined { continue }
+
+            if autoAcceptRequested && hasRequestedAccess(owner: inv.owner, repo: inv.repo) {
+                if let joinedFolder = try? await acceptPendingInvitation(inv) {
+                    lastAutoJoinedFolderId = joinedFolder.id
+                    continue
+                }
+            }
+            remaining.append(inv)
+        }
+
+        myPendingInvitations = remaining
+        return remaining
+    }
+
+    func startPendingInvitationPolling() {
+        guard SharedSpacesFeatureGate.isActive, spaceSyncEngine.auth.isSignedIn else { return }
+        invitationPollTask?.cancel()
+        invitationPollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.invitationPollIntervalNanoseconds)
+                guard !Task.isCancelled, let self else { break }
+                guard SharedSpacesFeatureGate.isActive, self.spaceSyncEngine.auth.isSignedIn else { break }
+                _ = await self.refreshMyPendingInvitations(autoAcceptRequested: true)
+                if self.requestedSpaceKeys.isEmpty { break }
+            }
+        }
+    }
+
+    func stopPendingInvitationPolling() {
+        invitationPollTask?.cancel()
+        invitationPollTask = nil
+    }
+
+    @discardableResult
+    func acceptPendingInvitation(_ invitation: SpaceInvitation) async throws -> LibraryFolder {
+        if let existing = index.folders.first(where: {
+            $0.sharedSpace?.owner.caseInsensitiveCompare(invitation.owner) == .orderedSame
+                && $0.sharedSpace?.repo.caseInsensitiveCompare(invitation.repo) == .orderedSame
+        }) {
+            clearAccessRequested(owner: invitation.owner, repo: invitation.repo)
+            myPendingInvitations.removeAll { $0.id == invitation.id }
+            selectFolder(existing.id)
+            return existing
+        }
+
+        try await spaceSyncEngine.client.acceptInvitation(id: invitation.id)
+        myPendingInvitations.removeAll { $0.id == invitation.id }
+        clearAccessRequested(owner: invitation.owner, repo: invitation.repo)
+
+        let target = SpaceJoinTarget(owner: invitation.owner, repo: invitation.repo)
+        let preview: SpaceJoinPreview
+        if let inspected = try? await spaceSyncEngine.inspectJoinTarget(target, existingFolderId: nil) {
+            preview = SpaceJoinPreview(
+                target: inspected.target,
+                displayName: inspected.displayName,
+                description: inspected.description,
+                visibility: inspected.visibility,
+                branch: inspected.branch,
+                language: inspected.language,
+                role: inspected.role == .noAccess || inspected.role == .invited ? .editor : inspected.role,
+                capabilities: inspected.capabilities,
+                pendingInvitation: nil,
+                headCommitSha: inspected.headCommitSha,
+                previewNotes: inspected.previewNotes,
+                noteCount: inspected.noteCount,
+                isAlreadyInLibrary: false,
+                existingFolderId: nil
+            )
+        } else {
+            preview = SpaceJoinPreview(
+                target: target,
+                displayName: invitation.repo,
+                description: "",
+                visibility: .private,
+                branch: SharedSpacesConstants.defaultBranch,
+                language: ClarityL10n.shared.language.rawValue,
+                role: .editor,
+                capabilities: SharedSpaceCapabilities(
+                    canRead: true,
+                    canEditDirect: true,
+                    canSuggest: false,
+                    canAcceptSuggestions: true,
+                    canManagePeople: false
+                ),
+                pendingInvitation: nil,
+                headCommitSha: nil,
+                previewNotes: [],
+                noteCount: 0,
+                isAlreadyInLibrary: false,
+                existingFolderId: nil
+            )
+        }
+        return try await joinSpace(preview: preview, acceptInvitation: false)
+    }
+
+    func declinePendingInvitation(_ invitation: SpaceInvitation) async throws {
+        try await spaceSyncEngine.client.declineInvitation(id: invitation.id)
+        myPendingInvitations.removeAll { $0.id == invitation.id }
+        clearAccessRequested(owner: invitation.owner, repo: invitation.repo)
+    }
+
+    /// Validates an incoming `?request=@username` link against `GET /users/{u}` and queues
+    /// it for the owner's explicit `[Add]` / `[Ignore]` confirmation (§5.3-C Security rule).
+    @discardableResult
+    func recordIncomingAccessRequest(folderId: String, requesterLogin: String) async -> SpaceAccessRequest? {
+        guard SharedSpacesFeatureGate.isActive else { return nil }
+        guard let folder = index.folders.first(where: { $0.id == folderId }),
+              let space = folder.sharedSpace,
+              space.role.canManagePeople else {
+            return nil
+        }
+        guard let cleanLogin = SpaceInviteClassifier.sanitizeAccessRequester(requesterLogin),
+              cleanLogin.caseInsensitiveCompare(space.owner) != .orderedSame else {
+            return nil
+        }
+        guard let profile = try? await spaceSyncEngine.client.fetchUserProfile(username: cleanLogin) else {
+            return nil
+        }
+
+        let request = SpaceAccessRequest(
+            folderId: folderId,
+            login: profile.login,
+            name: profile.name,
+            avatarURL: profile.avatarURL,
+            requestedAt: Date()
+        )
+        var list = pendingAccessRequests[folderId] ?? []
+        if let idx = list.firstIndex(where: { $0.login.caseInsensitiveCompare(profile.login) == .orderedSame }) {
+            list[idx] = request
+        } else {
+            list.insert(request, at: 0)
+        }
+        pendingAccessRequests[folderId] = list
+        return request
+    }
+
+    func acceptAccessRequest(folderId: String, requesterLogin: String) async throws {
+        guard let space = sharedSpace(forFolderId: folderId), space.role.canManagePeople else {
+            throw SharedSpaceError.forbidden("Only the owner can add people to this folder.")
+        }
+        guard let cleanLogin = SpaceInviteClassifier.sanitizeAccessRequester(requesterLogin) else {
+            return
+        }
+        try await inviteCollaborator(folderId: folderId, username: cleanLogin)
+        ignoreAccessRequest(folderId: folderId, requesterLogin: cleanLogin)
+    }
+
+    func ignoreAccessRequest(folderId: String, requesterLogin: String) {
+        guard var list = pendingAccessRequests[folderId] else { return }
+        list.removeAll { $0.login.caseInsensitiveCompare(requesterLogin) == .orderedSame }
+        if list.isEmpty {
+            pendingAccessRequests.removeValue(forKey: folderId)
+        } else {
+            pendingAccessRequests[folderId] = list
+        }
+    }
+
+    private func persistRequestedSpaceKeys() {
+        spaceSyncEngine.diskManager.defaults.set(
+            Array(requestedSpaceKeys).sorted(),
+            forKey: Self.requestedAccessKeysDefaultsKey
+        )
+    }
+
+    private static func normalizedRepoKey(owner: String, repo: String) -> String {
+        "\(owner.lowercased())/\(repo.lowercased())"
+    }
+
+    private static func clipboardInviteKey(for target: SpaceJoinTarget) -> String {
+        "\(normalizedRepoKey(owner: target.owner, repo: target.repo))|\(target.notePath ?? "")|\(target.requesterLogin?.lowercased() ?? "")"
     }
 
     @discardableResult
@@ -3034,16 +3357,17 @@ final class LibraryStore: ObservableObject {
     @discardableResult
     func shareFolderAsSpace(
         folderId: String,
-        spaceName: String,
-        visibility: SharedSpaceVisibility,
-        language: AppLanguage
+        spaceName: String? = nil,
+        visibility: SharedSpaceVisibility = .private,
+        language: AppLanguage? = nil
     ) async throws -> LibraryFolder {
         flushPendingSaves()
         guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }) else {
             throw SharedSpaceError.notFound("Folder not found.")
         }
-        let trimmedName = spaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = spaceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let resolvedName = trimmedName.isEmpty ? index.folders[folderIdx].name : trimmedName
+        let resolvedLanguage = language ?? ClarityL10n.shared.language
 
         activeSyncingFolderIds.insert(folderId)
         defer { activeSyncingFolderIds.remove(folderId) }
@@ -3058,7 +3382,7 @@ final class LibraryStore: ObservableObject {
         let result = try await spaceSyncEngine.createSpace(
             name: resolvedName,
             visibility: visibility,
-            language: language,
+            language: resolvedLanguage,
             initialNotes: payloadNotes
         )
 
@@ -3078,6 +3402,7 @@ final class LibraryStore: ObservableObject {
         cachedSpaceSystemFiles[folderId] = result.scaffoldFiles.filter {
             SharedSpacesConstants.systemPaths.contains($0.key) || $0.key.hasPrefix(SharedSpacesConstants.metadataPrefix)
         }
+        hasShownFirstShareNotice = true
         saveIndexAtomically()
 
         // Materialize on disk if a parent directory bookmark already exists (or UI triggers chooser)
@@ -3233,6 +3558,9 @@ final class LibraryStore: ObservableObject {
         guard SharedSpacesFeatureGate.isActive else { return }
         Task {
             await refreshGitHubAccountIfSignedIn()
+            if isSignedInToGitHub {
+                _ = await refreshMyPendingInvitations(autoAcceptRequested: true)
+            }
             if let fid = activeFolder?.id, sharedSpace(forFolderId: fid) != nil {
                 rescanExternalChanges(forFolderId: fid)
                 try? await pullSpace(folderId: fid)
@@ -3761,7 +4089,31 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    // MARK: Shared Spaces — Phase 3 People & Suggestions
+    // MARK: Shared Spaces — Phase 3 People, Lookups & Suggestions
+
+    func lookupGitHubUser(username: String) async throws -> GitHubUserProfile? {
+        guard SharedSpacesFeatureGate.isActive else { return nil }
+        return try await spaceSyncEngine.client.fetchUserProfile(username: username)
+    }
+
+    func lookupGitHubUserByEmail(_ email: String) async throws -> SpaceEmailLookupResult {
+        guard SharedSpacesFeatureGate.isActive else {
+            return .noUniqueMatch(email: email)
+        }
+        return try await spaceSyncEngine.client.searchUserByEmail(email)
+    }
+
+    func localizedShareInviteMessage(folderId: String, language: AppLanguage? = nil) -> String? {
+        guard let folder = index.folders.first(where: { $0.id == folderId }),
+              let space = folder.sharedSpace else {
+            return nil
+        }
+        return SpaceTemplates.localizedShareInviteMessage(
+            folderName: folder.name,
+            url: space.webShareURLString,
+            language: language ?? ClarityL10n.shared.language
+        )
+    }
 
     @discardableResult
     func refreshSpacePeople(folderId: String) async throws -> [SpaceCollaborator] {

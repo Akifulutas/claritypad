@@ -5435,6 +5435,389 @@ function runAllTests(htmlFilePath) {
       `disChip=${chipDisabledHiddenOk}, outChip=${chipSignedOutOk}, step1=${step1CleanOk}, exp=${expiredHandledOk}, retry=${retryResumedOk}, menu=${chipMenuOk}, signOutChip=${chipSignedOutAfterSignOutOk}, denied=${deniedHandledOk}, gOpen=${guidedOpenCleanOk}, gStep=${guidedStepShownOk}, gSub=${guidedSubmitResumedOk}`
     );
 
+    // 26.11 UX-3 Sharing Experience: permanent Share button, unified Share dialog, lookup/email/mailto, public UrhG confirm, Column 1 invitations, &request=@user handshake & paste toast
+    const pureClassifierOk =
+      spInert.classifyInviteInput("@alice").kind === "username" &&
+      spInert.classifyInviteInput("@alice").valid === true &&
+      spInert.classifyInviteInput("bad space!").valid === false &&
+      spInert.classifyInviteInput("ana@uni.de").kind === "email" &&
+      spInert.classifyInviteInput("ana@uni.de").valid === true &&
+      spInert.classifyInviteInput("bad@host").valid === false;
+
+    const reqTargetOk = spInert.parseSpaceJoinTarget("https://app.example.com/#space=gh:Akifulutas/neuro&request=@maria-k");
+    const reqBadTarget = spInert.parseSpaceJoinTarget("#space=gh:Akifulutas/neuro&request=../../etc");
+    const reqXssTarget = spInert.parseSpaceJoinTarget("claritypad://space/gh/Akifulutas/neuro?request=<script>");
+    const reqParserOk =
+      Boolean(reqTargetOk && reqTargetOk.repo === "neuro" && reqTargetOk.requesterLogin === "maria-k") &&
+      reqBadTarget?.requesterLogin === null &&
+      reqXssTarget?.requesterLogin === null &&
+      spInert.sanitizeAccessRequester("alice-9") === "alice-9" &&
+      spInert.sanitizeAccessRequester("-bad") === null;
+
+    const pasteExtractOk =
+      spInert.extractInviteLinkFromText("Join here: https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuro thanks")?.target.repo === "neuro" &&
+      spInert.extractInviteLinkFromText("just foo/bar words") === null;
+
+    const localizedMsgOk = ["en", "tr", "de"].every(l => {
+      const shareMsg = spInert.localizedShareInviteMessage("Bio Notes", "https://example.com/#space=gh:a/b", l);
+      const reqMsg = spInert.localizedRequestAccessMessage("a", "Bio Notes", "https://example.com/#space=gh:a/b&request=@f", l);
+      const proseOnly = `${shareMsg} ${reqMsg}`.replace(/https?:\/\/\S+/g, "");
+      return shareMsg.includes("https://example.com/#space=gh:a/b") &&
+        reqMsg.includes("request=@f") &&
+        !/\b(git|repo|repository|commit|branch|pull request|space|alan|bereich|relay|token)\b/i.test(proseOnly);
+    }) && spInert.buildMailtoInviteUrl("ana@uni.de", "Bio Notes", "https://example.com/#space=gh:a/b", "en").startsWith("mailto:ana%40uni.de?");
+
+    const ux3SharedRepoFiles = new Map([["README.md", "# Init\n"]]);
+    const ux3OwnerInvites = [];
+    const ux3FriendInvites = [];
+    let ux3OpenPrs = [];
+    let ux3RepoCreated = false;
+    let ux3RepoPrivate = true;
+    let ux3FriendAccepted = false;
+    let ux3HeadCommitSha = "ux3commit0";
+    let ux3HeadTreeSha = "ux3tree0";
+    const ux3ClipboardWrites = [];
+    const ux3ShareCalls = [];
+
+    const makeUx3Fetch = (viewerLogin) => async (url, init = {}) => {
+      const parsed = new URL(String(url));
+      const p = parsed.pathname;
+      const method = String((init && init.method) || "GET").toUpperCase();
+      const jsonRes = (status, body, extraHeaders = {}) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: (k) => extraHeaders[String(k).toLowerCase()] || null },
+        text: async () => (status === 204 || status === 304) ? "" : JSON.stringify(body),
+        json: async () => body
+      });
+
+      if (p === "/user" && method === "GET") {
+        return jsonRes(200, { login: viewerLogin, name: viewerLogin === "Akifulutas" ? "Akif" : "Friend One", avatar_url: `https://avatars.githubusercontent.com/u/${viewerLogin === "Akifulutas" ? "11" : "77"}?v=4` });
+      }
+      if (p === "/users/friend1") {
+        return jsonRes(200, { login: "friend1", name: "Friend One", avatar_url: "https://avatars.githubusercontent.com/u/77?v=4" });
+      }
+      if (p === "/users/ana-k") {
+        return jsonRes(200, { login: "ana-k", name: "Ana K", avatar_url: "https://avatars.githubusercontent.com/u/88?v=4" });
+      }
+      if (p === "/users/Akifulutas") {
+        return jsonRes(200, { login: "Akifulutas", name: "Akif", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4" });
+      }
+      if (p.startsWith("/users/")) {
+        return jsonRes(404, { message: "Not Found" });
+      }
+      if (p === "/search/users") {
+        const q = parsed.searchParams.get("q") || "";
+        if (q.includes("ana@uni.de")) {
+          return jsonRes(200, { total_count: 1, items: [{ login: "ana-k", avatar_url: "https://avatars.githubusercontent.com/u/88?v=4" }] });
+        }
+        return jsonRes(200, { total_count: 0, items: [] });
+      }
+      if (p === "/user/repos" && method === "POST") {
+        const body = JSON.parse(init.body || "{}");
+        ux3RepoCreated = true;
+        ux3RepoPrivate = body.private !== false;
+        return jsonRes(201, { name: body.name || "neuroanatomy", full_name: "Akifulutas/neuroanatomy", owner: { login: "Akifulutas" }, private: ux3RepoPrivate, default_branch: "main", permissions: { admin: true, push: true, pull: true } });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy" && method === "PATCH") {
+        const body = JSON.parse(init.body || "{}");
+        ux3RepoPrivate = Boolean(body.private);
+        return jsonRes(200, { name: "neuroanatomy", full_name: "Akifulutas/neuroanatomy", owner: { login: "Akifulutas" }, private: ux3RepoPrivate, default_branch: "main", permissions: { admin: true, push: true, pull: true } });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy" && method === "GET") {
+        const canAccess = viewerLogin === "Akifulutas" || !ux3RepoPrivate || ux3FriendAccepted;
+        if (!ux3RepoCreated || !canAccess) {
+          return jsonRes(404, { message: "Not Found" });
+        }
+        return jsonRes(200, { name: "neuroanatomy", full_name: "Akifulutas/neuroanatomy", owner: { login: "Akifulutas" }, private: ux3RepoPrivate, default_branch: "main", permissions: { admin: viewerLogin === "Akifulutas", push: viewerLogin === "Akifulutas" || ux3FriendAccepted, pull: true } });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/topics" && method === "PUT") {
+        return jsonRes(200, { names: ["claritypad-space"] });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/git/ref/heads/main" && method === "GET") {
+        return jsonRes(200, { ref: "refs/heads/main", object: { sha: ux3HeadCommitSha } });
+      }
+      if (p.startsWith("/repos/Akifulutas/neuroanatomy/git/commits/") && method === "GET") {
+        return jsonRes(200, { sha: ux3HeadCommitSha, tree: { sha: ux3HeadTreeSha } });
+      }
+      if (p.startsWith("/repos/Akifulutas/neuroanatomy/git/trees/") && method === "GET") {
+        const tree = Array.from(ux3SharedRepoFiles.entries()).map(([fp, c]) => ({
+          path: fp,
+          mode: "100644",
+          type: "blob",
+          sha: spInert.computeGitBlobSha1(c),
+          size: Buffer.byteLength(c, "utf8")
+        }));
+        return jsonRes(200, { sha: ux3HeadTreeSha, tree, truncated: false });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/git/trees" && method === "POST") {
+        const body = JSON.parse(init.body || "{}");
+        (body.tree || []).forEach(entry => {
+          if (entry.content !== undefined) ux3SharedRepoFiles.set(entry.path, entry.content);
+        });
+        ux3HeadTreeSha = "ux3tree1";
+        return jsonRes(201, { sha: ux3HeadTreeSha });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/git/commits" && method === "POST") {
+        ux3HeadCommitSha = "ux3commit1";
+        return jsonRes(201, { sha: ux3HeadCommitSha, tree: { sha: ux3HeadTreeSha } });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/git/refs/heads/main" && method === "PATCH") {
+        return jsonRes(200, { object: { sha: ux3HeadCommitSha } });
+      }
+      if (p.startsWith("/repos/Akifulutas/neuroanatomy/git/blobs/")) {
+        const reqSha = p.split("/git/blobs/")[1];
+        for (const [, c] of ux3SharedRepoFiles.entries()) {
+          if (spInert.computeGitBlobSha1(c) === reqSha) {
+            return jsonRes(200, { content: Buffer.from(c, "utf8").toString("base64"), encoding: "base64" });
+          }
+        }
+        return jsonRes(404, { message: "Blob not found" });
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/collaborators" && method === "GET") {
+        return jsonRes(200, [{ login: "Akifulutas", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4" }]);
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/invitations" && method === "GET") {
+        return jsonRes(200, ux3OwnerInvites);
+      }
+      if (p.startsWith("/repos/Akifulutas/neuroanatomy/collaborators/") && method === "PUT") {
+        const who = decodeURIComponent(p.split("/collaborators/")[1]);
+        const inv = { id: 900 + ux3OwnerInvites.length + 1, repository: { full_name: "Akifulutas/neuroanatomy", name: "neuroanatomy", owner: { login: "Akifulutas" } }, invitee: { login: who, avatar_url: "https://avatars.githubusercontent.com/u/77?v=4" } };
+        ux3OwnerInvites.push(inv);
+        if (who === "friend1") ux3FriendInvites.push(inv);
+        return jsonRes(201, inv);
+      }
+      if (p === "/user/repository_invitations" && method === "GET") {
+        return jsonRes(200, ux3FriendInvites.slice());
+      }
+      if (/^\/user\/repository_invitations\/\d+$/.test(p) && method === "PATCH") {
+        const invId = Number(p.split("/").pop());
+        const idx = ux3FriendInvites.findIndex(x => x.id === invId);
+        if (idx >= 0) {
+          if (ux3FriendInvites[idx]?.repository?.full_name === "Akifulutas/neuroanatomy") ux3FriendAccepted = true;
+          ux3FriendInvites.splice(idx, 1);
+        }
+        return jsonRes(204, null);
+      }
+      if (/^\/user\/repository_invitations\/\d+$/.test(p) && method === "DELETE") {
+        const invId = Number(p.split("/").pop());
+        const idx = ux3FriendInvites.findIndex(x => x.id === invId);
+        if (idx >= 0) ux3FriendInvites.splice(idx, 1);
+        return jsonRes(204, null);
+      }
+      if (p === "/repos/Akifulutas/neuroanatomy/pulls" && method === "GET") {
+        return jsonRes(200, ux3OpenPrs.slice());
+      }
+      if (/^\/repos\/Akifulutas\/neuroanatomy\/pulls\/\d+$/.test(p) && method === "PATCH") {
+        const prNum = Number(p.split("/").pop());
+        ux3OpenPrs = ux3OpenPrs.filter(x => x.number !== prNum);
+        return jsonRes(200, { number: prNum, state: "closed" });
+      }
+      return jsonRes(200, []);
+    };
+
+    const ux3OwnerVm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      fetchFn: makeUx3Fetch("Akifulutas"),
+      testConfig: { enabled: true, clientId: "Ov23li6YBCBkquBUgdR1", apiBaseUrl: "http://127.0.0.1:9999", relayUrl: "http://127.0.0.1:9998", pollIntervalMs: 60000 }
+    });
+    ux3OwnerVm.sb.navigator.clipboard = {
+      writeText: async (txt) => { ux3ClipboardWrites.push(String(txt)); },
+      readText: async () => "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuroanatomy"
+    };
+    ux3OwnerVm.sb.navigator.share = async (payload) => { ux3ShareCalls.push(payload); };
+    for (let i = 0; i < 60 && !ux3OwnerVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spOwner = ux3OwnerVm.sb.window.__claritySpaces;
+    await spOwner.deviceFlowAuth.saveSession("gho_ux3_owner", { login: "Akifulutas", name: "Akif", avatarUrl: "https://avatars.githubusercontent.com/u/11?v=4" });
+
+    const neuroFolder = ux3OwnerVm.sb.createFolder("Neuroanatomy");
+    const synNote = ux3OwnerVm.sb.createNote(neuroFolder.id, { title: "Synapse", content: "# Synapse\n\nAcetylcholine release.", select: true });
+    const stageShareLocalOk =
+      ux3OwnerVm.sb.document.getElementById("stageShareBtn").hidden === false &&
+      !ux3OwnerVm.sb.document.getElementById("stageShareBtn").classList.contains("shared");
+
+    spOwner.openShareDialogForActiveNote();
+    const shareOpenLocalOk =
+      ux3OwnerVm.sb.document.getElementById("sharePrimaryActionBtn").textContent === "Share" &&
+      ux3OwnerVm.sb.document.getElementById("shareFirstTimeFootnote").hidden === false &&
+      ux3OwnerVm.sb.document.getElementById("shareGithubLinkRow").hidden === true;
+
+    await spOwner.handleShareDialogPrimaryClick();
+    const getNeuroLive = () => vm.runInContext("workspaceState.folders", ux3OwnerVm.sb).find(f => f.id === neuroFolder.id);
+    const silentShareOk =
+      Boolean(getNeuroLive()?.sharedSpace) &&
+      getNeuroLive()?.sharedSpace?.visibility === "private" &&
+      ux3OwnerVm.sb.document.getElementById("sharePrimaryActionBtn").textContent === "Done" &&
+      ux3OwnerVm.sb.document.getElementById("shareCopyLinkBtn").dataset.shareUrl === "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuroanatomy" &&
+      ux3ClipboardWrites.some(x => x.includes("#space=gh:Akifulutas/neuroanatomy")) &&
+      ux3OwnerVm.sb.document.getElementById("stageShareBtn").classList.contains("shared") &&
+      ux3OwnerVm.sb.document.getElementById("shareGithubLinkRow").hidden === false;
+
+    spOwner.openShareSpaceModal(neuroFolder.id);
+    const firstFootnoteDismissedOk = ux3OwnerVm.sb.document.getElementById("shareFirstTimeFootnote").hidden === true;
+
+    // Live username preview & email lookup -> mailto fallback
+    ux3OwnerVm.sb.document.getElementById("peopleInviteInput").value = "@friend1";
+    let debounceTimerMs = null;
+    let debounceCallback = null;
+    const origOwnerSetTimeout = ux3OwnerVm.sb.setTimeout;
+    ux3OwnerVm.sb.setTimeout = (fn, ms) => {
+      if (ms === 240) { debounceTimerMs = ms; debounceCallback = fn; return 999; }
+      return origOwnerSetTimeout(fn, ms);
+    };
+    spOwner.onShareInviteInputChanged();
+    ux3OwnerVm.sb.setTimeout = origOwnerSetTimeout;
+    if (typeof debounceCallback === "function") await debounceCallback();
+    const lookupCardShownOk =
+      debounceTimerMs === 240 &&
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupCard").hidden === false &&
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupLabel").textContent.includes("@friend1");
+
+    ux3OwnerVm.sb.document.getElementById("peopleInviteInput").value = "ana@uni.de";
+    await spOwner.submitInviteSpacePerson();
+    const emailMatchCardOk =
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupCard").hidden === false &&
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupLabel").textContent.includes("Is this @ana-k?");
+    spOwner.dismissInviteLookupCandidate();
+    const matchedDismissMailtoOk =
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupCard").hidden === true &&
+      ux3OwnerVm.sb.document.getElementById("shareEmailFallbackCard").hidden === false &&
+      ux3OwnerVm.sb.document.getElementById("shareEmailComposeBtn").href.startsWith("mailto:ana%40uni.de?") &&
+      /<a[^>]*target="_blank"[^>]*id="shareEmailComposeBtn"/.test(html);
+    ux3OwnerVm.sb.document.getElementById("peopleInviteInput").value = "nobody@uni.de";
+    await spOwner.submitInviteSpacePerson();
+    const emailMailtoFallbackOk =
+      matchedDismissMailtoOk &&
+      ux3OwnerVm.sb.document.getElementById("shareUserLookupCard").hidden === true &&
+      ux3OwnerVm.sb.document.getElementById("shareEmailFallbackCard").hidden === false &&
+      ux3OwnerVm.sb.document.getElementById("shareEmailComposeBtn").href.startsWith("mailto:nobody%40uni.de?");
+
+    // General access UrhG §60a confirmation & Share via…
+    await spOwner.chooseShareGeneralAccess("public");
+    const publicConfirmStagedOk =
+      ux3OwnerVm.sb.document.getElementById("sharePublicConfirmBox").hidden === false &&
+      getNeuroLive()?.sharedSpace?.visibility === "private";
+    await spOwner.confirmMakeFolderPublic();
+    await spOwner.shareSpaceViaSystemOrCopy();
+    const publicConfirmedAndSharedOk =
+      getNeuroLive()?.sharedSpace?.visibility === "public" &&
+      ux3OwnerVm.sb.document.getElementById("shareGeneralAccessLabel").textContent === "Anyone with the link can view" &&
+      ux3ShareCalls.length === 1 &&
+      ux3ShareCalls[0].url === "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuroanatomy";
+
+    // Revert repo visibility to private for the Request-Access Handshake test
+    await spOwner.chooseShareGeneralAccess("private");
+
+    // Incoming &request=@friend1 handshake on owner side (Ignore first, then Add -> invites friend1)
+    ux3OwnerVm.sb.document.getElementById("joinSpaceInput").value = "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuroanatomy&request=@friend1";
+    await ux3OwnerVm.sb.submitJoinSpaceInput();
+    const reqListEl = ux3OwnerVm.sb.document.getElementById("shareAccessRequestsList");
+    const ownerSawRequestNoAutoInviteOk =
+      ux3OwnerVm.sb.document.getElementById("shareAccessRequestsSection").hidden === false &&
+      reqListEl.children.length === 1 &&
+      reqListEl.children[0].getAttribute("data-requester") === "friend1" &&
+      ux3OwnerInvites.length === 0;
+    const reqActionsDiv = reqListEl.children[0].children[1];
+    reqActionsDiv.children[1].onclick(); // Ignore button
+    const ignoredWithoutInviteOk =
+      ux3OwnerVm.sb.document.getElementById("shareAccessRequestsSection").hidden === true &&
+      ux3OwnerInvites.length === 0;
+
+    ux3OwnerVm.sb.document.getElementById("joinSpaceInput").value = "#space=gh:Akifulutas/neuroanatomy&request=@friend1";
+    await ux3OwnerVm.sb.submitJoinSpaceInput();
+    await ux3OwnerVm.sb.document.getElementById("shareAccessRequestsList").children[0].children[1].children[0].onclick(); // Add button
+    const ownerAddedRequesterOk =
+      ux3OwnerVm.sb.document.getElementById("shareAccessRequestsSection").hidden === true &&
+      ux3OwnerInvites.length === 1 &&
+      ux3OwnerInvites[0].invitee.login === "friend1";
+
+    // Friend UX-3 sandbox: test sidebar pending invitations ([✓ Join] / [✕]), Paste toast, Need-Access request + 20s poll auto-accept
+    const ux3FriendClip = [];
+    const friendUnsolicitedInv = { id: 501, repository: { full_name: "Akifulutas/other-notes", name: "other-notes", owner: { login: "Akifulutas" } } };
+    ux3FriendInvites.length = 0; // Start empty so friend hits private request-access screen first
+    const ux3FriendVm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      fetchFn: makeUx3Fetch("friend1"),
+      testConfig: { enabled: true, clientId: "Ov23li6YBCBkquBUgdR1", apiBaseUrl: "http://127.0.0.1:9999", relayUrl: "http://127.0.0.1:9998", pollIntervalMs: 60000, invitationPollMs: 30 }
+    });
+    ux3FriendVm.sb.navigator.clipboard = { writeText: async (t) => { ux3FriendClip.push(String(t)); } };
+    for (let i = 0; i < 60 && !ux3FriendVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spFriend = ux3FriendVm.sb.window.__claritySpaces;
+    await spFriend.deviceFlowAuth.saveSession("gho_ux3_friend", { login: "friend1", name: "Friend One", avatarUrl: "https://avatars.githubusercontent.com/u/77?v=4" });
+
+    // Paste detection toast
+    ux3FriendVm.sb.document.getElementById("clipboardInviteToast").hidden = true;
+    const pasteIgnoredPlainOk = spFriend.handlePotentialInvitePasteText("random text foo/bar") === false && ux3FriendVm.sb.document.getElementById("clipboardInviteToast").hidden === true;
+    const pasteShownToastOk = spFriend.handlePotentialInvitePasteText("Open this: https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuroanatomy") === true && ux3FriendVm.sb.document.getElementById("clipboardInviteToast").hidden === false;
+    ux3FriendVm.sb.dismissClipboardInviteToast();
+
+    // Capture deterministic invitation poller scheduling, then trigger poll cycle after owner invites friend1
+    let scheduledPollIntervalMs = null;
+    let scheduledPollFn = null;
+    ux3FriendVm.sb.setInterval = (fn, ms) => {
+      scheduledPollIntervalMs = ms;
+      scheduledPollFn = fn;
+      return 777;
+    };
+    await ux3FriendVm.sb.openSpaceJoinPreview({ provider: "github", owner: "Akifulutas", repo: "neuroanatomy", notePath: null, requesterLogin: null });
+    const needAccessRenderedOk =
+      ux3FriendVm.sb.document.getElementById("joinPreviewRequestAccessBtn").hidden === false &&
+      ux3FriendVm.sb.document.getElementById("joinPreviewOwnerAvatar").hidden === false;
+    await spFriend.submitJoinPreviewRequestAccess();
+    const requestSentPersistedOk =
+      scheduledPollIntervalMs === 30 &&
+      typeof scheduledPollFn === "function" &&
+      spFriend.hasRequestedAccessForSpace("Akifulutas", "neuroanatomy") === true &&
+      ux3FriendVm.sb.document.getElementById("joinPreviewWaitingNote").hidden === false &&
+      ux3FriendClip.some(x => x.includes("#space=gh:Akifulutas/neuroanatomy&request=@friend1"));
+
+    // Owner now invites friend1 + an unrelated invitation for sidebar decline test
+    ux3FriendInvites.push(
+      { id: 901, repository: { full_name: "Akifulutas/neuroanatomy", name: "neuroanatomy", owner: { login: "Akifulutas" } }, invitee: { login: "friend1" } },
+      friendUnsolicitedInv
+    );
+    await spFriend.refreshMyPendingInvitations({ autoAcceptRequested: true });
+    ux3FriendVm.sb.stopWaitingForRequestAccessPoller();
+
+    const joinedAutoOk = vm.runInContext("workspaceState.folders", ux3FriendVm.sb).some(f => f.sharedSpace && f.sharedSpace.repo === "neuroanatomy");
+    const friendSidebarList = ux3FriendVm.sb.document.getElementById("sharedPendingInvitationsList");
+    const sidebarPendingShownOk =
+      friendSidebarList.hidden === false &&
+      friendSidebarList.children.length === 1 &&
+      friendSidebarList.children[0].getAttribute("data-repo") === "Akifulutas/other-notes";
+
+    // Decline remaining sidebar invitation via [✕] button
+    const declineBtnEl = friendSidebarList.children[0].children[1].children[1];
+    await declineBtnEl.onclick({ stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 0));
+    const sidebarDeclinedOk =
+      friendSidebarList.hidden === true &&
+      ux3FriendInvites.length === 0;
+
+    // Verify #githubAuthBackdrop stacks above .backup-backdrop AND pullSpace populates openSuggestionsCount -> folder menu Review Suggestions (N) -> decline clears
+    const authAboveShareCssOk = /#githubAuthBackdrop\s*\{[^}]*z-index:\s*1055\b/.test(html);
+    ux3OpenPrs = [{ number: 12, title: "Fix synapse typo", user: { login: "contrib1" }, created_at: new Date().toISOString(), head: { sha: "prsha12", repo: { name: "neuroanatomy", owner: { login: "contrib1" } } }, mergeable: true }];
+    await spOwner.spaceSync.pullSpace(neuroFolder.id, { silent: true });
+    const sugCountAfterPull = getNeuroLive()?.sharedSpace?.openSuggestionsCount;
+    const ownerFolderAnchor = ux3OwnerVm.sb.document.createElement("button");
+    spOwner.openFolderActionMenu(neuroFolder.id, ownerFolderAnchor);
+    const menuActionsWithSug = (ux3OwnerVm.sb.document.getElementById("folderActionMenu").children || [])
+      .map(c => c.getAttribute && c.getAttribute("data-action"))
+      .filter(Boolean);
+    const sugMenuShownOk = sugCountAfterPull === 1 && menuActionsWithSug.includes("review-suggestions");
+    const listedSug = await spOwner.spaceSync.listSpaceSuggestions(neuroFolder.id);
+    await spOwner.spaceSync.declineSuggestion(neuroFolder.id, listedSug[0]);
+    spOwner.openFolderActionMenu(neuroFolder.id, ownerFolderAnchor);
+    const menuActionsAfterDecline = (ux3OwnerVm.sb.document.getElementById("folderActionMenu").children || [])
+      .map(c => c.getAttribute && c.getAttribute("data-action"))
+      .filter(Boolean);
+    const sugDeclineClearedOk = getNeuroLive()?.sharedSpace?.openSuggestionsCount === 0 && !menuActionsAfterDecline.includes("review-suggestions");
+
+    test("UX-3 Sharing Experience: Share button, silent Share/Done flow, user lookup + email mailto, UrhG §60a toggle, request-access handshake, sidebar invitations & paste toast",
+      authAboveShareCssOk && sugMenuShownOk && sugDeclineClearedOk && pureClassifierOk && reqParserOk && pasteExtractOk && localizedMsgOk && stageShareLocalOk && shareOpenLocalOk && silentShareOk && firstFootnoteDismissedOk && lookupCardShownOk && emailMatchCardOk && emailMailtoFallbackOk && publicConfirmStagedOk && publicConfirmedAndSharedOk && ownerSawRequestNoAutoInviteOk && ignoredWithoutInviteOk && ownerAddedRequesterOk && pasteIgnoredPlainOk && pasteShownToastOk && needAccessRenderedOk && requestSentPersistedOk && joinedAutoOk && sidebarPendingShownOk && sidebarDeclinedOk,
+      `zIdx=${authAboveShareCssOk}, sugMenu=${sugMenuShownOk}, sugClr=${sugDeclineClearedOk}, cls=${pureClassifierOk}, reqP=${reqParserOk}, pasteE=${pasteExtractOk}, msg=${localizedMsgOk}, stageBtn=${stageShareLocalOk}, shareOpen=${shareOpenLocalOk}, silent=${silentShareOk}, foot=${firstFootnoteDismissedOk}, lookup=${lookupCardShownOk}, eMatch=${emailMatchCardOk}, mailto=${emailMailtoFallbackOk}, pubStg=${publicConfirmStagedOk}, pubOk=${publicConfirmedAndSharedOk}, ownerReq=${ownerSawRequestNoAutoInviteOk}, ign=${ignoredWithoutInviteOk}, add=${ownerAddedRequesterOk}, pasteIgn=${pasteIgnoredPlainOk}, pasteShw=${pasteShownToastOk}, needAcc=${needAccessRenderedOk}, reqSent=${requestSentPersistedOk}, autoJoin=${joinedAutoOk}, sideInv=${sidebarPendingShownOk}, sideDec=${sidebarDeclinedOk}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

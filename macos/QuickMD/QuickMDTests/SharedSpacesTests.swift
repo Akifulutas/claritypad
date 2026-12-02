@@ -3588,6 +3588,636 @@ final class SharedSpacesTests: XCTestCase {
         }
     }
 
+    // =========================================================================
+    // MARK: - 9. UX-3 Tests (Invite Classifier, Silent Share, Request-Access & Clipboard)
+    // =========================================================================
+
+    @MainActor
+    func testUX3InviteClassifierProfileAndEmailLookupWithMailtoFallback() async throws {
+        // 1. SpaceInviteClassifier.classify & username/requester validation
+        XCTAssertEqual(SpaceInviteClassifier.classify(""), .empty)
+        XCTAssertEqual(SpaceInviteClassifier.classify("   \n\t "), .empty)
+        XCTAssertEqual(SpaceInviteClassifier.classify("@"), .empty)
+        XCTAssertEqual(SpaceInviteClassifier.classify("@octo-cat"), .username("octo-cat"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("octo-cat"), .username("octo-cat"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("ali@example.com"), .email("ali@example.com"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("  ayse.yilmaz+med@uni.edu.tr  "), .email("ayse.yilmaz+med@uni.edu.tr"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("user@localhost"), .username("user@localhost"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("user@.bad.com"), .username("user@.bad.com"))
+        XCTAssertEqual(SpaceInviteClassifier.classify("foo bar@example.com"), .username("foo bar@example.com"))
+
+        XCTAssertTrue(SpaceInviteClassifier.isValidGitHubUsername("a"))
+        XCTAssertTrue(SpaceInviteClassifier.isValidGitHubUsername("octo-cat-99"))
+        XCTAssertFalse(SpaceInviteClassifier.isValidGitHubUsername("-leading"))
+        XCTAssertFalse(SpaceInviteClassifier.isValidGitHubUsername("trailing-"))
+        XCTAssertFalse(SpaceInviteClassifier.isValidGitHubUsername("bad_underscore"))
+        XCTAssertFalse(SpaceInviteClassifier.isValidGitHubUsername("bad/slash"))
+        XCTAssertFalse(SpaceInviteClassifier.isValidGitHubUsername(String(repeating: "a", count: 40)))
+
+        XCTAssertEqual(SpaceInviteClassifier.sanitizeAccessRequester("@Ayse-1"), "Ayse-1")
+        XCTAssertEqual(SpaceInviteClassifier.sanitizeAccessRequester("ali"), "ali")
+        XCTAssertNil(SpaceInviteClassifier.sanitizeAccessRequester("../evil"))
+        XCTAssertNil(SpaceInviteClassifier.sanitizeAccessRequester("-bad"))
+
+        // 2. Mocked live profile lookup & public email search (0/1/2+ matches)
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "ux3-lookup") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/users/ali"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 202,
+                    "login": "ali",
+                    "name": "Ali Demir",
+                    "avatar_url": "https://avatars.githubusercontent.com/u/202?v=4",
+                ])
+            case ("GET", "/users/ghost-nobody"):
+                return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+            case ("GET", "/search/users"):
+                let query = URLComponents(url: req.url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "q" })?.value ?? ""
+                if query.contains("unique@example.com") {
+                    return mockJSONResponse(url: req.url, json: [
+                        "total_count": 1,
+                        "items": [[
+                            "id": 303,
+                            "login": "selin",
+                            "name": "",
+                            "avatar_url": "https://avatars.githubusercontent.com/u/303?v=4",
+                        ]],
+                    ])
+                } else if query.contains("ambiguous@example.com") {
+                    return mockJSONResponse(url: req.url, json: [
+                        "total_count": 2,
+                        "items": [
+                            ["id": 10, "login": "one", "name": "One", "avatar_url": ""],
+                            ["id": 11, "login": "two", "name": "Two", "avatar_url": ""],
+                        ],
+                    ])
+                } else {
+                    return mockJSONResponse(url: req.url, json: [
+                        "total_count": 0,
+                        "items": [],
+                    ])
+                }
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let ali = try await store.lookupGitHubUser(username: "@ali")
+        XCTAssertEqual(ali?.login, "ali")
+        XCTAssertEqual(ali?.handle, "@ali")
+        XCTAssertEqual(ali?.displayLabel, "Ali Demir")
+        XCTAssertEqual(ali?.avatarNSURL?.absoluteString, "https://avatars.githubusercontent.com/u/202?v=4")
+
+        let missing = try await store.lookupGitHubUser(username: "ghost-nobody")
+        XCTAssertNil(missing)
+
+        let requestsBeforeInvalid = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID).count
+        let invalid = try await store.lookupGitHubUser(username: "not a valid/handle")
+        XCTAssertNil(invalid)
+        XCTAssertEqual(
+            MockSharedSpacesURLProtocol.recordedRequests(for: sessionID).count,
+            requestsBeforeInvalid,
+            "Invalid GitHub usernames must be rejected client-side with zero network calls"
+        )
+
+        let uniqueEmail = try await store.lookupGitHubUserByEmail("unique@example.com")
+        if case .uniqueMatch(let matched) = uniqueEmail {
+            XCTAssertEqual(matched.login, "selin")
+            XCTAssertEqual(matched.displayLabel, "selin", "Empty name falls back cleanly to login")
+        } else {
+            XCTFail("Expected unique email match")
+        }
+
+        let ambiguousEmail = try await store.lookupGitHubUserByEmail("ambiguous@example.com")
+        XCTAssertEqual(ambiguousEmail, .noUniqueMatch(email: "ambiguous@example.com"))
+
+        let missingEmail = try await store.lookupGitHubUserByEmail("private@example.com")
+        XCTAssertEqual(missingEmail, .noUniqueMatch(email: "private@example.com"))
+
+        let requests = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID)
+        XCTAssertTrue(requests.contains(where: {
+            $0.url.path == "/search/users" && ($0.url.query ?? "").contains("in:email")
+        }))
+
+        // 3. Localized invite text & mailto: fallback across EN/TR/DE (zero Git jargon)
+        let folder = store.createFolder(name: "Neurology")
+        let shareURL = "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neurology"
+        for lang in AppLanguage.allCases {
+            let inviteMsg = SpaceTemplates.localizedShareInviteMessage(
+                folderName: folder.name,
+                url: shareURL,
+                language: lang
+            )
+            XCTAssertTrue(inviteMsg.contains("Neurology"))
+            XCTAssertTrue(inviteMsg.contains(shareURL))
+            XCTAssertTrue(inviteMsg.localizedCaseInsensitiveContains("GitHub"))
+            for forbidden in ["commit", "push", "pull", "branch", "merge", "repository", "fork", "token", "SHA"] {
+                XCTAssertFalse(inviteMsg.localizedCaseInsensitiveContains(forbidden), "Unexpected jargon '\(forbidden)' in \(lang) invite message")
+            }
+
+            let mailto = try XCTUnwrap(SpaceInviteClassifier.mailtoInviteURL(
+                email: "friend@example.com",
+                folderName: folder.name,
+                inviteURL: shareURL,
+                language: lang
+            ))
+            XCTAssertEqual(mailto.scheme, "mailto")
+            XCTAssertTrue(mailto.absoluteString.contains("mailto:friend@example.com"))
+            let comps = URLComponents(url: mailto, resolvingAgainstBaseURL: false)
+            let subject = comps?.queryItems?.first(where: { $0.name == "subject" })?.value ?? ""
+            let body = comps?.queryItems?.first(where: { $0.name == "body" })?.value ?? ""
+            XCTAssertTrue(subject.contains("Neurology"))
+            XCTAssertTrue(body.contains(shareURL))
+
+            let reqMsg = SpaceTemplates.localizedRequestAccessMessage(
+                owner: "Akifulutas",
+                folderName: folder.name,
+                requestURL: "\(shareURL)&request=@levent",
+                language: lang
+            )
+            XCTAssertTrue(reqMsg.contains("Akifulutas"))
+            XCTAssertTrue(reqMsg.contains("&request=@levent"))
+        }
+
+        // Attached folder exposes localizedShareInviteMessage(folderId:)
+        var mutableStore = store
+        mutableStore = try attachSharedSpaceMetadata(
+            store: mutableStore,
+            folderId: folder.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "neurology", role: .owner, visibility: .private)
+        )
+        let attachedInvite = try XCTUnwrap(mutableStore.localizedShareInviteMessage(folderId: folder.id, language: .turkish))
+        XCTAssertTrue(attachedInvite.contains("#space=gh:Akifulutas/neurology"))
+        XCTAssertTrue(attachedInvite.contains("Okumak için hesap gerekmez"))
+    }
+
+    @MainActor
+    func testUX3SilentShareDefaultsRequestAccessHandshakeInvitationsAndClipboardDetector() async throws {
+        let suiteName = "ClarityPadTests.UX3.\(UUID().uuidString)"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        let previousLang = ClarityL10n.shared.language
+        ClarityL10n.shared.language = .german
+        defer { ClarityL10n.shared.language = previousLang }
+
+        let invitedRequesters = LockedBox<[String]>([])
+        let declinedInvitationIDs = LockedBox<[Int]>([])
+        let acceptedInvitationIDs = LockedBox<[Int]>([])
+        let friendMode = LockedBox(false)
+        let friendRequestedAccepted = LockedBox(false)
+
+        let (initialOwnerStore, _, sessionID, rootURL) = try makeMockStore(
+            subDirectory: "ux3-owner",
+            defaults: isolatedDefaults
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("POST", "/user/repos"):
+                let body = req.jsonObject() ?? [:]
+                XCTAssertEqual(body["name"] as? String, "anatomie-kurs")
+                XCTAssertEqual(body["private"] as? Bool, true, "Silent share must default to private visibility")
+                return mockJSONResponse(url: req.url, status: 201, json: [
+                    "id": 8801,
+                    "name": "anatomie-kurs",
+                    "full_name": "Akifulutas/anatomie-kurs",
+                    "owner": ["login": "Akifulutas"],
+                    "private": true,
+                    "default_branch": "main",
+                    "description": "ClarityPad Shared Folder: Anatomie Kurs",
+                    "permissions": ["admin": true, "maintain": true, "push": true, "pull": true],
+                ])
+            case ("PUT", "/repos/Akifulutas/anatomie-kurs/topics"):
+                return mockJSONResponse(url: req.url, json: ["names": ["claritypad-space"]])
+            case ("GET", "/repos/Akifulutas/anatomie-kurs/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "anat_init_0"]])
+            case ("GET", "/repos/Akifulutas/anatomie-kurs/git/commits/anat_init_0"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "anat_init_0",
+                    "message": "Init",
+                    "tree": ["sha": "anat_tree_0"],
+                ])
+            case ("POST", "/repos/Akifulutas/anatomie-kurs/git/trees"):
+                let body = req.jsonObject() ?? [:]
+                let items = (body["tree"] as? [[String: Any]]) ?? []
+                if let spaceJSONItem = items.first(where: { ($0["path"] as? String) == ".claritypad/space.json" }),
+                   let spaceJSONText = spaceJSONItem["content"] as? String {
+                    XCTAssertTrue(spaceJSONText.contains("\"language\" : \"de\"") || spaceJSONText.contains("\"language\":\"de\""),
+                                  "Silent share must inherit app language (.german -> de)")
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "anat_tree_1"])
+            case ("POST", "/repos/Akifulutas/anatomie-kurs/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "anat_commit_1"])
+            case ("PATCH", "/repos/Akifulutas/anatomie-kurs/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "anat_commit_1"]])
+            case ("GET", "/users/ali"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 901,
+                    "login": "ali",
+                    "name": "Ali Can",
+                    "avatar_url": "https://avatars.githubusercontent.com/u/901?v=4",
+                ])
+            case ("GET", "/users/selin"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 902,
+                    "login": "selin",
+                    "name": "Selin Kaya",
+                    "avatar_url": "https://avatars.githubusercontent.com/u/902?v=4",
+                ])
+            case ("GET", "/users/nonexistent-handle"):
+                return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+            case ("PUT", "/repos/Akifulutas/anatomie-kurs/collaborators/ali"):
+                invitedRequesters.withLock { $0.append("ali") }
+                return mockJSONResponse(url: req.url, status: 201, json: ["id": 9901])
+            case ("GET", "/repos/Akifulutas/anatomie-kurs/collaborators"):
+                return mockJSONResponse(url: req.url, json: [
+                    ["id": 1, "login": "Akifulutas", "permissions": ["admin": true, "maintain": true, "push": true, "pull": true]],
+                ])
+            case ("GET", "/repos/Akifulutas/anatomie-kurs/invitations"):
+                return mockJSONResponse(url: req.url, json: [
+                    ["id": 9901, "invitee": ["id": 901, "login": "ali"], "created_at": "2026-12-02T12:00:00Z"],
+                ])
+            case ("GET", "/user/repository_invitations"):
+                if friendMode.current {
+                    var list: [[String: Any]] = [[
+                        "id": 8802,
+                        "repository": ["name": "optional-notes", "owner": ["login": "prof-smith"]],
+                        "inviter": ["login": "prof-smith"],
+                        "permissions": "write",
+                        "created_at": "2026-12-02T12:00:00Z",
+                    ]]
+                    if !friendRequestedAccepted.current {
+                        list.append([
+                            "id": 8801,
+                            "repository": ["name": "biochem-lab", "owner": ["login": "owner-ayse"]],
+                            "inviter": ["login": "owner-ayse"],
+                            "permissions": "write",
+                            "created_at": "2026-12-02T12:05:00Z",
+                        ])
+                    }
+                    return mockJSONResponse(url: req.url, json: list)
+                }
+                return mockJSONResponse(url: req.url, json: [])
+            case ("PATCH", "/user/repository_invitations/8801"):
+                acceptedInvitationIDs.withLock { $0.append(8801) }
+                friendRequestedAccepted.withLock { $0 = true }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("DELETE", "/user/repository_invitations/8802"):
+                declinedInvitationIDs.withLock { $0.append(8802) }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("GET", "/repos/owner-ayse/biochem-lab"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 551,
+                    "name": "biochem-lab",
+                    "full_name": "owner-ayse/biochem-lab",
+                    "owner": ["login": "owner-ayse"],
+                    "private": true,
+                    "default_branch": "main",
+                    "permissions": ["admin": false, "maintain": false, "push": true, "pull": true],
+                ])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "bio_head_1"]])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/commits/bio_head_1"):
+                return mockJSONResponse(url: req.url, json: ["sha": "bio_head_1", "message": "Init", "tree": ["sha": "bio_tree_1"]])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/trees/bio_tree_1"):
+                return mockJSONResponse(url: req.url, json: ["tree": []])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        // 1. Silent Share defaults & hasShownFirstShareNotice persistence
+        XCTAssertFalse(initialOwnerStore.hasShownFirstShareNotice)
+        let localFolder = initialOwnerStore.createFolder(name: "Anatomie Kurs")
+        _ = initialOwnerStore.createNote(in: localFolder.id, title: "Synapsen", content: "# Synapsen\n\nAcetylcholin.")
+
+        let sharedFolder = try await initialOwnerStore.shareFolderAsSpace(folderId: localFolder.id)
+        XCTAssertEqual(sharedFolder.name, "Anatomie Kurs")
+        XCTAssertEqual(sharedFolder.sharedSpace?.visibility, .private)
+        XCTAssertEqual(sharedFolder.sharedSpace?.language, "de")
+        XCTAssertTrue(initialOwnerStore.hasShownFirstShareNotice)
+
+        // Reload fresh store sharing same root & defaults -> hasShownFirstShareNotice persists
+        let reloadedOwnerStore = LibraryStore(
+            rootURL: rootURL,
+            preloadActiveNote: true,
+            spaceSyncEngine: initialOwnerStore.spaceSyncEngine
+        )
+        XCTAssertTrue(reloadedOwnerStore.hasShownFirstShareNotice)
+
+        // 2. Request-Access URL parsing & injection defense
+        let webReqTarget = try XCTUnwrap(SpaceJoinTarget.parse("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/anatomie-kurs&request=@ali"))
+        XCTAssertEqual(webReqTarget.owner, "Akifulutas")
+        XCTAssertEqual(webReqTarget.repo, "anatomie-kurs")
+        XCTAssertEqual(webReqTarget.requesterLogin, "ali")
+        XCTAssertEqual(webReqTarget.webRequestAccessURLString(requesterLogin: "@ali"),
+                       "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/anatomie-kurs&request=@ali")
+        XCTAssertEqual(webReqTarget.macRequestAccessURLString(requesterLogin: "ali"),
+                       "claritypad://space/gh/Akifulutas/anatomie-kurs?request=@ali")
+
+        let macReqTarget = try XCTUnwrap(SpaceJoinTarget.parse("claritypad2://space/gh/Akifulutas/anatomie-kurs?note=synapsen.md&request=@ali"))
+        XCTAssertEqual(macReqTarget.notePath, "synapsen.md")
+        XCTAssertEqual(macReqTarget.requesterLogin, "ali")
+
+        let injectedReqTarget = try XCTUnwrap(SpaceJoinTarget.parse("claritypad://space/gh/Akifulutas/anatomie-kurs?request=../../evil"))
+        XCTAssertNil(injectedReqTarget.requesterLogin, "Malicious requester value must be sanitized out")
+
+        // 3. Owner receives incoming request link -> NEVER auto-invites without [Add] click!
+        var openedShareFolderIds: [String] = []
+        reloadedOwnerStore.openShareDialogHandler = { fid in
+            openedShareFolderIds.append(fid)
+        }
+        let handled = reloadedOwnerStore.handleIncomingURL(
+            URL(string: "claritypad://space/gh/Akifulutas/anatomie-kurs?request=@ali")!
+        )
+        XCTAssertTrue(handled)
+        let deadline = Date().addingTimeInterval(2.0)
+        while (reloadedOwnerStore.pendingAccessRequests[sharedFolder.id] ?? []).isEmpty && Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertEqual(openedShareFolderIds, [sharedFolder.id])
+        XCTAssertEqual(reloadedOwnerStore.pendingShareRequestFolderId, sharedFolder.id)
+        let pendingReqs = reloadedOwnerStore.pendingAccessRequests[sharedFolder.id] ?? []
+        XCTAssertEqual(pendingReqs.map(\.login), ["ali"])
+        XCTAssertEqual(pendingReqs.first?.name, "Ali Can")
+        XCTAssertTrue(invitedRequesters.current.isEmpty, "SECURITY: opening a ?request= link must NEVER auto-invite without confirmation")
+
+        // Unknown GitHub username request returns nil without polluting pendingAccessRequests
+        let unknownReq = await reloadedOwnerStore.recordIncomingAccessRequest(
+            folderId: sharedFolder.id,
+            requesterLogin: "nonexistent-handle"
+        )
+        XCTAssertNil(unknownReq)
+
+        // Owner clicking [Ignore] dismisses without calling PUT /collaborators
+        reloadedOwnerStore.ignoreAccessRequest(folderId: sharedFolder.id, requesterLogin: "ali")
+        XCTAssertNil(reloadedOwnerStore.pendingAccessRequests[sharedFolder.id])
+        XCTAssertTrue(invitedRequesters.current.isEmpty)
+
+        // Owner re-receives and clicks [Add] -> invites & clears request row
+        let recordedAgain = await reloadedOwnerStore.recordIncomingAccessRequest(
+            folderId: sharedFolder.id,
+            requesterLogin: "@ali"
+        )
+        XCTAssertNotNil(recordedAgain)
+        try await reloadedOwnerStore.acceptAccessRequest(folderId: sharedFolder.id, requesterLogin: "ali")
+        XCTAssertEqual(invitedRequesters.current, ["ali"])
+        XCTAssertNil(reloadedOwnerStore.pendingAccessRequests[sharedFolder.id])
+
+        // 4. Clipboard invite detector ignores plain "word/word", ignores self-copied, surfaces explicit invite/request
+        XCTAssertNil(LibraryStore.detectClipboardInviteTarget("Check out folder/note or 12/31 ratio"))
+        XCTAssertNil(LibraryStore.detectClipboardInviteTarget("https://github.com/apple/swift"))
+        let detectedFromChat = try XCTUnwrap(LibraryStore.detectClipboardInviteTarget(
+            "Hey, join here: https://akifulutas.github.io/claritypad/#space=gh:other-owner/class-notes — thanks!"
+        ))
+        XCTAssertEqual(detectedFromChat.owner, "other-owner")
+        XCTAssertEqual(detectedFromChat.repo, "class-notes")
+
+        let selfCopyMsg = "📚 Join: https://akifulutas.github.io/claritypad/#space=gh:other-owner/self-copied"
+        reloadedOwnerStore.noteSelfCopiedInviteText(selfCopyMsg)
+        XCTAssertNil(
+            reloadedOwnerStore.checkClipboardForInviteLink(selfCopyMsg),
+            "Self-copied invite link must not trigger incoming banner"
+        )
+
+        let incomingInviteSnippet = "Open this claritypad://space/gh/friend-owner/cardio-2026 right now!"
+        let bannerTarget = reloadedOwnerStore.checkClipboardForInviteLink(incomingInviteSnippet)
+        XCTAssertEqual(bannerTarget?.owner, "friend-owner")
+        XCTAssertEqual(bannerTarget?.repo, "cardio-2026")
+        XCTAssertEqual(reloadedOwnerStore.detectedClipboardInviteTarget?.repo, "cardio-2026")
+        // Second identical clipboard check stays deduplicated
+        XCTAssertNil(reloadedOwnerStore.checkClipboardForInviteLink(incomingInviteSnippet))
+        reloadedOwnerStore.dismissClipboardInviteBanner()
+        XCTAssertNil(reloadedOwnerStore.detectedClipboardInviteTarget)
+
+        // Clipboard request link addressed to owner's existing shared folder opens Share dialog
+        let ownerReqSnippet = "Bitte Zugriff: claritypad://space/gh/Akifulutas/anatomie-kurs?request=@ali"
+        let detectedReqBanner = reloadedOwnerStore.checkClipboardForInviteLink(ownerReqSnippet)
+        XCTAssertEqual(detectedReqBanner?.requesterLogin, "ali")
+        reloadedOwnerStore.acceptClipboardInviteBanner()
+        XCTAssertEqual(openedShareFolderIds.count, 2)
+        XCTAssertNil(reloadedOwnerStore.detectedClipboardInviteTarget)
+
+        // 5. Friend side: requestedSpaceKeys persistence + automatic acceptance of matching invitation
+        friendMode.withLock { $0 = true }
+        let friendSuite = "ClarityPadTests.UX3.Friend.\(UUID().uuidString)"
+        let friendDefaults = try XCTUnwrap(UserDefaults(suiteName: friendSuite))
+        defer { friendDefaults.removePersistentDomain(forName: friendSuite) }
+
+        let (friendInitialStore, friendEngine, friendSessionID, friendRoot) = try makeMockStore(
+            subDirectory: "ux3-friend",
+            account: GitHubAccountSession(
+                login: "ali",
+                name: "Ali Can",
+                avatarURL: "https://avatars.githubusercontent.com/u/901?v=4",
+                scopes: ["repo"],
+                isPublicOnly: false
+            ),
+            defaults: friendDefaults
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/user/repository_invitations"):
+                var list: [[String: Any]] = [[
+                    "id": 8802,
+                    "repository": ["name": "optional-notes", "owner": ["login": "prof-smith"]],
+                    "inviter": ["login": "prof-smith"],
+                    "permissions": "write",
+                    "created_at": "2026-12-02T12:00:00Z",
+                ]]
+                if !friendRequestedAccepted.current {
+                    list.append([
+                        "id": 8801,
+                        "repository": ["name": "biochem-lab", "owner": ["login": "owner-ayse"]],
+                        "inviter": ["login": "owner-ayse"],
+                        "permissions": "write",
+                        "created_at": "2026-12-02T12:05:00Z",
+                    ])
+                }
+                return mockJSONResponse(url: req.url, json: list)
+            case ("PATCH", "/user/repository_invitations/8801"):
+                acceptedInvitationIDs.withLock { $0.append(8801) }
+                friendRequestedAccepted.withLock { $0 = true }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("DELETE", "/user/repository_invitations/8802"):
+                declinedInvitationIDs.withLock { $0.append(8802) }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("GET", "/repos/owner-ayse/biochem-lab"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 551,
+                    "name": "biochem-lab",
+                    "full_name": "owner-ayse/biochem-lab",
+                    "owner": ["login": "owner-ayse"],
+                    "private": true,
+                    "default_branch": "main",
+                    "permissions": ["admin": false, "maintain": false, "push": true, "pull": true],
+                ])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "bio_head_1"]])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/commits/bio_head_1"):
+                return mockJSONResponse(url: req.url, json: ["sha": "bio_head_1", "message": "Init", "tree": ["sha": "bio_tree_1"]])
+            case ("GET", "/repos/owner-ayse/biochem-lab/git/trees/bio_tree_1"):
+                return mockJSONResponse(url: req.url, json: ["tree": []])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(friendSessionID) }
+
+        friendInitialStore.markAccessRequested(owner: "Owner-Ayse", repo: "Biochem-Lab")
+        XCTAssertTrue(friendInitialStore.hasRequestedAccess(owner: "owner-ayse", repo: "biochem-lab"))
+
+        // Reload friend store -> requestedSpaceKeys survives relaunch
+        let friendStore = LibraryStore(rootURL: friendRoot, preloadActiveNote: true, spaceSyncEngine: friendEngine)
+        XCTAssertTrue(friendStore.hasRequestedAccess(owner: "owner-ayse", repo: "biochem-lab"))
+
+        let remainingInvites = await friendStore.refreshMyPendingInvitations(autoAcceptRequested: true)
+        XCTAssertEqual(acceptedInvitationIDs.current, [8801])
+        XCTAssertFalse(friendStore.hasRequestedAccess(owner: "owner-ayse", repo: "biochem-lab"))
+        XCTAssertNotNil(friendStore.lastAutoJoinedFolderId)
+        XCTAssertTrue(friendStore.index.folders.contains {
+            $0.id == friendStore.lastAutoJoinedFolderId && $0.sharedSpace?.repo == "biochem-lab"
+        })
+        XCTAssertEqual(remainingInvites.map(\.id), [8802])
+        XCTAssertEqual(friendStore.myPendingInvitations.map(\.id), [8802])
+
+        // Declining unrelated sidebar invitation removes it cleanly
+        let optionalInvite = try XCTUnwrap(friendStore.myPendingInvitations.first)
+        try await friendStore.declinePendingInvitation(optionalInvite)
+        XCTAssertEqual(declinedInvitationIDs.current, [8802])
+        XCTAssertTrue(friendStore.myPendingInvitations.isEmpty)
+    }
+
+    @MainActor
+    func testUX3SingleShareDialogToolbarButtonInvitationsAndLocalization() throws {
+        let viewsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD/Views")
+
+        let shareSheetSource = try String(contentsOf: viewsDir.appendingPathComponent("ShareSpaceSheet.swift"), encoding: .utf8)
+        let workspaceSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryWorkspaceView.swift"), encoding: .utf8)
+        let joinViewSource = try String(contentsOf: viewsDir.appendingPathComponent("JoinSpaceView.swift"), encoding: .utf8)
+        let foldersViewSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"), encoding: .utf8)
+        let suggestionViewSource = try String(contentsOf: viewsDir.appendingPathComponent("SuggestionReviewView.swift"), encoding: .utf8)
+
+        // 1. Single Share Dialog (§4.4) replaces wizard + 3-tab Manage dialog
+        XCTAssertTrue(shareSheetSource.contains("l10n.shareDialogTitle(for: folder.name)"))
+        XCTAssertTrue(shareSheetSource.contains("private func inviteBarSection(folder: LibraryFolder) -> some View"))
+        XCTAssertTrue(shareSheetSource.contains("SpaceInviteClassifier.classify(raw)"))
+        XCTAssertTrue(shareSheetSource.contains("store.lookupGitHubUser(username: username)"))
+        XCTAssertTrue(shareSheetSource.contains("store.lookupGitHubUserByEmail("))
+        XCTAssertTrue(shareSheetSource.contains("SpaceInviteClassifier.mailtoInviteURL("))
+        XCTAssertTrue(shareSheetSource.contains("private var incomingAccessRequestsSection: some View"))
+        XCTAssertTrue(shareSheetSource.contains("l10n.userAsksForAccess(request.login)"))
+        XCTAssertTrue(shareSheetSource.contains("Text(l10n[.addButton])"))
+        XCTAssertTrue(shareSheetSource.contains("Button(l10n[.ignoreButton])"))
+        XCTAssertTrue(shareSheetSource.contains("private var peopleWithAccessSection: some View"))
+        XCTAssertTrue(shareSheetSource.contains("private var generalAccessSection: some View"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.makePublicConfirmTitle]"))
+        XCTAssertTrue(shareSheetSource.contains("l10n[.publicVisibilityWarning]"))
+        XCTAssertTrue(shareSheetSource.contains("if space == nil && !store.hasShownFirstShareNotice"))
+        XCTAssertTrue(shareSheetSource.contains("DisclosureGroup(l10n[.moreOptions], isExpanded: $showMoreOptions)"))
+        XCTAssertTrue(shareSheetSource.contains("NSSharingServicePicker(items: items)"))
+        XCTAssertTrue(shareSheetSource.contains("SpaceTemplates.localizedShareInviteMessage("))
+        XCTAssertTrue(shareSheetSource.contains("store.noteSelfCopiedInviteText("))
+        XCTAssertTrue(shareSheetSource.contains("triggerSilentShare(followUp: .shareFolder)"))
+        XCTAssertFalse(shareSheetSource.contains("SpaceSettingsSheet"), "Legacy multi-tab Manage sheet must not exist in ShareSpaceSheet.swift")
+        XCTAssertFalse(shareSheetSource.contains("tabSuggestions"), "Suggestions tab was removed from Share dialog (§4.4)")
+        XCTAssertTrue(suggestionViewSource.contains("struct FolderSuggestionsSheet: View"))
+
+        // 2. Far-right Share toolbar button (§0.2, §4.1 item 5) + clipboard focus toast + Share dialog handler
+        XCTAssertTrue(workspaceSource.contains("if SharedSpacesFeatureGate.isActive, let activeNote = store.activeNote {\n                            shareToolbarButton(for: activeNote)\n                        }"))
+        XCTAssertTrue(workspaceSource.contains(".hideSharedBackgroundIfAvailable()"))
+        XCTAssertTrue(workspaceSource.contains(".accessibilityIdentifier(\"toolbar-share-button\")"))
+        XCTAssertTrue(workspaceSource.contains("ClarityToolbarShareButtonStyle("))
+        XCTAssertTrue(workspaceSource.contains("NSApplication.didBecomeActiveNotification"))
+        XCTAssertTrue(workspaceSource.contains("store.checkClipboardForInviteLink()"))
+        XCTAssertTrue(workspaceSource.contains("if let clipboardTarget = store.detectedClipboardInviteTarget"))
+        XCTAssertTrue(workspaceSource.contains("store.acceptClipboardInviteBanner()"))
+        XCTAssertTrue(workspaceSource.contains("store.openShareDialogHandler = { folderId in"))
+        XCTAssertTrue(workspaceSource.contains("FolderSuggestionsSheet(folderId: folderId"))
+
+        // 3. Join view Request-access handshake (§5.3-C)
+        XCTAssertTrue(joinViewSource.contains("l10n.needAccessToFolder(preview.displayName)"))
+        XCTAssertTrue(joinViewSource.contains("SpaceTemplates.localizedRequestAccessMessage("))
+        XCTAssertTrue(joinViewSource.contains("store.markAccessRequested(owner: preview.target.owner, repo: preview.target.repo)"))
+        XCTAssertTrue(joinViewSource.contains("store.startPendingInvitationPolling()"))
+        XCTAssertTrue(joinViewSource.contains("l10n[.requestAccessWaitingNote]"))
+        XCTAssertTrue(joinViewSource.contains("l10n[.signInWithAnotherAccount]"))
+        XCTAssertTrue(joinViewSource.contains("l10n[.youreInToast]"))
+        XCTAssertTrue(joinViewSource.contains("l10n[.declineInvitation]"))
+
+        // 4. Sidebar Pending Invitations + Zero "Delete Folder" on shared folders
+        XCTAssertTrue(foldersViewSource.contains("ForEach(pendingInvitations) { invitation in"))
+        XCTAssertTrue(foldersViewSource.contains("private struct PendingInvitationRowView: View"))
+        XCTAssertTrue(foldersViewSource.contains("l10n.sidebarInvitationTitle(folderName: invitation.repo, owner: invitation.inviterLogin)"))
+        XCTAssertTrue(foldersViewSource.contains("if !isSharedVisible && canDelete && isHovered && !isRenaming"))
+        if let ctxStart = foldersViewSource.range(of: ".contextMenu {"),
+           let ctxElse = foldersViewSource.range(of: "} else {\n                // §4.5 Local folder context menu", range: ctxStart.upperBound..<foldersViewSource.endIndex) {
+            let sharedMenuBlock = String(foldersViewSource[ctxStart.lowerBound..<ctxElse.lowerBound])
+            XCTAssertFalse(sharedMenuBlock.contains("l10n[.deleteFolder]"), "Shared folder context menu must never render Delete Folder")
+            XCTAssertFalse(sharedMenuBlock.contains("action: onDelete"), "Shared folder context menu must never wire Delete Folder action")
+        } else {
+            XCTFail("Expected split contextMenu for shared vs local folders in LibraryFoldersColumnView.swift")
+        }
+
+        // 5. All UX-3 localization keys & helpers across EN / TR / DE (zero Git jargon, zero legacy nouns)
+        let ux3Keys: [ClarityL10n.Key] = [
+            .moreOptions,
+            .makePublicConfirmTitle,
+            .makePublicConfirmButton,
+            .linkCopiedWhatsAppToast,
+            .sendLinkByEmail,
+            .addButton,
+            .ignoreButton,
+            .requestAccessWaitingNote,
+            .youreInToast,
+            .signInWithAnotherAccount,
+            .declineInvitation,
+            .shareViaPrompt,
+            .lookupChecking,
+        ]
+        let previousLang = ClarityL10n.shared.language
+        defer { ClarityL10n.shared.language = previousLang }
+
+        let forbiddenRegex = try NSRegularExpression(
+            pattern: #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|repository|repositories|fork|forks|forked|token|tokens|relay|sha|sha1|ortak\s+alan|geteilter\s+bereich|space|spaces)\b"#,
+            options: [.caseInsensitive]
+        )
+        for lang in AppLanguage.allCases {
+            ClarityL10n.shared.language = lang
+            let l10n = ClarityL10n.shared
+            var samples = ux3Keys.map { ClarityL10n.string(for: $0, language: lang) }
+            samples.append(contentsOf: [
+                l10n.shareDialogTitle(for: "Anatomy"),
+                l10n.shareDialogYouLabel("akif"),
+                l10n.isThisGitHubUser("ali"),
+                l10n.emailInviteNoMatchNotice("ali@example.com"),
+                l10n.userNotFoundHint("ghost"),
+                l10n.userAsksForAccess("ali"),
+                l10n.needAccessToFolder("Anatomy"),
+                l10n.sidebarInvitationTitle(folderName: "Anatomy", owner: "akif"),
+                l10n.openClipboardInvitePrompt("Anatomy"),
+                l10n.shareViaInviteMessage(folderName: "Anatomy", link: "https://example.invalid/notes"),
+                l10n.accessRequestShareMessage(owner: "@akif", folderName: "Anatomy", link: "https://example.invalid/notes"),
+            ])
+
+            for sample in samples {
+                let scrubbed = sample
+                    .replacingOccurrences(of: "https://example.invalid/notes", with: "")
+                XCTAssertFalse(scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let range = NSRange(scrubbed.startIndex..<scrubbed.endIndex, in: scrubbed)
+                if let match = forbiddenRegex.firstMatch(in: scrubbed, options: [], range: range),
+                   let swiftRange = Range(match.range, in: scrubbed) {
+                    XCTFail("Forbidden term '\(scrubbed[swiftRange])' leaked into UX-3 \(lang.rawValue) string: \(sample)")
+                }
+            }
+        }
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

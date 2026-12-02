@@ -44,6 +44,7 @@ struct LibraryWorkspaceView: View {
         case conflictCompare(SpaceConflictPair)
         case externalChanges(folderId: String)
         case suggestionReview(folderId: String, suggestion: SpaceSuggestion)
+        case folderSuggestions(folderId: String)
         case copyForAI(folderId: String, noteIds: [String]?)
 
         var id: String {
@@ -54,6 +55,7 @@ struct LibraryWorkspaceView: View {
             case .conflictCompare(let pair): return "conflict:\(pair.id)"
             case .externalChanges(let fid): return "external:\(fid)"
             case .suggestionReview(let fid, let sug): return "suggestion:\(fid):\(sug.id)"
+            case .folderSuggestions(let fid): return "suggestions-list:\(fid)"
             case .copyForAI(let fid, let nids): return "copyai:\(fid):\(nids?.joined(separator: ",") ?? "all")"
             }
         }
@@ -230,6 +232,12 @@ struct LibraryWorkspaceView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if SharedSpacesFeatureGate.isActive {
                 store.handleAppBecameActive()
+                _ = store.checkClipboardForInviteLink()
+            }
+        }
+        .onChange(of: store.lastAutoJoinedFolderId) { joinedId in
+            if joinedId != nil {
+                showToast(l10n[.youreInToast])
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
@@ -251,6 +259,8 @@ struct LibraryWorkspaceView: View {
                 ExternalChangesReviewSheet(folderId: folderId, onShowToast: { showToast($0) })
             case .suggestionReview(let folderId, let suggestion):
                 SuggestionReviewView(folderId: folderId, suggestion: suggestion, onShowToast: { showToast($0) })
+            case .folderSuggestions(let folderId):
+                FolderSuggestionsSheet(folderId: folderId, onShowToast: { showToast($0) })
             case .copyForAI(let folderId, let noteIds):
                 CopyForAISheet(folderId: folderId, noteIds: noteIds, onShowToast: { showToast($0) })
             }
@@ -360,7 +370,12 @@ struct LibraryWorkspaceView: View {
                                 openShareDialog(for: folderId)
                             },
                             onReviewSuggestions: { folderId in
-                                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .suggestions)
+                                let cached = store.spaceSuggestions[folderId] ?? []
+                                if cached.count == 1, let single = cached.first {
+                                    activeSpaceSheet = .suggestionReview(folderId: folderId, suggestion: single)
+                                } else {
+                                    activeSpaceSheet = .folderSuggestions(folderId: folderId)
+                                }
                             },
                             onSyncSpace: { folderId in
                                 syncSpaceNow(folderId: folderId)
@@ -395,6 +410,26 @@ struct LibraryWorkspaceView: View {
                             },
                             onJoinSpace: {
                                 activeSpaceSheet = .joinSpacePrompt
+                            },
+                            pendingInvitations: store.myPendingInvitations,
+                            onAcceptInvitation: { invitation in
+                                Task {
+                                    do {
+                                        _ = try await store.acceptPendingInvitation(invitation)
+                                        showToast(l10n[.youreInToast])
+                                    } catch {
+                                        showToast(error.localizedDescription)
+                                    }
+                                }
+                            },
+                            onDeclineInvitation: { invitation in
+                                Task {
+                                    do {
+                                        try await store.declinePendingInvitation(invitation)
+                                    } catch {
+                                        showToast(error.localizedDescription)
+                                    }
+                                }
                             },
                             githubAccount: store.githubAccountSession,
                             onSignIn: {
@@ -663,6 +698,9 @@ struct LibraryWorkspaceView: View {
     }
 
     private func wirePendingAuthActionHandler() {
+        store.openShareDialogHandler = { folderId in
+            activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+        }
         store.pendingAuthActionHandler = { action in
             switch action {
             case .share(let folderId):
@@ -686,10 +724,6 @@ struct LibraryWorkspaceView: View {
     }
 
     private func openShareDialog(for folderId: String) {
-        if store.sharedSpace(forFolderId: folderId) == nil && !store.isSignedInToGitHub {
-            store.requestSignIn(for: .share(folderId: folderId))
-            return
-        }
         activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
     }
 
@@ -829,6 +863,10 @@ struct LibraryWorkspaceView: View {
                         .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showOutline, size: 36))
                         .help(l10n[.contentsOutlineHelp])
                         .accessibilityLabel(l10n[.toggleOutline])
+
+                        if SharedSpacesFeatureGate.isActive, let activeNote = store.activeNote {
+                            shareToolbarButton(for: activeNote)
+                        }
                     }
                     .frame(height: 36)
                 }
@@ -915,6 +953,27 @@ struct LibraryWorkspaceView: View {
         .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
         .help(l10n[.newNoteShortcutHelp])
         .accessibilityLabel(l10n[.newNote])
+    }
+
+    private func shareToolbarButton(for note: LibraryNote) -> some View {
+        let isShared = store.sharedSpace(forFolderId: note.folderId) != nil
+        let folderName = store.index.folders.first(where: { $0.id == note.folderId })?.name ?? l10n[.space]
+
+        return Button {
+            activeSpaceSheet = .shareSpace(folderId: note.folderId, tab: .link)
+        } label: {
+            Text(l10n[.createSpace])
+                .font(.system(size: 12.5, weight: .semibold))
+        }
+        .buttonStyle(
+            ClarityToolbarShareButtonStyle(
+                palette: palette,
+                isShared: isShared
+            )
+        )
+        .help(l10n.shareDialogTitle(for: folderName))
+        .accessibilityLabel(l10n[.createSpace])
+        .accessibilityIdentifier("toolbar-share-button")
     }
 
     private var notesToolbarTitle: some View {
@@ -1433,6 +1492,47 @@ struct LibraryWorkspaceView: View {
 
     @ViewBuilder
     private var sharedSpaceContextualBanners: some View {
+        // 0. Window-focus clipboard invite prompt (§4.2)
+        if let clipboardTarget = store.detectedClipboardInviteTarget {
+            let folderLabel = store.index.folders.first(where: {
+                $0.sharedSpace?.owner.caseInsensitiveCompare(clipboardTarget.owner) == .orderedSame
+                    && $0.sharedSpace?.repo.caseInsensitiveCompare(clipboardTarget.repo) == .orderedSame
+            })?.name ?? clipboardTarget.repo
+
+            HStack(spacing: 10) {
+                Image(systemName: "link.badge.plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.folderBlue)
+
+                Text(l10n.openClipboardInvitePrompt(folderLabel))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+
+                Button(l10n[.joinSpaceInspect]) {
+                    store.acceptClipboardInviteBanner()
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+
+                Button {
+                    store.dismissClipboardInviteBanner()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.glassSurfaceRaised, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(palette.accentBorder, lineWidth: 0.75)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+        }
+
         // 1. External changes banner (§6.5)
         if let activeFolder = store.activeFolder {
             let extChanges = store.externalChanges(forFolderId: activeFolder.id)
@@ -1598,14 +1698,17 @@ struct LibraryWorkspaceView: View {
 
     private func copySpaceLink(folderId: String) {
         guard let space = store.sharedSpace(forFolderId: folderId) else { return }
+        store.noteSelfCopiedInviteText(space.webShareURLString)
         _ = DocumentClipboard.write(plain: space.webShareURLString, rtf: nil)
-        showToast(l10n[.linkCopied])
+        showToast(l10n[.linkCopiedWhatsAppToast])
     }
 
     private func copyNoteLink(_ note: LibraryNote) {
         guard let space = store.sharedSpace(forNoteId: note.id),
               let path = note.remote?.path else { return }
-        _ = DocumentClipboard.write(plain: space.noteWebShareURLString(for: path), rtf: nil)
+        let link = space.noteWebShareURLString(for: path)
+        store.noteSelfCopiedInviteText(link)
+        _ = DocumentClipboard.write(plain: link, rtf: nil)
         showToast(l10n[.linkCopied])
     }
 
@@ -1901,5 +2004,33 @@ private struct StopSharingConfirmationSheet: View {
         .padding(20)
         .frame(width: 440)
         .background(palette.canvas)
+    }
+}
+
+/// §0.2 / §4.1 item 5 toolbar Share button style: filled cerulean on shared notes, outlined on local notes.
+private struct ClarityToolbarShareButtonStyle: ButtonStyle {
+    let palette: ClarityGlassPalette
+    let isShared: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isShared ? Color.white : palette.textPrimary)
+            .padding(.horizontal, 13)
+            .frame(height: 32)
+            .background(backgroundColor(pressed: configuration.isPressed), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(isShared ? palette.accentBorder : palette.borderStrong, lineWidth: isShared ? 0.75 : 1.0)
+            }
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+
+    private func backgroundColor(pressed: Bool) -> Color {
+        if isShared {
+            return pressed ? palette.accentHover : palette.accent
+        }
+        return pressed ? palette.glassSurfaceRaised : Color.clear
     }
 }

@@ -518,6 +518,19 @@ final class ClarityL10n: ObservableObject {
         case openGitHubPageAgain
         case getNewCode
         case manageOnGitHub
+        case moreOptions
+        case makePublicConfirmTitle
+        case makePublicConfirmButton
+        case linkCopiedWhatsAppToast
+        case sendLinkByEmail
+        case addButton
+        case ignoreButton
+        case requestAccessWaitingNote
+        case youreInToast
+        case signInWithAnotherAccount
+        case declineInvitation
+        case shareViaPrompt
+        case lookupChecking
     }
 
     private struct Translations {
@@ -1137,6 +1150,108 @@ final class ClarityL10n: ObservableObject {
             return "\"\(folderName)\" klasörü özel yapılıp diğer herkes kaldırılsın mı? Notlarınız GitHub hesabınızda ve bu cihazda kalır."
         case .german:
             return "\u{201E}\(folderName)\u{201C} privat machen und alle anderen entfernen? Deine Notizen bleiben in deinem GitHub-Konto und auf diesem Gerät."
+        }
+    }
+
+    /// §4.4 Current user suffix inside People with access
+    func shareDialogYouLabel(_ displayName: String) -> String {
+        switch language {
+        case .english: return "\(displayName) (you)"
+        case .turkish: return "\(displayName) (siz)"
+        case .german: return "\(displayName) (Sie)"
+        }
+    }
+
+    /// §5.3-B Single GitHub user match for e-mail search
+    func isThisGitHubUser(_ login: String) -> String {
+        switch language {
+        case .english: return "Is this @\(login)?"
+        case .turkish: return "Bu @\(login) mi?"
+        case .german: return "Ist das @\(login)?"
+        }
+    }
+
+    /// §5.3-B E-mail fallback notice (never claims GitHub emailed the person)
+    func emailInviteNoMatchNotice(_ email: String) -> String {
+        switch language {
+        case .english:
+            return "We'll send \(email) a link. When they open it, they can request access."
+        case .turkish:
+            return "\(email) adresine bir bağlantı göndereceğiz. Bağlantıyı açtığında erişim isteyebilir."
+        case .german:
+            return "Wir senden \(email) einen Link. Beim Öffnen kann Zugriff angefordert werden."
+        }
+    }
+
+    /// §8 Plain-language username lookup not found hint
+    func userNotFoundHint(_ username: String) -> String {
+        switch language {
+        case .english:
+            return "No GitHub user called \"\(username)\". Check the spelling or invite by e-mail."
+        case .turkish:
+            return "\"\(username)\" adında bir GitHub kullanıcısı bulunamadı. Yazımı kontrol edin veya e-posta ile davet edin."
+        case .german:
+            return "Kein GitHub-Konto namens \u{201E}\(username)\u{201C} gefunden. Schreibweise prüfen oder per E-Mail einladen."
+        }
+    }
+
+    /// §5.3-C Highlighted access request row inside Share dialog
+    func userAsksForAccess(_ login: String) -> String {
+        switch language {
+        case .english: return "@\(login) asks for access"
+        case .turkish: return "@\(login) erişim istiyor"
+        case .german: return "@\(login) bittet um Zugriff"
+        }
+    }
+
+    /// §5.3-C Private folder request-access prompt title
+    func needAccessToFolder(_ folderName: String) -> String {
+        switch language {
+        case .english: return "You need access to \"\(folderName)\""
+        case .turkish: return "\"\(folderName)\" için erişime ihtiyacınız var"
+        case .german: return "Du benötigst Zugriff auf \u{201E}\(folderName)\u{201C}"
+        }
+    }
+
+    /// §4.2 Pending invitation row label in Column 1 SHARED section
+    func sidebarInvitationTitle(folderName: String, owner: String) -> String {
+        switch language {
+        case .english: return "Invitation: \(folderName) from @\(owner)"
+        case .turkish: return "Davet: @\(owner) tarafından \(folderName)"
+        case .german: return "Einladung: \(folderName) von @\(owner)"
+        }
+    }
+
+    /// §4.2 Focus clipboard invite banner prompt
+    func openClipboardInvitePrompt(_ folderLabel: String) -> String {
+        switch language {
+        case .english: return "Open invite link for \"\(folderLabel)\"?"
+        case .turkish: return "\"\(folderLabel)\" için davet bağlantısı açılsın mı?"
+        case .german: return "Einladungslink für \u{201E}\(folderLabel)\u{201C} öffnen?"
+        }
+    }
+
+    /// §4.4 Share via… localized invitation message
+    func shareViaInviteMessage(folderName: String, link: String) -> String {
+        switch language {
+        case .english:
+            return "\u{1F4DA} Join my \"\(folderName)\" notes in ClarityPad: \(link)\nReading needs no account. To edit, sign in with a free GitHub account."
+        case .turkish:
+            return "\u{1F4DA} ClarityPad'deki \"\(folderName)\" notlarıma katılın: \(link)\nOkumak için hesap gerekmez. Düzenlemek için ücretsiz bir GitHub hesabıyla giriş yapın."
+        case .german:
+            return "\u{1F4DA} Tritt meinen Notizen \u{201E}\(folderName)\u{201C} in ClarityPad bei: \(link)\nZum Lesen ist kein Konto nötig. Zum Bearbeiten kostenlos mit einem GitHub-Konto anmelden."
+        }
+    }
+
+    /// §5.3-C Handshake request message shared via Share picker / clipboard
+    func accessRequestShareMessage(owner: String, folderName: String, link: String) -> String {
+        switch language {
+        case .english:
+            return "Hi \(owner), please let me into \"\(folderName)\" on ClarityPad: \(link)"
+        case .turkish:
+            return "Merhaba \(owner), lütfen ClarityPad'de \"\(folderName)\" klasörüne beni ekle: \(link)"
+        case .german:
+            return "Hallo \(owner), bitte füge mich zu \u{201E}\(folderName)\u{201C} in ClarityPad hinzu: \(link)"
         }
     }
 
@@ -2456,6 +2571,68 @@ final class ClarityL10n: ObservableObject {
                 en: "Manage on GitHub",
                 tr: "GitHub'da yönet",
                 de: "Auf GitHub verwalten"
+            )
+        case .moreOptions:
+            return Translations(
+                en: "More options",
+                tr: "Diğer seçenekler",
+                de: "Weitere Optionen"
+            )
+        case .makePublicConfirmTitle:
+            return Translations(
+                en: "Make this folder public?",
+                tr: "Bu klasör herkese açık yapılsın mı?",
+                de: "Diesen Ordner öffentlich machen?"
+            )
+        case .makePublicConfirmButton:
+            return Translations(
+                en: "Make public",
+                tr: "Herkese açık yap",
+                de: "Öffentlich machen"
+            )
+        case .linkCopiedWhatsAppToast:
+            return Translations(
+                en: "Link copied — send it on WhatsApp or e-mail",
+                tr: "Bağlantı kopyalandı — WhatsApp veya e-posta ile gönderin",
+                de: "Link kopiert — per WhatsApp oder E-Mail senden"
+            )
+        case .sendLinkByEmail:
+            return Translations(
+                en: "Send link by e-mail",
+                tr: "Bağlantıyı e-postayla gönder",
+                de: "Link per E-Mail senden"
+            )
+        case .addButton:
+            return Translations(en: "Add", tr: "Ekle", de: "Hinzufügen")
+        case .ignoreButton:
+            return Translations(en: "Ignore", tr: "Yoksay", de: "Ignorieren")
+        case .requestAccessWaitingNote:
+            return Translations(
+                en: "Waiting for approval — we'll let you in automatically once approved.",
+                tr: "Onay bekleniyor — onaylandığında otomatik olarak katılacaksınız.",
+                de: "Warte auf Freigabe — nach der Freigabe wirst du automatisch hinzugefügt."
+            )
+        case .youreInToast:
+            return Translations(en: "You're in!", tr: "Katıldınız!", de: "Du bist dabei!")
+        case .signInWithAnotherAccount:
+            return Translations(
+                en: "Sign in with another account",
+                tr: "Başka bir hesapla giriş yap",
+                de: "Mit einem anderen Konto anmelden"
+            )
+        case .declineInvitation:
+            return Translations(en: "Decline", tr: "Reddet", de: "Ablehnen")
+        case .shareViaPrompt:
+            return Translations(
+                en: "Share invite link",
+                tr: "Davet bağlantısını paylaş",
+                de: "Einladungslink teilen"
+            )
+        case .lookupChecking:
+            return Translations(
+                en: "Checking GitHub account…",
+                tr: "GitHub hesabı kontrol ediliyor…",
+                de: "GitHub-Konto wird geprüft…"
             )
         }
     }

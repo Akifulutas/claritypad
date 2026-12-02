@@ -159,7 +159,7 @@ final class SpaceDiskManager {
     static let parentPathDefaultsKey = "ClarityPad2.SharedSpacesParentPath"
     static let suggestedFolderName = "ClarityPad Spaces"
 
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private var activeScopedParentURL: URL?
 
     /// Injectable folder chooser closure for tests (defaults to `NSOpenPanel` in directory mode).

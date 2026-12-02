@@ -665,6 +665,69 @@ actor GitHubClient {
         _ = try await apiRequest(method: "DELETE", path: path, useETag: false)
     }
 
+    /// Looks up a GitHub user profile for live `@username` validation or incoming access requests (§4.4, §5.3).
+    /// Returns `nil` when HTTP 404 (no user with that handle exists).
+    func fetchUserProfile(username: String) async throws -> GitHubUserProfile? {
+        try requireFeatureEnabled()
+        let cleaned = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "@", with: "")
+        guard SpaceInviteClassifier.isValidGitHubUsername(cleaned) else {
+            return nil
+        }
+        let path = "/users/\(encodeSegment(cleaned))"
+        do {
+            let (data, http, _) = try await apiRequest(method: "GET", path: path, useETag: true)
+            struct RawUser: Decodable {
+                let id: Int
+                let login: String
+                let name: String?
+                let avatar_url: String?
+            }
+            let decoded = try decodeJSON(RawUser.self, from: data, status: http.statusCode)
+            return GitHubUserProfile(
+                id: decoded.id,
+                login: decoded.login,
+                name: decoded.name,
+                avatarURL: decoded.avatar_url
+            )
+        } catch SharedSpaceError.notFound {
+            return nil
+        }
+    }
+
+    /// Searches GitHub by public e-mail (`GET /search/users?q={email}+in:email`) per §5.3-B.
+    /// Returns `.uniqueMatch(profile)` ONLY when exactly 1 match exists; never sends an email via GitHub.
+    func searchUserByEmail(_ email: String) async throws -> SpaceEmailLookupResult {
+        try requireFeatureEnabled()
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .email(let validEmail) = SpaceInviteClassifier.classify(trimmed) else {
+            return .noUniqueMatch(email: trimmed)
+        }
+        let path = "/search/users?q=\(encodeQueryValue(validEmail))+in:email&per_page=2"
+        let (data, http, _) = try await apiRequest(method: "GET", path: path, useETag: false)
+        struct SearchUsersPayload: Decodable {
+            struct Item: Decodable {
+                let id: Int
+                let login: String
+                let name: String?
+                let avatar_url: String?
+            }
+            let total_count: Int?
+            let items: [Item]
+        }
+        let payload = try decodeJSON(SearchUsersPayload.self, from: data, status: http.statusCode)
+        let count = payload.total_count ?? payload.items.count
+        if count == 1, payload.items.count == 1, let only = payload.items.first {
+            return .uniqueMatch(GitHubUserProfile(
+                id: only.id,
+                login: only.login,
+                name: only.name,
+                avatarURL: only.avatar_url
+            ))
+        }
+        return .noUniqueMatch(email: validEmail)
+    }
+
     // MARK: - Suggestions (Fork + Branch + PR — Phase 3)
 
     func createOrGetFork(owner: String, repo: String) async throws -> GitHubRepositoryDetail {

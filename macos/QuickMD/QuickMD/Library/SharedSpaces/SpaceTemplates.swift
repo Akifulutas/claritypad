@@ -704,4 +704,35 @@ enum SpaceTemplates {
             )
         }
     }
+
+    // MARK: - Localized Share & Request-Access Messages (§4.4, §5.3-C)
+
+    /// Localized invite message shared via Share Sheet, Messages, WhatsApp, or Mail (§4.4).
+    static func localizedShareInviteMessage(folderName: String, url: String, language: AppLanguage) -> String {
+        switch language {
+        case .english:
+            return "📚 Join my \"\(folderName)\" notes in ClarityPad: \(url)\nReading needs no account. To edit, sign in with a free GitHub account."
+        case .turkish:
+            return "📚 ClarityPad'deki \"\(folderName)\" notlarıma katıl: \(url)\nOkumak için hesap gerekmez. Düzenlemek için ücretsiz bir GitHub hesabıyla giriş yap."
+        case .german:
+            return "📚 Tritt meinen Notizen \u{201E}\(folderName)\u{201C} in ClarityPad bei: \(url)\nZum Lesen ist kein Konto nötig. Zum Bearbeiten melde dich kostenlos bei GitHub an."
+        }
+    }
+
+    /// Localized request-access message sent by a friend to the folder owner (§5.3-C).
+    static func localizedRequestAccessMessage(
+        owner: String,
+        folderName: String,
+        requestURL: String,
+        language: AppLanguage
+    ) -> String {
+        switch language {
+        case .english:
+            return "Hi \(owner), please let me into \"\(folderName)\" on ClarityPad: \(requestURL)"
+        case .turkish:
+            return "Merhaba \(owner), ClarityPad'deki \"\(folderName)\" klasörüne erişim izni verir misin: \(requestURL)"
+        case .german:
+            return "Hallo \(owner), bitte gib mir Zugriff auf \u{201E}\(folderName)\u{201C} in ClarityPad: \(requestURL)"
+        }
+    }
 }
