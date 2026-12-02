@@ -24,6 +24,7 @@ const SHORTCUT_MAP = {
   'Ctrl+B': { key: 'b', modifiers: 2 },
   'Ctrl+I': { key: 'i', modifiers: 2 },
   'Ctrl+M': { key: 'm', modifiers: 2 },
+  'Ctrl+,': { key: ',', modifiers: 2 },
   Escape: { key: 'Escape', modifiers: 0 },
   Enter: { key: 'Enter', modifiers: 0 },
   F2: { key: 'F2', modifiers: 0 },

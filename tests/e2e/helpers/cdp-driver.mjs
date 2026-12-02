@@ -529,13 +529,54 @@ export class CdpPage {
     return this.client.send(method, params, this.sessionId);
   }
 
-  async setViewport({ width, height, mobile = false, deviceScaleFactor = 1 }) {
+  async setViewport({ width, height, mobile = false, deviceScaleFactor = 1, hasTouch = undefined }) {
     await this.send('Emulation.setDeviceMetricsOverride', {
       width,
       height,
       deviceScaleFactor,
       mobile,
     });
+    if (typeof hasTouch === 'boolean') {
+      await this.setTouchEmulation(hasTouch);
+    }
+  }
+
+  async setTouchEmulation(enabled = true, maxTouchPoints = 5) {
+    const params = { enabled: Boolean(enabled) };
+    if (params.enabled) {
+      params.maxTouchPoints = Math.max(1, Number(maxTouchPoints) || 5);
+    }
+    await this.send('Emulation.setTouchEmulationEnabled', params);
+  }
+
+  async captureScreenshot({ filePath = null, format = 'png', fullPage = false } = {}) {
+    const params = { format };
+    if (fullPage) {
+      params.captureBeyondViewport = true;
+    }
+    const res = await this.send('Page.captureScreenshot', params);
+    const buf = Buffer.from(res?.data || '', 'base64');
+    if (filePath) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, buf);
+    }
+    return buf;
+  }
+
+  async tapPoint(x, y) {
+    await this.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }],
+    });
+    await this.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  }
+
+  async tapSelector(selector) {
+    const pt = await this.getBoxPoint(selector);
+    await this.tapPoint(pt.x, pt.y);
   }
 
   async emulateMedia(media) {
