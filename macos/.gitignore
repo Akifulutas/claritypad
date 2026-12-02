@@ -1,0 +1,219 @@
+# Xcode
+#
+# gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore
+
+## User settings
+xcuserdata/
+
+## compatibility with Xcode 8 and earlier (ignoring not required starting Xcode 9)
+*.xcscmblueprint
+*.xccheckout
+
+## compatibility with Xcode 3 and earlier (ignoring not required starting Xcode 4)
+build/
+DerivedData/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+
+## Obj-C/Swift specific
+*.hmap
+
+## App packaging
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+## Playgrounds
+timeline.xctimeline
+playground.xcworkspace
+
+# Swift Package Manager
+#
+# Add this line if you want to avoid checking in source code from Swift Package Manager dependencies.
+# Packages/
+# Package.pins
+# Package.resolved
+# *.xcodeproj
+#
+# Xcode automatically generates this directory with a .xcworkspacedata file and xcuserdata
+# hence it is not needed unless you have added a package configuration file to your project
+# .swiftpm
+
+.build/
+
+# CocoaPods
+#
+# We recommend against adding the Pods directory to your .gitignore. However
+# you should judge for yourself, the pros and cons are mentioned at:
+# https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control
+#
+# Pods/
+#
+# Add this line if you want to avoid checking in source code from the Xcode workspace
+# *.xcworkspace
+
+# Carthage
+#
+# Add this line if you want to avoid checking in source code from Carthage dependencies.
+# Carthage/Checkouts
+
+Carthage/Build/
+
+# Accio dependency management
+Dependencies/
+.accio/
+
+# fastlane
+#
+# It is recommended to not store the screenshots in the git repo.
+# Instead, use fastlane to re-generate the screenshots whenever they are needed.
+# For more information about the recommended setup visit:
+# https://docs.fastlane.tools/best-practices/source-control/#source-control
+
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# Code Injection
+#
+# After new code Injection tools there's a generated folder /iOSInjectionProject
+# https://github.com/johnno1962/injectionforxcode
+
+iOSInjectionProject/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Thumbnails
+._*
+
+# Files that might appear in the root of a volume
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+
+# Directories potentially created on remote AFP share
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Build products & archives
+*.app
+*.app/
+*.xcarchive
+*.xcarchive/
+*.zip
+ExportOptions.plist
+
+# Landing page (separate project)
+quickmd-landing-page-docs/
+
+# Tool configs
+.qlty/
+.tldr/
+.tldrignore
+
+# Claude Code
+.claude/
+thoughts/
+
+# Agent harness (local only — not for public repo)
+CLAUDE.md
+init.sh
+feature_list.json
+docs/progress.md
+docs/architecture.md
+docs/constraints.md
+docs/build-and-release.md
+docs/session-log.md
+docs/post-release-followup.md
+docs/roadmap.md
+docs/roadmap-*.md
+docs/archive/
+DEVELOPMENT.md
+QuickMD/AppStore-Metadata.md
+QuickMD/SCREENSHOT-PLAN.md
+QuickMD/demo-screenshot-v1.3.md
+QuickMD/Screenshots/TipJar-*.png
+PENDING-CHANGES.md
+
+# Local test fixtures (not for public repo)
+test-files/
+
+# ---------------------------------------------------------------------------
+# Defensive patterns — never let these slip in
+# ---------------------------------------------------------------------------
+
+# Editor swap / backup files
+*.swp
+*.swo
+*~
+.*.swp
+.*.swo
+
+# Backup files (created by sed -i.bak, manual saves, etc.)
+*.bak
+*.backup
+*.old
+*.tmp
+
+# Merge / patch artifacts
+*.orig
+*.rej
+
+# IDE workspace configs (per-developer, should not be shared)
+.idea/
+.vscode/
+.cursor/
+.zed/
+.zed_cache/
+*.iml
+
+# Test / coverage / profile output
+coverage/
+*.gcov
+*.gcda
+*.gcno
+*.profraw
+*.profdata
+*.lcov
+.nyc_output/
+
+# Local environment & secrets — defensive (none used in QuickMD today,
+# but in case a future feature ever pulls a key from disk)
+.env
+.env.*
+*.pem
+*.p12
+*.cer
+*.mobileprovision
+secrets/
+credentials/
+api-keys.json
+auth.json
+
+# OS junk we haven't covered above
+Thumbs.db
+desktop.ini
+.directory
+
+# Crash logs
+*.crash
+*.crashlog
+crash-*.txt

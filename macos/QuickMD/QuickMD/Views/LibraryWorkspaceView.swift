@@ -30,6 +30,31 @@ struct LibraryWorkspaceView: View {
     @State private var headings: [ToCEntry] = []
     @State private var isDropTargeted: Bool = false
     @State private var stageActions = LibraryStageActions()
+    @State private var activeSpaceSheet: ActiveSpaceSheet?
+    @State private var contributorSuggestionMessage: String = ""
+    @State private var isSendingSuggestion: Bool = false
+
+    private enum ActiveSpaceSheet: Identifiable {
+        case shareSpace(folderId: String, tab: ShareSpaceTab)
+        case joinSpacePrompt
+        case versionHistory(noteId: String)
+        case conflictCompare(SpaceConflictPair)
+        case externalChanges(folderId: String)
+        case suggestionReview(folderId: String, suggestion: SpaceSuggestion)
+        case copyForAI(folderId: String, noteIds: [String]?)
+
+        var id: String {
+            switch self {
+            case .shareSpace(let fid, let tab): return "share:\(fid):\(tab.rawValue)"
+            case .joinSpacePrompt: return "join-prompt"
+            case .versionHistory(let nid): return "history:\(nid)"
+            case .conflictCompare(let pair): return "conflict:\(pair.id)"
+            case .externalChanges(let fid): return "external:\(fid)"
+            case .suggestionReview(let fid, let sug): return "suggestion:\(fid):\(sug.id)"
+            case .copyForAI(let fid, let nids): return "copyai:\(fid):\(nids?.joined(separator: ",") ?? "all")"
+            }
+        }
+    }
 
     private let foldersColumnWidth: CGFloat = 220
     private let notesColumnWidth: CGFloat = 272
@@ -122,6 +147,38 @@ struct LibraryWorkspaceView: View {
         }
         .onAppear {
             wireSaveDestinationHandler()
+            if SharedSpacesFeatureGate.isActive {
+                store.startSharedSpacePollingIfNeeded()
+                Task { await store.refreshGitHubAccountIfSignedIn() }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if SharedSpacesFeatureGate.isActive {
+                store.handleAppBecameActive()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+            if SharedSpacesFeatureGate.isActive {
+                store.flushSharedSpacesOnBackground()
+            }
+        }
+        .sheet(item: $activeSpaceSheet) { sheet in
+            switch sheet {
+            case .shareSpace(let folderId, let tab):
+                ShareSpaceSheet(folderId: folderId, initialTab: tab, onShowToast: { showToast($0) })
+            case .joinSpacePrompt:
+                JoinSpacePromptSheet()
+            case .versionHistory(let noteId):
+                VersionHistorySheet(noteId: noteId, onShowToast: { showToast($0) })
+            case .conflictCompare(let conflict):
+                SpaceConflictCompareView(conflict: conflict, onShowToast: { showToast($0) })
+            case .externalChanges(let folderId):
+                ExternalChangesReviewSheet(folderId: folderId, onShowToast: { showToast($0) })
+            case .suggestionReview(let folderId, let suggestion):
+                SuggestionReviewView(folderId: folderId, suggestion: suggestion, onShowToast: { showToast($0) })
+            case .copyForAI(let folderId, let noteIds):
+                CopyForAISheet(folderId: folderId, noteIds: noteIds, onShowToast: { showToast($0) })
+            }
         }
         .onChange(of: store.showsFoldersColumn) { showsFolders in
             if !showsFolders && showNewFolderPrompt {
@@ -155,7 +212,36 @@ struct LibraryWorkspaceView: View {
                             onSelectFolder: { store.selectFolder($0) },
                             onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
                             onDeleteFolder: { id in _ = store.deleteFolder(id) },
-                            onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) }
+                            onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) },
+                            syncingFolderIds: store.activeSyncingFolderIds,
+                            onShareFolderAsSpace: { folderId in
+                                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+                            },
+                            onManageSpace: { folderId in
+                                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+                            },
+                            onSyncSpace: { folderId in
+                                syncSpaceNow(folderId: folderId)
+                            },
+                            onCopySpaceLink: { folderId in
+                                copySpaceLink(folderId: folderId)
+                            },
+                            onCopySpaceForAI: { folderId in
+                                activeSpaceSheet = .copyForAI(folderId: folderId, noteIds: nil)
+                            },
+                            onCopySpaceFolderPath: { folderId in
+                                copySpaceFolderPath(folderId: folderId)
+                            },
+                            onPromptsForSpace: { folderId in
+                                store.promptsForSpace(folderId: folderId)
+                            },
+                            onCopyPrompt: { prompt in
+                                _ = DocumentClipboard.write(plain: prompt.content, rtf: nil)
+                                showToast(l10n.promptCopied(l10n.spacePromptDisplayName(fileName: prompt.name)))
+                            },
+                            onJoinSpace: {
+                                activeSpaceSheet = .joinSpacePrompt
+                            }
                         )
                         .frame(width: foldersColumnWidth)
                     }
@@ -192,12 +278,32 @@ struct LibraryWorkspaceView: View {
                             onDeleteNote: { noteId in _ = store.deleteNote(noteId) },
                             onRevealNoteInFinder: { note in
                                 NSWorkspace.shared.activateFileViewerSelecting([store.noteFileURL(for: note)])
+                            },
+                            onOpenVersionHistory: { note in
+                                activeSpaceSheet = .versionHistory(noteId: note.id)
+                            },
+                            onCopyLinkToNote: { note in
+                                copyNoteLink(note)
+                            },
+                            onCopyNoteForAI: { note in
+                                activeSpaceSheet = .copyForAI(folderId: note.folderId, noteIds: [note.id])
+                            },
+                            onExportSuggestionFile: { note in
+                                exportSuggestionFile(for: note)
+                            },
+                            onCompareConflict: { note in
+                                if let pair = store.conflictPair(forNoteId: note.id) {
+                                    activeSpaceSheet = .conflictCompare(pair)
+                                }
                             }
                         )
                         .frame(width: store.showsFoldersColumn ? notesColumnWidth : notesOnlyColumnWidth)
                     }
 
-                    if store.isEmptyWorkspace {
+                    if SharedSpacesFeatureGate.isActive && (store.pendingSpaceJoinTarget != nil || store.pendingSpaceJoinPreview != nil || store.isLoadingJoinPreview) {
+                        JoinSpaceView(onShowToast: { msg in showToast(msg) })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if store.isEmptyWorkspace {
                         WorkspaceEmptyStateView(
                             palette: palette,
                             rootDisplayPath: store.rootDisplayPath,
@@ -209,6 +315,14 @@ struct LibraryWorkspaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
+                        let activeFrontmatter: SpaceFrontmatterDocument? = {
+                            guard SharedSpacesFeatureGate.isActive,
+                                  let activeNote = store.activeNote,
+                                  store.sharedSpace(forNoteId: activeNote.id) != nil else {
+                                return nil
+                            }
+                            return SpaceFrontmatterDocument.parse(store.activeContent)
+                        }()
                         LibraryEditorStageView(
                             note: store.activeNote,
                             noteURL: activeNoteURL,
@@ -237,7 +351,10 @@ struct LibraryWorkspaceView: View {
                             onHeadingsChanged: { toc in headings = toc },
                             onGraphicPreviewActiveChanged: { active in
                                 isGraphicPreviewActive = active
-                            }
+                            },
+                            hideFrontmatterInReader: activeFrontmatter != nil,
+                            frontmatterType: activeFrontmatter?.type,
+                            frontmatterStatus: activeFrontmatter?.status
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -279,6 +396,10 @@ struct LibraryWorkspaceView: View {
     @ViewBuilder
     private var bottomOverlayBanners: some View {
         VStack(spacing: 8) {
+            if SharedSpacesFeatureGate.isActive {
+                sharedSpaceContextualBanners
+            }
+
             if let progress = store.importProgress {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -430,6 +551,24 @@ struct LibraryWorkspaceView: View {
                     HStack(spacing: 8) {
                         toolbarSaveStatus
 
+                        if SharedSpacesFeatureGate.isActive,
+                           let activeNote = store.activeNote,
+                           let space = store.sharedSpace(forNoteId: activeNote.id) {
+                            Button {
+                                activeSpaceSheet = .shareSpace(folderId: activeNote.folderId, tab: .link)
+                            } label: {
+                                SpaceSyncStatusDot(
+                                    status: store.activeSyncingFolderIds.contains(activeNote.folderId) ? .syncing : space.status,
+                                    errorMessage: space.lastErrorMessage,
+                                    palette: palette,
+                                    size: 8
+                                )
+                                .padding(6)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("space-sync-status-dot")
+                        }
+
                         LibraryViewModeButton(
                             layout: store.index.ui.editorLayout,
                             palette: palette,
@@ -474,6 +613,13 @@ struct LibraryWorkspaceView: View {
         .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
         .help(l10n[.newFolderShortcutHelp])
         .accessibilityLabel(l10n[.newFolder])
+        .contextMenu {
+            if SharedSpacesFeatureGate.isActive {
+                Button(l10n[.joinASpace]) {
+                    activeSpaceSheet = .joinSpacePrompt
+                }
+            }
+        }
         .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
             newFolderPopover
         }
@@ -593,6 +739,28 @@ struct LibraryWorkspaceView: View {
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
                 .disabled(newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+
+            if SharedSpacesFeatureGate.isActive {
+                Divider().overlay(palette.border)
+
+                Button {
+                    showNewFolderPrompt = false
+                    activeSpaceSheet = .joinSpacePrompt
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.folderBlue)
+                        Text(l10n[.joinASpace])
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(14)
         .frame(width: 240)
@@ -641,8 +809,33 @@ struct LibraryWorkspaceView: View {
 
     private func handleDroppedURLs(_ urls: [URL]) {
         let targetId = store.activeTargetFolderId()
+        var remainingURLs = urls
+
+        if SharedSpacesFeatureGate.isActive,
+           let targetId,
+           store.sharedSpace(forFolderId: targetId) != nil {
+            var nonSuggestionURLs: [URL] = []
+            var firstSuggestion: SpaceSuggestion?
+            for url in urls {
+                if url.pathExtension.lowercased() == "md",
+                   let importedSuggestion = store.importSuggestionFile(url: url, intoFolderId: targetId) {
+                    if firstSuggestion == nil {
+                        firstSuggestion = importedSuggestion
+                    }
+                } else {
+                    nonSuggestionURLs.append(url)
+                }
+            }
+            if let firstSuggestion {
+                showToast(l10n[.suggestionFileImported])
+                activeSpaceSheet = .suggestionReview(folderId: targetId, suggestion: firstSuggestion)
+            }
+            remainingURLs = nonSuggestionURLs
+            guard !remainingURLs.isEmpty else { return }
+        }
+
         Task {
-            let summary = await store.importURLs(urls, intoFolderId: targetId, selectLastImported: true)
+            let summary = await store.importURLs(remainingURLs, intoFolderId: targetId, selectLastImported: true)
             if summary.wasCancelled {
                 showToast(l10n.importCancelled(importedCount: summary.importedCount))
             } else if summary.importedCount > 0 {
@@ -787,6 +980,113 @@ struct LibraryWorkspaceView: View {
             ),
         ]
 
+        if SharedSpacesFeatureGate.isActive {
+            items.append(CommandPaletteItem(
+                id: "cmd-space-join",
+                title: l10n[.joinASpace],
+                subtitle: l10n[.joinSpacePlaceholder],
+                shortcut: nil,
+                icon: "person.2",
+                section: .commands,
+                perform: { activeSpaceSheet = .joinSpacePrompt }
+            ))
+
+            items.append(CommandPaletteItem(
+                id: "cmd-space-paste-ai",
+                title: l10n[.pasteAIOutputAsNote],
+                subtitle: l10n[.copyForAISubtitle],
+                shortcut: nil,
+                icon: "doc.on.clipboard",
+                section: .commands,
+                perform: { pasteAIOutputFromClipboard() }
+            ))
+
+            if let activeFolder = store.activeFolder {
+                if let space = activeFolder.sharedSpace {
+                    items.append(contentsOf: [
+                        CommandPaletteItem(
+                            id: "cmd-space-manage",
+                            title: l10n[.manageSpace],
+                            subtitle: space.fullName,
+                            shortcut: nil,
+                            icon: "person.2",
+                            section: .commands,
+                            perform: { activeSpaceSheet = .shareSpace(folderId: activeFolder.id, tab: .link) }
+                        ),
+                        CommandPaletteItem(
+                            id: "cmd-space-sync",
+                            title: l10n[.syncNow],
+                            subtitle: activeFolder.name,
+                            shortcut: nil,
+                            icon: "arrow.triangle.2.circlepath",
+                            section: .commands,
+                            perform: { syncSpaceNow(folderId: activeFolder.id) }
+                        ),
+                        CommandPaletteItem(
+                            id: "cmd-space-copy-ai",
+                            title: l10n[.copyForAI],
+                            subtitle: activeFolder.name,
+                            shortcut: nil,
+                            icon: "sparkles",
+                            section: .commands,
+                            perform: { activeSpaceSheet = .copyForAI(folderId: activeFolder.id, noteIds: nil) }
+                        ),
+                        CommandPaletteItem(
+                            id: "cmd-space-copy-path",
+                            title: l10n[.copyFolderPath],
+                            subtitle: activeFolder.name,
+                            shortcut: nil,
+                            icon: "folder",
+                            section: .commands,
+                            perform: { copySpaceFolderPath(folderId: activeFolder.id) }
+                        ),
+                    ])
+                } else {
+                    items.append(CommandPaletteItem(
+                        id: "cmd-space-share",
+                        title: l10n[.shareAsSpace],
+                        subtitle: activeFolder.name,
+                        shortcut: nil,
+                        icon: "person.2",
+                        section: .commands,
+                        perform: { activeSpaceSheet = .shareSpace(folderId: activeFolder.id, tab: .link) }
+                    ))
+                }
+            }
+
+            if let activeNote = store.activeNote, store.sharedSpace(forNoteId: activeNote.id) != nil {
+                items.append(contentsOf: [
+                    CommandPaletteItem(
+                        id: "cmd-space-history",
+                        title: l10n[.versionHistory],
+                        subtitle: activeNote.title,
+                        shortcut: nil,
+                        icon: "clock.arrow.circlepath",
+                        section: .commands,
+                        perform: { activeSpaceSheet = .versionHistory(noteId: activeNote.id) }
+                    ),
+                    CommandPaletteItem(
+                        id: "cmd-space-copy-note-link",
+                        title: l10n[.copyLinkToNote],
+                        subtitle: activeNote.title,
+                        shortcut: nil,
+                        icon: "link",
+                        section: .commands,
+                        perform: { copyNoteLink(activeNote) }
+                    ),
+                    CommandPaletteItem(
+                        id: "cmd-space-export-suggestion",
+                        title: l10n[.exportSuggestionFile],
+                        subtitle: activeNote.title,
+                        shortcut: nil,
+                        icon: "square.and.arrow.up",
+                        section: .commands,
+                        perform: { exportSuggestionFile(for: activeNote) }
+                    ),
+                ])
+            }
+        }
+
         if store.activeNote != nil {
             items.append(contentsOf: [
                 CommandPaletteItem(
@@ -857,6 +1157,247 @@ struct LibraryWorkspaceView: View {
         }
 
         return items
+    }
+
+    // MARK: Shared Spaces Contextual Banners & Actions
+
+    @ViewBuilder
+    private var sharedSpaceContextualBanners: some View {
+        // 1. External changes banner (§6.5)
+        if let activeFolder = store.activeFolder {
+            let extChanges = store.externalChanges(forFolderId: activeFolder.id)
+            if !extChanges.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.folderBlue)
+
+                    Text(l10n.externalChangesBanner(extChanges.count))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+
+                    Button(l10n[.reviewAndSend]) {
+                        activeSpaceSheet = .externalChanges(folderId: activeFolder.id)
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+
+                    Button {
+                        store.dismissExternalChanges(folderId: activeFolder.id)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(palette.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(palette.glassSurfaceRaised, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(palette.borderStrong, lineWidth: 0.75)
+                }
+                .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+            }
+        }
+
+        // 2. Conflict compare banner (§6.4)
+        if let activeNote = store.activeNote,
+           let pair = store.conflictPair(forNoteId: activeNote.id) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.orange)
+
+                Text(l10n[.twoVersionsCompare])
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+
+                Button(l10n[.reviewSuggestion]) {
+                    activeSpaceSheet = .conflictCompare(pair)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.glassSurfaceRaised, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.85)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+        }
+
+        // 3. Contributor non-blocking suggestion bar (Phase 3)
+        if let activeNote = store.activeNote,
+           let space = store.sharedSpace(forNoteId: activeNote.id),
+           space.role.canSuggestChanges,
+           store.hasPendingSuggestionEdits(forNoteId: activeNote.id) {
+            HStack(spacing: 10) {
+                Image(systemName: "text.badge.plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.folderBlue)
+
+                Text(l10n[.contributorEditBarText])
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+
+                TextField(l10n[.suggestionMessagePlaceholder], text: $contributorSuggestionMessage)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5))
+                    .frame(width: 180)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(palette.glassInput, in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(palette.border, lineWidth: 0.6)
+                    }
+
+                Button {
+                    submitContributorSuggestion(for: activeNote)
+                } label: {
+                    HStack(spacing: 4) {
+                        if isSendingSuggestion { ProgressView().controlSize(.mini) }
+                        Text(l10n[.sendSuggestion])
+                    }
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+                .disabled(isSendingSuggestion)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.glassSurfaceRaised, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(palette.borderStrong, lineWidth: 0.75)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+        }
+
+        // 4. Reader local-only edit hint (Phase 3)
+        if let activeNote = store.activeNote,
+           let space = store.sharedSpace(forNoteId: activeNote.id),
+           space.role == .reader,
+           activeNote.remote?.localOnlyEdit == true {
+            HStack(spacing: 10) {
+                Image(systemName: "eye")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textSecondary)
+
+                Text(l10n[.readerLocalOnlyBarText])
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+
+                Button(l10n[.exportSuggestionFile]) {
+                    exportSuggestionFile(for: activeNote)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+
+                Button(l10n[.saveAsOwnNote]) {
+                    saveReaderNoteAsOwnNote(activeNote)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(palette.glassSurfaceRaised, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(palette.borderStrong, lineWidth: 0.75)
+            }
+            .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+        }
+    }
+
+    private func syncSpaceNow(folderId: String) {
+        Task {
+            do {
+                try await store.syncSpace(folderId: folderId)
+                showToast(l10n[.spaceSynced])
+            } catch {
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    private func copySpaceLink(folderId: String) {
+        guard let space = store.sharedSpace(forFolderId: folderId) else { return }
+        _ = DocumentClipboard.write(plain: space.webShareURLString, rtf: nil)
+        showToast(l10n[.linkCopied])
+    }
+
+    private func copyNoteLink(_ note: LibraryNote) {
+        guard let space = store.sharedSpace(forNoteId: note.id),
+              let path = note.remote?.path else { return }
+        _ = DocumentClipboard.write(plain: space.noteWebShareURLString(for: path), rtf: nil)
+        showToast(l10n[.linkCopied])
+    }
+
+    private func copySpaceFolderPath(folderId: String) {
+        guard let dir = store.materializeSpaceToDisk(folderId: folderId, promptIfNeeded: true) else { return }
+        _ = DocumentClipboard.write(plain: dir.path, rtf: nil)
+        showToast(l10n[.folderPathCopied])
+    }
+
+    private func exportSuggestionFile(for note: LibraryNote) {
+        store.flushPendingSaves()
+        guard let payload = store.exportSuggestionFile(forNoteId: note.id, message: contributorSuggestionMessage) else {
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = payload.filename
+        panel.title = l10n[.exportSuggestionFile]
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try payload.content.write(to: url, atomically: true, encoding: .utf8)
+                showToast(l10n.exportedFile(url.lastPathComponent))
+            } catch {
+                showToast(l10n.exportFailed(error.localizedDescription))
+            }
+        }
+    }
+
+    private func submitContributorSuggestion(for note: LibraryNote) {
+        guard !isSendingSuggestion else { return }
+        isSendingSuggestion = true
+        let message = contributorSuggestionMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            do {
+                _ = try await store.submitSuggestion(forNoteId: note.id, message: message)
+                contributorSuggestionMessage = ""
+                isSendingSuggestion = false
+                showToast(l10n[.suggestionSent])
+            } catch {
+                isSendingSuggestion = false
+                showToast(error.localizedDescription)
+            }
+        }
+    }
+
+    private func saveReaderNoteAsOwnNote(_ note: LibraryNote) {
+        let localTargetId = store.localFolders.first?.id
+        let content = store.index.activeNoteId == note.id
+            ? store.activeContent
+            : store.parsedFrontmatter(forNoteId: note.id).serializeLossless()
+        let created = store.createNote(
+            in: localTargetId,
+            title: note.title,
+            content: content,
+            kind: .markdownFile,
+            titleManual: true,
+            select: true
+        )
+        showToast(l10n.pastedAIOutputCreated(created.title))
+    }
+
+    private func pasteAIOutputFromClipboard() {
+        guard let raw = NSPasteboard.general.string(forType: .string),
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showToast(l10n[.clipboardEmpty])
+            return
+        }
+        let created = store.pasteAIOutputAsNote(raw, inFolderId: store.activeTargetFolderId())
+        showToast(l10n.pastedAIOutputCreated(created.title))
     }
 }
 

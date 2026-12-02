@@ -59,6 +59,10 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
     var order: Int
     var createdAt: Date
     var updatedAt: Date
+    /// Optional Shared Space sync metadata (nil for normal local-only folders).
+    var sharedSpace: SharedSpaceConfig?
+
+    var isSharedSpace: Bool { sharedSpace != nil }
 
     init(
         id: String,
@@ -66,7 +70,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         directoryName: String? = nil,
         order: Int,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        sharedSpace: SharedSpaceConfig? = nil
     ) {
         self.id = id
         self.name = name
@@ -74,6 +79,7 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         self.order = order
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.sharedSpace = sharedSpace
     }
 
     init(from decoder: Decoder) throws {
@@ -85,6 +91,7 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         order = try c.decode(Int.self, forKey: .order)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        sharedSpace = try c.decodeIfPresent(SharedSpaceConfig.self, forKey: .sharedSpace)
     }
 }
 
@@ -112,10 +119,17 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
     var externalBookmarkData: Data?
     /// True for an unsaved in-memory draft whose save destination is chosen when leaving it.
     var needsSaveLocation: Bool
+    /// Optional Shared Space remote sync metadata (nil for normal local-only notes).
+    var remote: SharedNoteRemote?
 
     var isExternalFile: Bool {
         externalFilePath != nil || externalBookmarkData != nil
     }
+
+    var isSharedNote: Bool { remote != nil }
+    var remoteSubdirectory: String? { remote?.subdirectory }
+    var isConflictNote: Bool { remote?.conflictPartnerNoteId != nil }
+    var isConflictLocalCopy: Bool { remote?.isConflictLocalCopy == true }
 
     init(
         id: String,
@@ -134,7 +148,8 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         searchText: String,
         externalFilePath: String? = nil,
         externalBookmarkData: Data? = nil,
-        needsSaveLocation: Bool = false
+        needsSaveLocation: Bool = false,
+        remote: SharedNoteRemote? = nil
     ) {
         self.id = id
         self.folderId = folderId
@@ -153,6 +168,7 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         self.externalFilePath = externalFilePath
         self.externalBookmarkData = externalBookmarkData
         self.needsSaveLocation = needsSaveLocation
+        self.remote = remote
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +190,7 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         externalFilePath = try c.decodeIfPresent(String.self, forKey: .externalFilePath)
         externalBookmarkData = try c.decodeIfPresent(Data.self, forKey: .externalBookmarkData)
         needsSaveLocation = try c.decodeIfPresent(Bool.self, forKey: .needsSaveLocation) ?? false
+        remote = try c.decodeIfPresent(SharedNoteRemote.self, forKey: .remote)
     }
 }
 

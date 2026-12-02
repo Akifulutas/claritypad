@@ -20,9 +20,13 @@ struct QuickMDApp: App {
     }
 
     var body: some Scene {
-        Window("ClarityPad", id: "library") {
+        Window("ClarityPad2", id: "library") {
             LibraryWorkspaceView()
+                .onOpenURL { url in
+                    LibraryStore.shared.handleIncomingURL(url)
+                }
         }
+        .handlesExternalEvents(matching: Set(["space", "claritypad", "claritypad2"]))
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands {
@@ -224,6 +228,16 @@ extension QuickMDAppDelegate {
         OpenRecentMenu.shared.install()
         QuickMDAppDelegate.flushExternalStoresBeforeTerminate = {
             LibraryStore.shared.flushPendingSaves()
+            LibraryStore.shared.flushSharedSpacesOnBackground()
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in
+                LibraryStore.shared.handleAppBecameActive()
+            }
         }
     }
 }

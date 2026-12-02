@@ -23,6 +23,11 @@ struct LibraryNotesColumnView: View {
     let onMoveNoteStep: (String, Int) -> Void
     let onDeleteNote: (String) -> Void
     let onRevealNoteInFinder: (LibraryNote) -> Void
+    var onOpenVersionHistory: ((LibraryNote) -> Void)? = nil
+    var onCopyLinkToNote: ((LibraryNote) -> Void)? = nil
+    var onCopyNoteForAI: ((LibraryNote) -> Void)? = nil
+    var onExportSuggestionFile: ((LibraryNote) -> Void)? = nil
+    var onCompareConflict: ((LibraryNote) -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingNoteId: String?
@@ -116,7 +121,13 @@ struct LibraryNotesColumnView: View {
                                         onDelete: {
                                             swipeCoordinator.closeAll(animated: false)
                                             onDeleteNote(note.id)
-                                        }
+                                        },
+                                        isInSharedSpace: SharedSpacesFeatureGate.isActive && (foldersById[note.folderId]?.isSharedSpace == true),
+                                        onOpenVersionHistory: onOpenVersionHistory.map { cb in { cb(note) } },
+                                        onCopyLinkToNote: onCopyLinkToNote.map { cb in { cb(note) } },
+                                        onCopyNoteForAI: onCopyNoteForAI.map { cb in { cb(note) } },
+                                        onExportSuggestionFile: onExportSuggestionFile.map { cb in { cb(note) } },
+                                        onCompareConflict: onCompareConflict.map { cb in { cb(note) } }
                                     )
                                 }
                             } header: {
@@ -238,6 +249,12 @@ private struct NoteCardRowView: View {
     let onDropReorder: @MainActor (String) -> Void
     let onRevealInFinder: () -> Void
     let onDelete: () -> Void
+    let isInSharedSpace: Bool
+    let onOpenVersionHistory: (() -> Void)?
+    let onCopyLinkToNote: (() -> Void)?
+    let onCopyNoteForAI: (() -> Void)?
+    let onExportSuggestionFile: (() -> Void)?
+    let onCompareConflict: (() -> Void)?
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
@@ -372,13 +389,38 @@ private struct NoteCardRowView: View {
 
             if showFolderPill, let folderName {
                 HStack(spacing: 4) {
-                    Image(systemName: "folder")
+                    Image(systemName: isInSharedSpace ? "person.2" : "folder")
                         .font(.system(size: 9))
                     Text(folderName)
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(1)
                 }
                 .foregroundStyle(palette.textMuted)
+                .padding(.top, 1)
+            }
+
+            if isInSharedSpace, let subdir = note.remoteSubdirectory, !subdir.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 9))
+                    Text(subdir)
+                        .font(.system(size: 10, weight: .regular))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(palette.textMuted)
+                .padding(.top, 1)
+            }
+
+            if isInSharedSpace && note.isConflictNote {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9))
+                    Text(l10n[.twoVersionsCompare])
+                        .font(.system(size: 10, weight: .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.orange)
                 .padding(.top, 1)
             }
         }
@@ -422,6 +464,24 @@ private struct NoteCardRowView: View {
             if allowReorder {
                 Button(l10n[.moveUp]) { onMoveStep(-1) }
                 Button(l10n[.moveDown]) { onMoveStep(1) }
+            }
+            if isInSharedSpace {
+                Divider()
+                if note.isConflictNote, let onCompareConflict {
+                    Button(l10n[.twoVersionsCompare], action: onCompareConflict)
+                }
+                if let onOpenVersionHistory {
+                    Button(l10n[.versionHistory], action: onOpenVersionHistory)
+                }
+                if let onCopyLinkToNote {
+                    Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
+                }
+                if let onCopyNoteForAI {
+                    Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                }
+                if let onExportSuggestionFile {
+                    Button(l10n[.exportSuggestionFile], action: onExportSuggestionFile)
+                }
             }
             Divider()
             Button(l10n[.revealInFinder], action: onRevealInFinder)

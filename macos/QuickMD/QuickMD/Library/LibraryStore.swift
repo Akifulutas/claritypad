@@ -26,6 +26,8 @@ final class LibraryStore: ObservableObject {
     static let maxCachedByteBudget = 32 * 1024 * 1024
     static let autosaveDebounceNanoseconds: UInt64 = 300_000_000
     static let undoWindowSeconds: TimeInterval = 5.0
+    static var spacePushDebounceNanoseconds: UInt64 = 25_000_000_000
+    static let spacePollIntervalNanoseconds: UInt64 = 60_000_000_000
 
     private static let rootBookmarkDefaultsKey = "QuickMD.LibraryRootBookmark"
     private static let rootPathDefaultsKey = "QuickMD.LibraryRootPath"
@@ -40,10 +42,28 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var activeUndo: LibraryUndoAction?
     @Published private(set) var rootURL: URL
 
+    // MARK: Shared Spaces Published State
+
+    @Published private(set) var githubAccount: GitHubAccountSession?
+    @Published private(set) var activeDeviceChallenge: DeviceCodeChallenge?
+    @Published private(set) var isSigningInToGitHub: Bool = false
+    @Published private(set) var authErrorMessage: String?
+    @Published var pendingSpaceJoinTarget: SpaceJoinTarget?
+    @Published private(set) var pendingSpaceJoinPreview: SpaceJoinPreview?
+    @Published private(set) var isLoadingJoinPreview: Bool = false
+    @Published private(set) var spaceJoinErrorMessage: String?
+    @Published private(set) var spaceExternalChanges: [String: [SpaceExternalChange]] = [:]
+    @Published private(set) var spaceSuggestions: [String: [SpaceSuggestion]] = [:]
+    @Published private(set) var spaceCollaborators: [String: [SpaceCollaborator]] = [:]
+    @Published private(set) var activeSyncingFolderIds: Set<String> = []
+    @Published private(set) var pendingContributorNoteIds: Set<String> = []
+    @Published private(set) var lastSpaceErrorMessage: String?
+
     // MARK: Paths & Caches
 
     var metadataDirectoryURL: URL { rootURL.appendingPathComponent(".quickmd", isDirectory: true) }
     var indexURL: URL { metadataDirectoryURL.appendingPathComponent("workspace.json", isDirectory: false) }
+    var sharedBaseCacheDirectoryURL: URL { metadataDirectoryURL.appendingPathComponent("shared-base", isDirectory: true) }
 
     var rootDisplayPath: String {
         (rootURL.path as NSString).abbreviatingWithTildeInPath
@@ -63,6 +83,16 @@ final class LibraryStore: ObservableObject {
     private var importCancelled = false
     private var selectionSequence: Int = 0
     private var resolvingDraftNoteIds = Set<String>()
+
+    let spaceSyncEngine: SpaceSyncEngine
+    private var spacePushTasks: [String: Task<Void, Never>] = [:]
+    private var spacePollTask: Task<Void, Never>?
+    private var spaceWatchers: [String: SpaceDirectoryWatcher] = [:]
+    private var pendingDeletedRemotePaths: [String: Set<String>] = [:]
+    private var suppressSpacePushScheduling = false
+    private var selfWritingMaterializedFolderIds = Set<String>()
+    private var authPollTask: Task<Void, Never>?
+    private var cachedSpaceSystemFiles: [String: [String: String]] = [:]
 
     /// Optional UI save-location prompt invoked when leaving an unsaved `needsSaveLocation` draft.
     @MainActor var saveDestinationHandler: ((LibraryNote, String) -> URL?)?
@@ -86,6 +116,26 @@ final class LibraryStore: ObservableObject {
             if $0.order != $1.order { return $0.order < $1.order }
             return $0.createdAt < $1.createdAt
         }
+    }
+
+    var localFolders: [LibraryFolder] {
+        sortedFolders.filter { !$0.isSharedSpace }
+    }
+
+    var sharedFolders: [LibraryFolder] {
+        sortedFolders.filter { $0.isSharedSpace }
+    }
+
+    var hasSharedSpaces: Bool {
+        index.folders.contains(where: \.isSharedSpace)
+    }
+
+    var activeSharedSpace: SharedSpaceConfig? {
+        activeFolder?.sharedSpace
+    }
+
+    var isSignedInToGitHub: Bool {
+        spaceSyncEngine.auth.isSignedIn
     }
 
     var activeFolder: LibraryFolder? {
@@ -164,14 +214,24 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Initialization
 
-    init(rootURL: URL? = nil, preloadActiveNote: Bool = true) {
+    init(
+        rootURL: URL? = nil,
+        preloadActiveNote: Bool = true,
+        spaceSyncEngine: SpaceSyncEngine? = nil
+    ) {
+        let resolvedRoot: URL
         if let rootURL {
-            self.rootURL = rootURL
+            resolvedRoot = rootURL
         } else {
             let (resolved, scoped) = Self.resolveDefaultRootURL()
-            self.rootURL = resolved
+            resolvedRoot = resolved
             self.activeSecurityScopedRoot = scoped
         }
+        self.rootURL = resolvedRoot
+        let defaultBaseCacheDir = resolvedRoot
+            .appendingPathComponent(".quickmd", isDirectory: true)
+            .appendingPathComponent("shared-base", isDirectory: true)
+        self.spaceSyncEngine = spaceSyncEngine ?? SpaceSyncEngine(baseCacheDirectory: defaultBaseCacheDir)
         self.index = LibraryWorkspaceIndex()
         ensureRootDirectories()
         loadAndSyncWorkspace()
@@ -180,10 +240,16 @@ final class LibraryStore: ObservableObject {
             activeContent = readNoteContentSynchronously(id: activeId)
             cacheContent(activeContent, for: activeId)
         }
+        if SharedSpacesFeatureGate.isActive {
+            startWatchersForMaterializedSpaces()
+        }
     }
 
     deinit {
         activeSecurityScopedRoot?.stopAccessingSecurityScopedResource()
+        for watcher in spaceWatchers.values {
+            watcher.stop()
+        }
     }
 
     private static var isSandboxed: Bool {
@@ -1130,6 +1196,12 @@ final class LibraryStore: ObservableObject {
             selectMostRecentlyUpdatedNote(preservingSelectedFolder: index.ui.sidebarView == .folder)
         }
 
+        stopWatcher(forFolderId: folderId)
+        spacePushTasks.removeValue(forKey: folderId)?.cancel()
+        pendingDeletedRemotePaths.removeValue(forKey: folderId)
+        spaceExternalChanges.removeValue(forKey: folderId)
+        spaceSuggestions.removeValue(forKey: folderId)
+        spaceCollaborators.removeValue(forKey: folderId)
         saveState = .idle
         saveIndexAtomically()
         return true
@@ -1194,6 +1266,16 @@ final class LibraryStore: ObservableObject {
         let ext = sourceFileName.flatMap { URL(fileURLWithPath: $0).pathExtension.lowercased().nilIfEmpty } ?? "md"
         let relPath = uniqueRelativePath(in: targetFolder, title: resolvedTitle, preferredExtension: ext)
         let order = index.notes.filter { $0.folderId == targetFolder.id }.count
+        let initialRemote: SharedNoteRemote?
+        if targetFolder.sharedSpace != nil && !suppressSpacePushScheduling {
+            initialRemote = SharedNoteRemote(
+                path: uniqueRemotePath(inFolderId: targetFolder.id, title: resolvedTitle),
+                baseBlobSha: nil,
+                lastSyncedAt: nil
+            )
+        } else {
+            initialRemote = nil
+        }
         let note = LibraryNote(
             id: NoteTextUtilities.generateID(prefix: "nte"),
             folderId: targetFolder.id,
@@ -1209,7 +1291,8 @@ final class LibraryStore: ObservableObject {
             contentHash: NoteTextUtilities.contentHash(normalizedContent),
             snippet: NoteTextUtilities.extractSnippetFromContent(normalizedContent, displayedTitle: resolvedTitle),
             searchText: NoteTextUtilities.buildSearchText(title: resolvedTitle, content: normalizedContent),
-            needsSaveLocation: promptForSaveOnLeave
+            needsSaveLocation: promptForSaveOnLeave,
+            remote: initialRemote
         )
 
         if promptForSaveOnLeave {
@@ -1246,10 +1329,16 @@ final class LibraryStore: ObservableObject {
         }
 
         saveIndexAtomically()
+        if !promptForSaveOnLeave, !suppressSpacePushScheduling, targetFolder.sharedSpace != nil {
+            handleSavedSharedNote(noteId: note.id, content: normalizedContent)
+        }
         return note
     }
 
     func selectNote(_ noteId: String, preserveAllView: Bool = false) {
+        let previousNoteFolderId = index.activeNoteId.flatMap { prevId in
+            index.notes.first(where: { $0.id == prevId })?.folderId
+        }
         if let previousId = index.activeNoteId, previousId != noteId {
             resolveDraftSaveLocationIfNeeded(for: previousId, removeIfEmpty: true)
         }
@@ -1277,6 +1366,9 @@ final class LibraryStore: ObservableObject {
         }
 
         flushPendingSaves()
+        if let prevFolderId = previousNoteFolderId {
+            triggerScheduledPushImmediatelyIfNeeded(forFolderId: prevFolderId)
+        }
         selectionSequence += 1
         let expectedSeq = selectionSequence
 
@@ -1362,6 +1454,40 @@ final class LibraryStore: ObservableObject {
         index.notes[idx].titleManual = true
         index.notes[idx].updatedAt = Date()
         index.notes[idx].searchText = (trimmed + "\n" + bodyPart).lowercased()
+
+        // Rename in Shared Space commits old path delete + new path add in one atomic commit (§6.4).
+        if !suppressSpacePushScheduling,
+           let space = folder.sharedSpace,
+           var remote = index.notes[idx].remote,
+           remote.isConflictLocalCopy != true {
+            let oldRemotePath = remote.path
+            let newFileName = SpacePathValidator.slugifyNoteFilename(trimmed)
+            let candidatePath = remote.subdirectory.map { "\($0)/\(newFileName)" } ?? newFileName
+            let resolvedPath = uniqueRemotePath(
+                inFolderId: folder.id,
+                preferredPath: candidatePath,
+                excludingNoteId: noteId
+            )
+            if resolvedPath != oldRemotePath {
+                if remote.baseBlobSha != nil {
+                    pendingDeletedRemotePaths[folder.id, default: []].insert(oldRemotePath)
+                }
+                remote.path = resolvedPath
+                remote.baseBlobSha = nil
+                index.notes[idx].remote = remote
+                if let dir = materializedDirectoryURL(forFolderId: folder.id) {
+                    let bodyText = contentForNote(id: noteId)
+                    writeMaterializedMutation(folderId: folder.id) {
+                        spaceSyncEngine.diskManager.removeSingleMaterializedFile(relativePath: oldRemotePath, in: dir)
+                        spaceSyncEngine.diskManager.writeSingleMaterializedFile(relativePath: resolvedPath, content: bodyText, in: dir)
+                    }
+                }
+                if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
+                    scheduleDebouncedSpacePush(forFolderId: folder.id)
+                }
+            }
+        }
+
         saveIndexAtomically()
         return true
     }
@@ -1601,6 +1727,9 @@ final class LibraryStore: ObservableObject {
         index.notes[idx].snippet = NoteTextUtilities.extractSnippetFromContent(text, displayedTitle: index.notes[idx].title)
 
         saveIndexAtomically()
+        if !suppressSpacePushScheduling {
+            handleSavedSharedNote(noteId: noteId, content: text)
+        }
         if dirtyContents.isEmpty {
             saveState = .saved
         }
@@ -1835,6 +1964,23 @@ final class LibraryStore: ObservableObject {
 
         saveState = .idle
         saveIndexAtomically()
+        if !suppressSpacePushScheduling,
+           let remote = note.remote,
+           remote.isConflictLocalCopy != true,
+           let folder = index.folders.first(where: { $0.id == sourceFolderId }),
+           let space = folder.sharedSpace {
+            if remote.baseBlobSha != nil {
+                pendingDeletedRemotePaths[sourceFolderId, default: []].insert(remote.path)
+            }
+            if let dir = materializedDirectoryURL(forFolderId: sourceFolderId) {
+                writeMaterializedMutation(folderId: sourceFolderId) {
+                    spaceSyncEngine.diskManager.removeSingleMaterializedFile(relativePath: remote.path, in: dir)
+                }
+            }
+            if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
+                scheduleDebouncedSpacePush(forFolderId: sourceFolderId)
+            }
+        }
         return true
     }
 
@@ -1905,6 +2051,9 @@ final class LibraryStore: ObservableObject {
         let notesById = Dictionary(uniqueKeysWithValues: restored.notes.map { ($0.id, $0) })
         for (noteId, text) in undo.savedContents {
             if let note = notesById[noteId] {
+                if let remote = note.remote {
+                    pendingDeletedRemotePaths[note.folderId]?.remove(remote.path)
+                }
                 if note.needsSaveLocation {
                     dirtyContents[noteId] = text
                 } else if note.isExternalFile {
@@ -1920,6 +2069,11 @@ final class LibraryStore: ObservableObject {
 
         selectionSequence += 1
         index = restored
+        for note in restored.notes {
+            if let remotePath = note.remote?.path {
+                pendingDeletedRemotePaths[note.folderId]?.remove(remotePath)
+            }
+        }
         if let activeId = index.activeNoteId {
             let loaded = undo.savedContents[activeId] ?? readNoteContentSynchronously(id: activeId)
             activeContent = loaded
@@ -2374,6 +2528,1366 @@ final class LibraryStore: ObservableObject {
             if let newOrder = orderById[index.notes[idx].id] {
                 index.notes[idx].order = newOrder
             }
+        }
+    }
+
+    // MARK: - Shared Spaces Integration
+
+    func sharedSpace(forFolderId folderId: String) -> SharedSpaceConfig? {
+        index.folders.first(where: { $0.id == folderId })?.sharedSpace
+    }
+
+    func sharedSpace(forNoteId noteId: String) -> SharedSpaceConfig? {
+        guard let note = index.notes.first(where: { $0.id == noteId }) else { return nil }
+        return sharedSpace(forFolderId: note.folderId)
+    }
+
+    func externalChanges(forFolderId folderId: String) -> [SpaceExternalChange] {
+        spaceExternalChanges[folderId] ?? []
+    }
+
+    func parsedFrontmatter(forNoteId noteId: String) -> SpaceFrontmatterDocument {
+        SpaceFrontmatterDocument.parse(contentForNote(id: noteId))
+    }
+
+    func hasPendingSuggestionEdits(forNoteId noteId: String) -> Bool {
+        if pendingContributorNoteIds.contains(noteId) { return true }
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let space = sharedSpace(forFolderId: note.folderId),
+              space.role.canSuggestChanges,
+              let remote = note.remote else {
+            return false
+        }
+        let localSha = GitBlobHash.sha1Hex(of: contentForNote(id: noteId))
+        return remote.baseBlobSha != localSha
+    }
+
+    func materializedDirectoryURL(forFolderId folderId: String) -> URL? {
+        guard let folder = index.folders.first(where: { $0.id == folderId }),
+              let space = folder.sharedSpace else {
+            return nil
+        }
+        if let savedPath = space.localMaterializedPath, !savedPath.isEmpty {
+            return URL(fileURLWithPath: savedPath, isDirectory: true)
+        }
+        if let parent = spaceSyncEngine.diskManager.resolveSpacesParentDirectory() {
+            return spaceSyncEngine.diskManager.spaceDirectoryURL(forSpaceName: folder.name, under: parent)
+        }
+        return nil
+    }
+
+    func conflictPair(forNoteId noteId: String) -> SpaceConflictPair? {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let partnerId = note.remote?.conflictPartnerNoteId,
+              let partner = index.notes.first(where: { $0.id == partnerId }) else {
+            return nil
+        }
+        let remoteNote = note.isConflictLocalCopy ? partner : note
+        let localCopyNote = note.isConflictLocalCopy ? note : partner
+        let baseText = remoteNote.remote?.baseBlobSha.flatMap { spaceSyncEngine.baseCache.load(forSha: $0) }
+        return SpaceConflictPair(
+            folderId: remoteNote.folderId,
+            remoteNoteId: remoteNote.id,
+            localCopyNoteId: localCopyNote.id,
+            remotePath: remoteNote.remote?.path ?? localCopyNote.remote?.path ?? "",
+            title: remoteNote.title,
+            remoteContent: contentForNote(id: remoteNote.id),
+            localContent: contentForNote(id: localCopyNote.id),
+            baseContent: baseText
+        )
+    }
+
+    // MARK: Shared Spaces — Auth
+
+    func refreshGitHubAccountIfSignedIn() async {
+        guard SharedSpacesFeatureGate.isActive, spaceSyncEngine.auth.isSignedIn else {
+            if !spaceSyncEngine.auth.isSignedIn { githubAccount = nil }
+            return
+        }
+        do {
+            let session = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            githubAccount = session
+            if let token = spaceSyncEngine.auth.currentToken() {
+                try? spaceSyncEngine.auth.storeCredentials(token: token, session: session)
+            }
+            authErrorMessage = nil
+        } catch SharedSpaceError.unauthorized {
+            spaceSyncEngine.auth.signOut()
+            githubAccount = nil
+            authErrorMessage = SharedSpaceError.unauthorized.localizedDescription
+        } catch {
+            authErrorMessage = error.localizedDescription
+        }
+    }
+
+    func startGitHubDeviceSignIn(publicOnly: Bool = false) async throws -> DeviceCodeChallenge {
+        authErrorMessage = nil
+        isSigningInToGitHub = true
+        do {
+            let challenge = try await spaceSyncEngine.auth.requestDeviceCode(publicOnly: publicOnly)
+            activeDeviceChallenge = challenge
+            return challenge
+        } catch {
+            isSigningInToGitHub = false
+            authErrorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    func pollGitHubDeviceSignIn(
+        challenge: DeviceCodeChallenge,
+        publicOnly: Bool = false
+    ) async throws -> GitHubAccountSession {
+        isSigningInToGitHub = true
+        authErrorMessage = nil
+        defer {
+            isSigningInToGitHub = false
+            activeDeviceChallenge = nil
+        }
+        do {
+            let (token, _) = try await spaceSyncEngine.auth.pollForAccessToken(challenge: challenge, publicOnly: publicOnly)
+            let account = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            try? spaceSyncEngine.auth.storeCredentials(token: token, session: account)
+            githubAccount = account
+            return account
+        } catch {
+            authErrorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    func cancelGitHubDeviceSignIn() {
+        authPollTask?.cancel()
+        authPollTask = nil
+        isSigningInToGitHub = false
+        activeDeviceChallenge = nil
+    }
+
+    func signInWithPersonalAccessToken(_ token: String, publicOnly: Bool = false) async throws -> GitHubAccountSession {
+        authErrorMessage = nil
+        isSigningInToGitHub = true
+        defer { isSigningInToGitHub = false }
+        do {
+            try spaceSyncEngine.auth.signInWithPersonalAccessToken(token, publicOnly: publicOnly)
+            let account = try await spaceSyncEngine.client.fetchAuthenticatedUser()
+            try? spaceSyncEngine.auth.storeCredentials(token: token, session: account)
+            githubAccount = account
+            return account
+        } catch {
+            spaceSyncEngine.auth.signOut()
+            githubAccount = nil
+            authErrorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    func signOutGitHub() {
+        cancelGitHubDeviceSignIn()
+        spaceSyncEngine.auth.signOut()
+        githubAccount = nil
+        authErrorMessage = nil
+        Task { await spaceSyncEngine.client.clearETagCache() }
+    }
+
+    // MARK: Shared Spaces — URL Scheme & Join
+
+    @discardableResult
+    func handleIncomingURL(_ url: URL) -> Bool {
+        guard let target = SpaceJoinTarget.parse(url.absoluteString) else {
+            return false
+        }
+        guard SharedSpacesFeatureGate.isActive else {
+            return false
+        }
+        if let existingFolder = index.folders.first(where: {
+            $0.sharedSpace?.owner.caseInsensitiveCompare(target.owner) == .orderedSame
+                && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
+        }) {
+            selectFolder(existingFolder.id)
+            if let notePath = target.notePath,
+               let matchingNote = index.notes.first(where: { $0.folderId == existingFolder.id && $0.remote?.path == notePath }) {
+                selectNote(matchingNote.id)
+            }
+            Task { try? await pullSpace(folderId: existingFolder.id) }
+            return true
+        }
+
+        pendingSpaceJoinTarget = target
+        spaceJoinErrorMessage = nil
+        Task {
+            _ = try? await inspectSpaceLink(url.absoluteString)
+        }
+        return true
+    }
+
+    @discardableResult
+    func inspectSpaceLink(_ rawInput: String) async throws -> SpaceJoinPreview {
+        guard let target = SpaceJoinTarget.parse(rawInput) else {
+            spaceJoinErrorMessage = SharedSpaceError.invalidJoinLink.localizedDescription
+            throw SharedSpaceError.invalidJoinLink
+        }
+        pendingSpaceJoinTarget = target
+        isLoadingJoinPreview = true
+        spaceJoinErrorMessage = nil
+        defer { isLoadingJoinPreview = false }
+
+        let existingId = index.folders.first(where: {
+            $0.sharedSpace?.owner.caseInsensitiveCompare(target.owner) == .orderedSame
+                && $0.sharedSpace?.repo.caseInsensitiveCompare(target.repo) == .orderedSame
+        })?.id
+
+        do {
+            let preview = try await spaceSyncEngine.inspectJoinTarget(target, existingFolderId: existingId)
+            pendingSpaceJoinPreview = preview
+            return preview
+        } catch {
+            spaceJoinErrorMessage = error.localizedDescription
+            throw error
+        }
+    }
+
+    func dismissPendingSpaceJoin() {
+        pendingSpaceJoinTarget = nil
+        pendingSpaceJoinPreview = nil
+        spaceJoinErrorMessage = nil
+        isLoadingJoinPreview = false
+    }
+
+    @discardableResult
+    func joinSpace(
+        preview: SpaceJoinPreview,
+        acceptInvitation: Bool = false
+    ) async throws -> LibraryFolder {
+        if let existingId = preview.existingFolderId,
+           let existing = index.folders.first(where: { $0.id == existingId }) {
+            dismissPendingSpaceJoin()
+            selectFolder(existing.id)
+            try? await pullSpace(folderId: existing.id)
+            return existing
+        }
+
+        var resolvedRole = preview.role
+        if acceptInvitation, let invitation = preview.pendingInvitation {
+            try await spaceSyncEngine.client.acceptInvitation(id: invitation.id)
+            if let refreshedRepo = try await spaceSyncEngine.client.fetchRepository(
+                owner: preview.target.owner,
+                repo: preview.target.repo
+            ) {
+                resolvedRole = SharedSpaceRole.deriveRoleAndCapabilities(
+                    signedIn: spaceSyncEngine.auth.isSignedIn,
+                    repo: refreshedRepo.repoInfo,
+                    hasPendingInvitation: false
+                ).role
+            } else {
+                resolvedRole = .editor
+            }
+        }
+
+        guard resolvedRole != .noAccess && resolvedRole != .invited else {
+            throw SharedSpaceError.forbidden("Accept your invitation or ask the owner to invite you first.")
+        }
+
+        let folder = createFolder(name: preview.displayName, select: true)
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folder.id }) else {
+            return folder
+        }
+
+        let config = SharedSpaceConfig(
+            provider: preview.target.provider,
+            owner: preview.target.owner,
+            repo: preview.target.repo,
+            branch: preview.branch,
+            role: resolvedRole,
+            visibility: preview.visibility,
+            lastSyncedCommitSha: nil,
+            lastSyncedAt: nil,
+            etag: nil,
+            status: .syncing,
+            language: preview.language
+        )
+        index.folders[folderIdx].sharedSpace = config
+        saveIndexAtomically()
+        dismissPendingSpaceJoin()
+
+        try await pullSpace(folderId: folder.id)
+
+        if let targetNotePath = preview.target.notePath,
+           let matched = index.notes.first(where: { $0.folderId == folder.id && $0.remote?.path == targetNotePath }) {
+            selectNote(matched.id)
+        }
+
+        _ = materializeSpaceToDisk(folderId: folder.id, promptIfNeeded: false)
+        return index.folders.first(where: { $0.id == folder.id }) ?? folder
+    }
+
+    // MARK: Shared Spaces — Create, Pull & Push
+
+    @discardableResult
+    func shareFolderAsSpace(
+        folderId: String,
+        spaceName: String,
+        visibility: SharedSpaceVisibility,
+        language: AppLanguage
+    ) async throws -> LibraryFolder {
+        flushPendingSaves()
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }) else {
+            throw SharedSpaceError.notFound("Folder not found.")
+        }
+        let trimmedName = spaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmedName.isEmpty ? index.folders[folderIdx].name : trimmedName
+
+        activeSyncingFolderIds.insert(folderId)
+        defer { activeSyncingFolderIds.remove(folderId) }
+
+        let folderNotes = index.notes
+            .filter { $0.folderId == folderId }
+            .sorted { $0.order < $1.order }
+        let payloadNotes: [(id: String, title: String, content: String)] = folderNotes.map {
+            ($0.id, $0.title, contentForNote(id: $0.id))
+        }
+
+        let result = try await spaceSyncEngine.createSpace(
+            name: resolvedName,
+            visibility: visibility,
+            language: language,
+            initialNotes: payloadNotes
+        )
+
+        if index.folders[folderIdx].name != resolvedName {
+            _ = renameFolder(folderId, to: resolvedName)
+        }
+        guard let updatedFolderIdx = index.folders.firstIndex(where: { $0.id == folderId }) else {
+            throw SharedSpaceError.notFound("Folder not found.")
+        }
+
+        index.folders[updatedFolderIdx].sharedSpace = result.config
+        for (noteId, remote) in result.noteRemotesByNoteId {
+            if let noteIdx = index.notes.firstIndex(where: { $0.id == noteId }) {
+                index.notes[noteIdx].remote = remote
+            }
+        }
+        cachedSpaceSystemFiles[folderId] = result.scaffoldFiles.filter {
+            SharedSpacesConstants.systemPaths.contains($0.key) || $0.key.hasPrefix(SharedSpacesConstants.metadataPrefix)
+        }
+        saveIndexAtomically()
+
+        // Materialize on disk if a parent directory bookmark already exists (or UI triggers chooser)
+        _ = materializeSpaceToDisk(folderId: folderId, promptIfNeeded: false)
+        return index.folders[updatedFolderIdx]
+    }
+
+    func pullSpace(folderId: String) async throws {
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              var config = index.folders[folderIdx].sharedSpace else {
+            return
+        }
+
+        activeSyncingFolderIds.insert(folderId)
+        config.status = .syncing
+        index.folders[folderIdx].sharedSpace = config
+        defer { activeSyncingFolderIds.remove(folderId) }
+
+        let localNoteInputs = buildSyncNoteInputs(forFolderId: folderId)
+
+        do {
+            let outcome = try await spaceSyncEngine.pullSpace(
+                config: config,
+                localNotes: localNoteInputs,
+                readLocalContent: { [weak self] id in self?.contentForNote(id: id) ?? "" }
+            )
+
+            switch outcome {
+            case .upToDate(let etag):
+                if let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+                   var current = index.folders[idx].sharedSpace {
+                    current.etag = etag ?? current.etag
+                    current.lastSyncedAt = Date()
+                    current.status = hasUnresolvedConflicts(inFolderId: folderId) ? .attention : .synced
+                    current.lastErrorMessage = nil
+                    index.folders[idx].sharedSpace = current
+                    saveIndexAtomically()
+                }
+
+            case .apply(let plan):
+                applyPullPlan(plan, toFolderId: folderId)
+            }
+            lastSpaceErrorMessage = nil
+        } catch {
+            updateSpaceStatusAfterError(error, forFolderId: folderId)
+            throw error
+        }
+    }
+
+    func pushSpace(folderId: String, commitMessageOverride: String? = nil) async throws {
+        flushPendingSaves()
+        spacePushTasks.removeValue(forKey: folderId)?.cancel()
+
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let initialSpace = index.folders[folderIdx].sharedSpace else {
+            return
+        }
+        guard initialSpace.role.canEditDirectly else { return }
+
+        activeSyncingFolderIds.insert(folderId)
+        index.folders[folderIdx].sharedSpace?.status = .syncing
+        defer { activeSyncingFolderIds.remove(folderId) }
+
+        for attempt in 1...SharedSpacesConstants.maxPushRetryAttempts {
+            guard let curIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+                  let curConfig = index.folders[curIdx].sharedSpace else {
+                return
+            }
+            let spaceName = index.folders[curIdx].name
+            let noteInputs = buildSyncNoteInputs(forFolderId: folderId)
+            let deletedPaths = Array(pendingDeletedRemotePaths[folderId] ?? [])
+
+            do {
+                let outcome = try await spaceSyncEngine.pushSpace(
+                    config: curConfig,
+                    spaceName: spaceName,
+                    localNotes: noteInputs,
+                    deletedPaths: deletedPaths,
+                    readLocalContent: { [weak self] id in self?.contentForNote(id: id) ?? "" },
+                    commitMessageOverride: commitMessageOverride
+                )
+
+                switch outcome {
+                case .nothingToPush:
+                    index.folders[curIdx].sharedSpace?.status = hasUnresolvedConflicts(inFolderId: folderId) ? .attention : .synced
+                    index.folders[curIdx].sharedSpace?.lastErrorMessage = nil
+                    saveIndexAtomically()
+                    return
+
+                case .pushed(let commitSha, let updatedShas, let pushedAt):
+                    index.folders[curIdx].sharedSpace?.lastSyncedCommitSha = commitSha
+                    index.folders[curIdx].sharedSpace?.lastSyncedAt = pushedAt
+                    index.folders[curIdx].sharedSpace?.etag = nil
+                    index.folders[curIdx].sharedSpace?.status = hasUnresolvedConflicts(inFolderId: folderId) ? .attention : .synced
+                    index.folders[curIdx].sharedSpace?.lastErrorMessage = nil
+                    pendingDeletedRemotePaths[folderId] = []
+
+                    for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folderId {
+                        if let remotePath = index.notes[noteIdx].remote?.path,
+                           let newBlobSha = updatedShas[remotePath] {
+                            index.notes[noteIdx].remote?.baseBlobSha = newBlobSha
+                            index.notes[noteIdx].remote?.lastSyncedAt = pushedAt
+                            index.notes[noteIdx].remote?.localOnlyEdit = false
+                        }
+                    }
+                    pruneUnusedBaseCacheEntries()
+                    saveIndexAtomically()
+                    lastSpaceErrorMessage = nil
+                    return
+
+                case .needsPullAndRetry:
+                    if attempt < SharedSpacesConstants.maxPushRetryAttempts {
+                        try await pullSpace(folderId: folderId)
+                        continue
+                    } else {
+                        index.folders[curIdx].sharedSpace?.status = .attention
+                        index.folders[curIdx].sharedSpace?.lastErrorMessage = SharedSpaceError.nonFastForward.localizedDescription
+                        saveIndexAtomically()
+                        throw SharedSpaceError.nonFastForward
+                    }
+                }
+            } catch {
+                updateSpaceStatusAfterError(error, forFolderId: folderId)
+                throw error
+            }
+        }
+    }
+
+    func syncSpace(folderId: String) async throws {
+        try await pullSpace(folderId: folderId)
+        if let space = sharedSpace(forFolderId: folderId), space.role.canEditDirectly {
+            try await pushSpace(folderId: folderId)
+        }
+    }
+
+    func syncAllSharedSpaces() async {
+        guard SharedSpacesFeatureGate.isActive else { return }
+        let ids = sharedFolders.map(\.id)
+        for fid in ids {
+            try? await syncSpace(folderId: fid)
+        }
+    }
+
+    func flushSharedSpacesOnBackground() {
+        guard SharedSpacesFeatureGate.isActive else { return }
+        let pendingFolderIds = Array(spacePushTasks.keys)
+        for fid in pendingFolderIds {
+            triggerScheduledPushImmediatelyIfNeeded(forFolderId: fid)
+        }
+    }
+
+    func handleAppBecameActive() {
+        guard SharedSpacesFeatureGate.isActive else { return }
+        Task {
+            await refreshGitHubAccountIfSignedIn()
+            if let fid = activeFolder?.id, sharedSpace(forFolderId: fid) != nil {
+                rescanExternalChanges(forFolderId: fid)
+                try? await pullSpace(folderId: fid)
+            }
+        }
+    }
+
+    func startSharedSpacePollingIfNeeded() {
+        guard SharedSpacesFeatureGate.isActive, spacePollTask == nil else { return }
+        spacePollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.spacePollIntervalNanoseconds)
+                guard !Task.isCancelled, let self else { break }
+                if SharedSpacesFeatureGate.isActive,
+                   let fid = self.activeFolder?.id,
+                   self.sharedSpace(forFolderId: fid) != nil {
+                    try? await self.pullSpace(folderId: fid)
+                }
+            }
+        }
+    }
+
+    func stopSharedSpacePolling() {
+        spacePollTask?.cancel()
+        spacePollTask = nil
+    }
+
+    func updateSpaceVisibility(folderId: String, visibility: SharedSpaceVisibility) async throws {
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[idx].sharedSpace else {
+            return
+        }
+        guard space.role == .owner else {
+            throw SharedSpaceError.forbidden("Only the space owner can change visibility.")
+        }
+        let updated = try await spaceSyncEngine.client.updateRepositoryVisibility(
+            owner: space.owner,
+            repo: space.repo,
+            isPrivate: visibility == .private
+        )
+        index.folders[idx].sharedSpace?.visibility = updated.isPrivate ? .private : .public
+        saveIndexAtomically()
+    }
+
+    // MARK: Shared Spaces — Conflict Resolution (§6.4)
+
+    func resolveConflict(noteId: String, resolution: SpaceConflictResolution) async throws {
+        guard let pair = conflictPair(forNoteId: noteId) else { return }
+        suppressSpacePushScheduling = true
+        defer { suppressSpacePushScheduling = false }
+
+        switch resolution {
+        case .keepTheirs:
+            if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
+                index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+            }
+            removeNoteSilently(id: pair.localCopyNoteId)
+            selectNote(pair.remoteNoteId)
+            if let folderIdx = index.folders.firstIndex(where: { $0.id == pair.folderId }),
+               !hasUnresolvedConflicts(inFolderId: pair.folderId) {
+                index.folders[folderIdx].sharedSpace?.status = .synced
+            }
+            saveIndexAtomically()
+
+        case .keepMine:
+            replaceNoteContentThroughStore(noteId: pair.remoteNoteId, newContent: pair.localContent)
+            if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
+                index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+            }
+            removeNoteSilently(id: pair.localCopyNoteId)
+            selectNote(pair.remoteNoteId)
+            saveIndexAtomically()
+            if sharedSpace(forFolderId: pair.folderId)?.role.canEditDirectly == true {
+                try await pushSpace(folderId: pair.folderId)
+            }
+
+        case .keepBoth:
+            if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
+                index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+            }
+            if let localIdx = index.notes.firstIndex(where: { $0.id == pair.localCopyNoteId }) {
+                index.notes[localIdx].remote?.conflictPartnerNoteId = nil
+                index.notes[localIdx].remote?.isConflictLocalCopy = false
+                index.notes[localIdx].remote?.baseBlobSha = nil
+            }
+            saveIndexAtomically()
+            if sharedSpace(forFolderId: pair.folderId)?.role.canEditDirectly == true {
+                try await pushSpace(folderId: pair.folderId)
+            }
+        }
+    }
+
+    // MARK: Shared Spaces — §6.5 On-Disk Materialization & External Changes
+
+    @discardableResult
+    func chooseSpacesParentFolder() -> URL? {
+        guard let parent = spaceSyncEngine.diskManager.chooseSpacesParentDirectory() else { return nil }
+        for folder in sharedFolders {
+            _ = materializeSpaceToDisk(folderId: folder.id, promptIfNeeded: false)
+        }
+        return parent
+    }
+
+    @discardableResult
+    func materializeSpaceToDisk(folderId: String, promptIfNeeded: Bool = false) -> URL? {
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[folderIdx].sharedSpace else {
+            return nil
+        }
+
+        let parentURL: URL?
+        if let existing = spaceSyncEngine.diskManager.resolveSpacesParentDirectory() {
+            parentURL = existing
+        } else if promptIfNeeded {
+            parentURL = spaceSyncEngine.diskManager.chooseSpacesParentDirectory()
+        } else {
+            parentURL = nil
+        }
+        guard let parentURL else { return nil }
+
+        let folderName = index.folders[folderIdx].name
+        var files = cachedSpaceSystemFiles[folderId] ?? [:]
+        let lang = SpaceTemplates.resolveLanguage(space.language)
+        var indexNotes: [SpaceIndexNoteEntry] = []
+
+        for note in index.notes where note.folderId == folderId && !note.isConflictLocalCopy {
+            let remotePath = note.remote?.path ?? SpacePathValidator.slugifyNoteFilename(note.title)
+            let content = contentForNote(id: note.id)
+            files[remotePath] = content
+            indexNotes.append(SpaceIndexNoteEntry(path: remotePath, title: note.title, content: content))
+        }
+
+        if files["README.md"] == nil || files["AGENTS.md"] == nil || files[".claritypad/space.json"] == nil {
+            let defaults = SpaceTemplates.initialSpaceFiles(
+                name: folderName,
+                owner: space.owner,
+                repo: space.repo,
+                language: lang,
+                notes: indexNotes
+            )
+            for (k, v) in defaults where files[k] == nil {
+                files[k] = v
+            }
+        }
+        files["INDEX.md"] = SpaceTemplates.indexMarkdown(spaceName: folderName, language: lang, notes: indexNotes)
+
+        var materializedDir: URL?
+        writeMaterializedMutation(folderId: folderId) {
+            materializedDir = try? spaceSyncEngine.diskManager.materializeFiles(files, spaceName: folderName, parentURL: parentURL)
+        }
+        guard let dir = materializedDir else { return nil }
+
+        index.folders[folderIdx].sharedSpace?.localMaterializedPath = dir.path
+        saveIndexAtomically()
+        startWatcher(forFolderId: folderId, directoryURL: dir)
+        return dir
+    }
+
+    func rescanExternalChanges(forFolderId folderId: String) {
+        guard !selfWritingMaterializedFolderIds.contains(folderId),
+              let dir = materializedDirectoryURL(forFolderId: folderId),
+              FileManager.default.fileExists(atPath: dir.path) else {
+            return
+        }
+        var knownByPath: [String: String] = [:]
+        for note in index.notes where note.folderId == folderId && !note.isConflictLocalCopy {
+            if let path = note.remote?.path {
+                knownByPath[path] = contentForNote(id: note.id)
+            }
+        }
+        let detected = spaceSyncEngine.diskManager.scanExternalChanges(
+            in: dir,
+            folderId: folderId,
+            knownNotesByPath: knownByPath
+        )
+        if detected.isEmpty {
+            spaceExternalChanges.removeValue(forKey: folderId)
+        } else {
+            spaceExternalChanges[folderId] = detected
+        }
+    }
+
+    func applyAndSyncExternalChanges(
+        folderId: String,
+        selectedPaths: Set<String>? = nil
+    ) async throws {
+        let pending = spaceExternalChanges[folderId] ?? []
+        let chosen = selectedPaths.map { set in pending.filter { set.contains($0.relativePath) } } ?? pending
+        guard !chosen.isEmpty else { return }
+
+        suppressSpacePushScheduling = true
+        for change in chosen {
+            switch change.kind {
+            case .added:
+                let parsed = SpaceFrontmatterDocument.parse(change.newContent)
+                let fallbackTitle = URL(fileURLWithPath: change.relativePath).deletingPathExtension().lastPathComponent
+                let title = parsed.title ?? NoteTextUtilities.extractTitleFromFirstLine(change.newContent).nilIfEmpty ?? fallbackTitle
+                let created = createNote(
+                    in: folderId,
+                    title: title,
+                    content: change.newContent,
+                    kind: .markdownFile,
+                    sourceFileName: URL(fileURLWithPath: change.relativePath).lastPathComponent,
+                    titleManual: true,
+                    select: false,
+                    promptForSaveOnLeave: false
+                )
+                if let idx = index.notes.firstIndex(where: { $0.id == created.id }) {
+                    index.notes[idx].remote = SharedNoteRemote(path: change.relativePath, baseBlobSha: nil, lastSyncedAt: nil)
+                }
+
+            case .modified:
+                if let existing = index.notes.first(where: { $0.folderId == folderId && $0.remote?.path == change.relativePath }) {
+                    replaceNoteContentThroughStore(noteId: existing.id, newContent: change.newContent)
+                }
+
+            case .deleted:
+                if let existing = index.notes.first(where: { $0.folderId == folderId && $0.remote?.path == change.relativePath }) {
+                    if existing.remote?.baseBlobSha != nil {
+                        pendingDeletedRemotePaths[folderId, default: []].insert(change.relativePath)
+                    }
+                    removeNoteSilently(id: existing.id)
+                }
+            }
+        }
+        suppressSpacePushScheduling = false
+        saveIndexAtomically()
+
+        let appliedPaths = Set(chosen.map(\.relativePath))
+        let remaining = pending.filter { !appliedPaths.contains($0.relativePath) }
+        if remaining.isEmpty {
+            spaceExternalChanges.removeValue(forKey: folderId)
+        } else {
+            spaceExternalChanges[folderId] = remaining
+        }
+
+        if sharedSpace(forFolderId: folderId)?.role.canEditDirectly == true {
+            try await pushSpace(folderId: folderId)
+        }
+    }
+
+    func dismissExternalChanges(folderId: String) {
+        spaceExternalChanges.removeValue(forKey: folderId)
+    }
+
+    func revealSharedSpaceInFinder(folderId: String) {
+        guard let dir = materializeSpaceToDisk(folderId: folderId, promptIfNeeded: true) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([dir])
+    }
+
+    // MARK: Shared Spaces — Version History & Restore
+
+    func fetchNoteHistory(noteId: String, limit: Int = 30) async throws -> [SpaceCommit] {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let path = note.remote?.path,
+              let space = sharedSpace(forFolderId: note.folderId) else {
+            return []
+        }
+        return try await spaceSyncEngine.fetchHistory(config: space, path: path, limit: limit)
+    }
+
+    func fetchNoteVersion(noteId: String, commitSha: String) async throws -> String {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let path = note.remote?.path,
+              let space = sharedSpace(forFolderId: note.folderId) else {
+            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+        }
+        return try await spaceSyncEngine.fetchVersionContent(config: space, path: path, commitSha: commitSha)
+    }
+
+    func restoreNoteVersion(noteId: String, commitSha: String) async throws {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let space = sharedSpace(forFolderId: note.folderId) else {
+            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+        }
+        let restoredText = try await fetchNoteVersion(noteId: noteId, commitSha: commitSha)
+        suppressSpacePushScheduling = true
+        replaceNoteContentThroughStore(noteId: noteId, newContent: restoredText)
+        suppressSpacePushScheduling = false
+
+        if let dir = materializedDirectoryURL(forFolderId: note.folderId),
+           let remotePath = note.remote?.path {
+            writeMaterializedMutation(folderId: note.folderId) {
+                spaceSyncEngine.diskManager.writeSingleMaterializedFile(relativePath: remotePath, content: restoredText, in: dir)
+            }
+        }
+
+        if space.role.canEditDirectly {
+            try await pushSpace(
+                folderId: note.folderId,
+                commitMessageOverride: SpaceSyncEngine.autoCommitMessage(for: .restore(title: note.title))
+            )
+        }
+    }
+
+    // MARK: Shared Spaces — Phase 3 People & Suggestions
+
+    @discardableResult
+    func refreshSpacePeople(folderId: String) async throws -> [SpaceCollaborator] {
+        guard let space = sharedSpace(forFolderId: folderId) else { return [] }
+        let people = try await spaceSyncEngine.listPeople(config: space)
+        spaceCollaborators[folderId] = people
+        return people
+    }
+
+    func inviteCollaborator(folderId: String, username: String) async throws {
+        guard let space = sharedSpace(forFolderId: folderId) else { return }
+        try await spaceSyncEngine.invitePerson(config: space, username: username)
+        _ = try? await refreshSpacePeople(folderId: folderId)
+    }
+
+    func removeCollaborator(folderId: String, collaborator: SpaceCollaborator) async throws {
+        guard let space = sharedSpace(forFolderId: folderId) else { return }
+        try await spaceSyncEngine.removePerson(config: space, collaborator: collaborator)
+        _ = try? await refreshSpacePeople(folderId: folderId)
+    }
+
+    func submitSuggestion(forNoteId noteId: String, message: String) async throws -> SpaceSuggestion {
+        flushPendingSaves()
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let path = note.remote?.path,
+              let space = sharedSpace(forFolderId: note.folderId) else {
+            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+        }
+        if githubAccount == nil {
+            await refreshGitHubAccountIfSignedIn()
+        }
+        let login = githubAccount?.login ?? "contributor"
+        let content = contentForNote(id: noteId)
+        let suggestion = try await spaceSyncEngine.submitSuggestion(
+            config: space,
+            noteTitle: note.title,
+            notePath: path,
+            newContent: content,
+            message: message,
+            currentUserLogin: login
+        )
+        pendingContributorNoteIds.remove(noteId)
+        return suggestion
+    }
+
+    @discardableResult
+    func refreshSpaceSuggestions(folderId: String) async throws -> [SpaceSuggestion] {
+        guard let space = sharedSpace(forFolderId: folderId) else { return [] }
+        let remoteSuggestions = try await spaceSyncEngine.listSuggestions(config: space)
+        let offlineSuggestions = (spaceSuggestions[folderId] ?? []).filter(\.isOfflineFile)
+        let combined = offlineSuggestions + remoteSuggestions
+        spaceSuggestions[folderId] = combined
+        return combined
+    }
+
+    func loadSuggestionFiles(
+        folderId: String,
+        suggestion: SpaceSuggestion
+    ) async throws -> [SpaceSuggestionFile] {
+        guard let space = sharedSpace(forFolderId: folderId) else { return suggestion.files }
+        return try await spaceSyncEngine.loadSuggestionFiles(config: space, suggestion: suggestion)
+    }
+
+    func acceptSuggestion(
+        folderId: String,
+        suggestion: SpaceSuggestion,
+        asSeparateNote: Bool = false
+    ) async throws {
+        guard let space = sharedSpace(forFolderId: folderId) else { return }
+
+        if suggestion.isOfflineFile || asSeparateNote {
+            let files = suggestion.files.isEmpty
+                ? try await spaceSyncEngine.loadSuggestionFiles(config: space, suggestion: suggestion)
+                : suggestion.files
+
+            suppressSpacePushScheduling = true
+            for file in files {
+                if asSeparateNote {
+                    let parsed = SpaceFrontmatterDocument.parse(file.proposedContent)
+                    let baseTitle = parsed.title ?? URL(fileURLWithPath: file.path).deletingPathExtension().lastPathComponent
+                    let sepTitle = "\(baseTitle) (suggestion by \(suggestion.authorLogin))"
+                    let sepPath = uniqueRemotePath(inFolderId: folderId, title: sepTitle)
+                    let created = createNote(
+                        in: folderId,
+                        title: sepTitle,
+                        content: file.proposedContent,
+                        kind: .markdownFile,
+                        titleManual: true,
+                        select: false
+                    )
+                    if let idx = index.notes.firstIndex(where: { $0.id == created.id }) {
+                        index.notes[idx].remote = SharedNoteRemote(path: sepPath, baseBlobSha: nil, lastSyncedAt: nil)
+                    }
+                } else if let existing = index.notes.first(where: { $0.folderId == folderId && $0.remote?.path == file.path }) {
+                    replaceNoteContentThroughStore(noteId: existing.id, newContent: file.proposedContent)
+                } else {
+                    let parsed = SpaceFrontmatterDocument.parse(file.proposedContent)
+                    let fallback = URL(fileURLWithPath: file.path).deletingPathExtension().lastPathComponent
+                    let created = createNote(
+                        in: folderId,
+                        title: parsed.title ?? fallback,
+                        content: file.proposedContent,
+                        kind: .markdownFile,
+                        titleManual: true,
+                        select: false
+                    )
+                    if let idx = index.notes.firstIndex(where: { $0.id == created.id }) {
+                        index.notes[idx].remote = SharedNoteRemote(path: file.path, baseBlobSha: nil, lastSyncedAt: nil)
+                    }
+                }
+            }
+            suppressSpacePushScheduling = false
+            saveIndexAtomically()
+
+            if !suggestion.isOfflineFile {
+                try? await spaceSyncEngine.declineSuggestion(config: space, suggestion: suggestion)
+            }
+            spaceSuggestions[folderId]?.removeAll { $0.id == suggestion.id }
+            if space.role.canEditDirectly {
+                try await pushSpace(folderId: folderId)
+            }
+            return
+        }
+
+        try await spaceSyncEngine.acceptSuggestion(config: space, suggestion: suggestion)
+        spaceSuggestions[folderId]?.removeAll { $0.id == suggestion.id }
+        try await pullSpace(folderId: folderId)
+    }
+
+    func declineSuggestion(folderId: String, suggestion: SpaceSuggestion) async throws {
+        if !suggestion.isOfflineFile, let space = sharedSpace(forFolderId: folderId) {
+            try await spaceSyncEngine.declineSuggestion(config: space, suggestion: suggestion)
+        }
+        spaceSuggestions[folderId]?.removeAll { $0.id == suggestion.id }
+    }
+
+    func exportSuggestionFile(forNoteId noteId: String, message: String) -> (filename: String, content: String)? {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let path = note.remote?.path,
+              let space = sharedSpace(forFolderId: note.folderId) else {
+            return nil
+        }
+        return SpaceSyncEngine.exportSuggestionFile(
+            config: space,
+            noteTitle: note.title,
+            notePath: path,
+            content: contentForNote(id: noteId),
+            message: message
+        )
+    }
+
+    @discardableResult
+    func importSuggestionFile(url: URL, intoFolderId folderId: String) -> SpaceSuggestion? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let decoded = MarkdownDocument.decode(data) else {
+            return nil
+        }
+        let normalized = MarkdownDocument.normalizeLineEndings(decoded)
+        let parsed = SpaceFrontmatterDocument.parse(normalized)
+        guard let target = parsed.suggestionFor else { return nil }
+        let parts = target.split(separator: "/", maxSplits: 2).map(String.init)
+        let targetPath = parts.count == 3 ? parts[2] : nil
+        let baseContent = targetPath.flatMap { path in
+            index.notes.first(where: { $0.folderId == folderId && $0.remote?.path == path }).map { contentForNote(id: $0.id) }
+        } ?? ""
+        guard let suggestion = SpaceSyncEngine.parseSuggestionFile(rawMarkdown: normalized, existingBaseContent: baseContent) else {
+            return nil
+        }
+        spaceSuggestions[folderId, default: []].insert(suggestion, at: 0)
+        return suggestion
+    }
+
+    // MARK: Shared Spaces — Phase 4 AI Hand-Off
+
+    func buildCopyForAIPack(folderId: String, noteIds: [String]? = nil) -> SpaceAIPack? {
+        guard let folder = index.folders.first(where: { $0.id == folderId }),
+              let space = folder.sharedSpace else {
+            return nil
+        }
+        let lang = SpaceTemplates.resolveLanguage(space.language)
+        let folderNotes = index.notes
+            .filter { $0.folderId == folderId && !$0.isConflictLocalCopy }
+            .sorted { $0.order < $1.order }
+
+        let selectedNotes: [LibraryNote]
+        if let noteIds {
+            let allowed = Set(noteIds)
+            selectedNotes = folderNotes.filter { allowed.contains($0.id) }
+        } else {
+            selectedNotes = folderNotes
+        }
+
+        let allIndexEntries = folderNotes.map { note in
+            SpaceIndexNoteEntry(
+                path: note.remote?.path ?? SpacePathValidator.slugifyNoteFilename(note.title),
+                title: note.title,
+                content: contentForNote(id: note.id)
+            )
+        }
+        let agentsMd = cachedSpaceSystemFiles[folderId]?["AGENTS.md"]
+            ?? SpaceTemplates.agentsMarkdown(name: folder.name, language: lang)
+        let indexMd = SpaceTemplates.indexMarkdown(spaceName: folder.name, language: lang, notes: allIndexEntries)
+        let packedNotes: [(path: String, content: String)] = selectedNotes.map { note in
+            let path = note.remote?.path ?? SpacePathValidator.slugifyNoteFilename(note.title)
+            return (path: path, content: contentForNote(id: note.id))
+        }
+
+        return SpaceSyncEngine.buildCopyForAIPack(
+            spaceName: folder.name,
+            agentsMd: agentsMd,
+            indexMd: indexMd,
+            notes: packedNotes
+        )
+    }
+
+    func promptsForSpace(folderId: String) -> [SpacePromptTemplate] {
+        guard let folder = index.folders.first(where: { $0.id == folderId }),
+              let space = folder.sharedSpace else {
+            return []
+        }
+        let lang = SpaceTemplates.resolveLanguage(space.language)
+        let dir = materializedDirectoryURL(forFolderId: folderId)
+        return SpaceSyncEngine.loadPrompts(spaceName: folder.name, language: lang, materializedSpaceDir: dir)
+    }
+
+    @discardableResult
+    func pasteAIOutputAsNote(_ rawText: String, inFolderId folderId: String? = nil) -> LibraryNote {
+        let draft = SpaceSyncEngine.parsePastedAIOutput(rawText)
+        let targetFolderId = folderId ?? activeTargetFolderId()
+        return createNote(
+            in: targetFolderId,
+            title: draft.title,
+            content: draft.content,
+            kind: .markdownFile,
+            sourceFileName: draft.suggestedFilename,
+            titleManual: true,
+            select: true,
+            promptForSaveOnLeave: false
+        )
+    }
+
+    // MARK: Shared Spaces — Internal Helpers
+
+    private func buildSyncNoteInputs(
+        forFolderId folderId: String
+    ) -> [(id: String, title: String, path: String, baseBlobSha: String?, isConflictLocalCopy: Bool)] {
+        index.notes
+            .filter { $0.folderId == folderId }
+            .map { note in
+                let path = note.remote?.path ?? SpacePathValidator.slugifyNoteFilename(note.title)
+                return (
+                    id: note.id,
+                    title: note.title,
+                    path: path,
+                    baseBlobSha: note.remote?.baseBlobSha,
+                    isConflictLocalCopy: note.isConflictLocalCopy
+                )
+            }
+    }
+
+    private func uniqueRemotePath(
+        inFolderId folderId: String,
+        title: String? = nil,
+        preferredPath: String? = nil,
+        excludingNoteId: String? = nil
+    ) -> String {
+        let usedLower = Set(
+            index.notes
+                .filter { $0.folderId == folderId && $0.id != excludingNoteId }
+                .compactMap { $0.remote?.path.lowercased() }
+        )
+        let rawCandidate = preferredPath ?? SpacePathValidator.slugifyNoteFilename(title ?? NoteTextUtilities.defaultNoteTitle)
+        let validation = SpacePathValidator.validateNotePath(rawCandidate)
+        let dir = validation.directory ?? ""
+        let baseName = validation.basename ?? SpacePathValidator.slugifyNoteFilename(title ?? NoteTextUtilities.defaultNoteTitle)
+        let stem = baseName.lowercased().hasSuffix(".md") ? String(baseName.dropLast(3)) : baseName
+
+        var idx = 1
+        while true {
+            let suffix = idx == 1 ? "" : "-\(idx)"
+            let fname = "\(stem)\(suffix).md"
+            let candidate = dir.isEmpty ? fname : "\(dir)/\(fname)"
+            if !usedLower.contains(candidate.lowercased()) && !SharedSpacesConstants.systemPaths.contains(candidate) {
+                return candidate
+            }
+            idx += 1
+        }
+    }
+
+    private func handleSavedSharedNote(noteId: String, content: String) {
+        guard let idx = index.notes.firstIndex(where: { $0.id == noteId }),
+              let folder = index.folders.first(where: { $0.id == index.notes[idx].folderId }),
+              let space = folder.sharedSpace else {
+            return
+        }
+
+        if index.notes[idx].remote == nil {
+            index.notes[idx].remote = SharedNoteRemote(
+                path: uniqueRemotePath(inFolderId: folder.id, title: index.notes[idx].title, excludingNoteId: noteId),
+                baseBlobSha: nil,
+                lastSyncedAt: nil
+            )
+            saveIndexAtomically()
+        }
+
+        guard let remote = index.notes[idx].remote else { return }
+
+        if remote.isConflictLocalCopy != true,
+           let dir = materializedDirectoryURL(forFolderId: folder.id) {
+            writeMaterializedMutation(folderId: folder.id) {
+                spaceSyncEngine.diskManager.writeSingleMaterializedFile(relativePath: remote.path, content: content, in: dir)
+            }
+        }
+
+        guard SharedSpacesFeatureGate.isActive else { return }
+
+        if space.role.canEditDirectly {
+            if remote.isConflictLocalCopy != true {
+                scheduleDebouncedSpacePush(forFolderId: folder.id)
+            }
+        } else if space.role.canSuggestChanges {
+            let localSha = GitBlobHash.sha1Hex(of: content)
+            if remote.baseBlobSha != localSha {
+                pendingContributorNoteIds.insert(noteId)
+            } else {
+                pendingContributorNoteIds.remove(noteId)
+            }
+        } else if space.role == .reader {
+            let localSha = GitBlobHash.sha1Hex(of: content)
+            let isModified = (remote.baseBlobSha != localSha)
+            if index.notes[idx].remote?.localOnlyEdit != isModified {
+                index.notes[idx].remote?.localOnlyEdit = isModified
+                saveIndexAtomically()
+            }
+        }
+    }
+
+    private func scheduleDebouncedSpacePush(forFolderId folderId: String) {
+        guard SharedSpacesFeatureGate.isActive else { return }
+        spacePushTasks[folderId]?.cancel()
+        spacePushTasks[folderId] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.spacePushDebounceNanoseconds)
+            guard !Task.isCancelled, let self else { return }
+            try? await self.pushSpace(folderId: folderId)
+        }
+    }
+
+    private func triggerScheduledPushImmediatelyIfNeeded(forFolderId folderId: String) {
+        guard SharedSpacesFeatureGate.isActive,
+              let task = spacePushTasks.removeValue(forKey: folderId) else {
+            return
+        }
+        task.cancel()
+        Task { [weak self] in
+            try? await self?.pushSpace(folderId: folderId)
+        }
+    }
+
+    private func applyPullPlan(_ plan: SpacePullApplyPlan, toFolderId folderId: String) {
+        suppressSpacePushScheduling = true
+        defer { suppressSpacePushScheduling = false }
+
+        let now = Date()
+        var needsFollowUpPush = false
+
+        // 1. Apply system & metadata cache updates
+        if !plan.systemFiles.isEmpty || !plan.metadataFiles.isEmpty {
+            var existing = cachedSpaceSystemFiles[folderId] ?? [:]
+            for (k, v) in plan.systemFiles { existing[k] = v }
+            for (k, v) in plan.metadataFiles { existing[k] = v }
+            cachedSpaceSystemFiles[folderId] = existing
+        }
+
+        // 2. Creates
+        for item in plan.creates {
+            let created = createNote(
+                in: folderId,
+                title: item.title,
+                content: item.content,
+                kind: .markdownFile,
+                sourceFileName: URL(fileURLWithPath: item.path).lastPathComponent,
+                titleManual: true,
+                select: false,
+                promptForSaveOnLeave: false
+            )
+            if let idx = index.notes.firstIndex(where: { $0.id == created.id }) {
+                index.notes[idx].remote = SharedNoteRemote(
+                    path: item.path,
+                    baseBlobSha: item.remoteSha,
+                    lastSyncedAt: now
+                )
+            }
+        }
+
+        // 3. Fast-forward & clean 3-way merge updates
+        for item in plan.updates {
+            replaceNoteContentThroughStore(noteId: item.noteId, newContent: item.content)
+            if let idx = index.notes.firstIndex(where: { $0.id == item.noteId }) {
+                index.notes[idx].remote?.baseBlobSha = item.baseBlobSha
+                index.notes[idx].remote?.lastSyncedAt = now
+                index.notes[idx].remote?.localOnlyEdit = false
+            }
+            if item.markDirtyForNextPush {
+                needsFollowUpPush = true
+            }
+        }
+
+        // 4. Base-only updates (converged edits)
+        for item in plan.baseOnlyUpdates {
+            if let idx = index.notes.firstIndex(where: { $0.id == item.noteId }) {
+                index.notes[idx].remote?.baseBlobSha = item.remoteSha
+                index.notes[idx].remote?.lastSyncedAt = now
+            }
+        }
+
+        // 5. Remote clean deletions (undoable via existing 5-second undo!)
+        for deletedNoteId in plan.deletes {
+            _ = deleteNote(deletedNoteId)
+        }
+
+        // 6. Conflicts (keep remote as canonical note; create local sibling copy; never emit conflict markers)
+        for conflict in plan.conflicts {
+            replaceNoteContentThroughStore(noteId: conflict.existingNoteId, newContent: conflict.remoteContent)
+            let sibling = createNote(
+                in: folderId,
+                title: conflict.localCopyTitle,
+                content: conflict.localCopyContent,
+                kind: .markdownFile,
+                sourceFileName: URL(fileURLWithPath: conflict.localCopyPath).lastPathComponent,
+                titleManual: true,
+                select: false,
+                promptForSaveOnLeave: false
+            )
+            if let remoteIdx = index.notes.firstIndex(where: { $0.id == conflict.existingNoteId }) {
+                index.notes[remoteIdx].remote?.baseBlobSha = conflict.remoteSha
+                index.notes[remoteIdx].remote?.lastSyncedAt = now
+                index.notes[remoteIdx].remote?.conflictPartnerNoteId = sibling.id
+                index.notes[remoteIdx].remote?.isConflictLocalCopy = false
+            }
+            if let sibIdx = index.notes.firstIndex(where: { $0.id == sibling.id }) {
+                index.notes[sibIdx].remote = SharedNoteRemote(
+                    path: conflict.localCopyPath,
+                    baseBlobSha: nil,
+                    lastSyncedAt: now,
+                    conflictPartnerNoteId: conflict.existingNoteId,
+                    isConflictLocalCopy: true
+                )
+            }
+        }
+
+        // 7. Update folder sync metadata
+        if let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
+            index.folders[folderIdx].sharedSpace?.lastSyncedCommitSha = plan.newCommitSha
+            index.folders[folderIdx].sharedSpace?.lastSyncedAt = now
+            index.folders[folderIdx].sharedSpace?.etag = plan.newETag
+            let hasConflicts = !plan.conflicts.isEmpty || hasUnresolvedConflicts(inFolderId: folderId)
+            index.folders[folderIdx].sharedSpace?.status = hasConflicts ? .attention : .synced
+            index.folders[folderIdx].sharedSpace?.lastErrorMessage = nil
+        }
+
+        pruneUnusedBaseCacheEntries()
+        saveIndexAtomically()
+
+        // 8. Mirror pulled updates to materialized disk folder if configured
+        if materializedDirectoryURL(forFolderId: folderId) != nil {
+            _ = materializeSpaceToDisk(folderId: folderId, promptIfNeeded: false)
+        }
+
+        if needsFollowUpPush, sharedSpace(forFolderId: folderId)?.role.canEditDirectly == true {
+            scheduleDebouncedSpacePush(forFolderId: folderId)
+        }
+    }
+
+    private func replaceNoteContentThroughStore(noteId: String, newContent: String) {
+        guard let idx = index.notes.firstIndex(where: { $0.id == noteId }) else { return }
+        let normalized = MarkdownDocument.normalizeLineEndings(newContent)
+        let hash = NoteTextUtilities.contentHash(normalized)
+        let bytes = normalized.utf8.count
+        let note = index.notes[idx]
+        let targetURL = noteFileURL(for: note)
+        if !note.needsSaveLocation {
+            if note.isExternalFile {
+                try? writeExternalNoteContent(normalized, for: note, to: targetURL)
+            } else {
+                try? writeNoteContentAtomically(normalized, to: targetURL)
+            }
+        }
+        dirtyContents.removeValue(forKey: noteId)
+        cacheContent(normalized, for: noteId)
+        index.notes[idx].byteSize = bytes
+        index.notes[idx].contentHash = hash
+        index.notes[idx].updatedAt = Date()
+        index.notes[idx].snippet = NoteTextUtilities.extractSnippetFromContent(normalized, displayedTitle: index.notes[idx].title)
+        index.notes[idx].searchText = NoteTextUtilities.buildSearchText(title: index.notes[idx].title, content: normalized)
+        if index.activeNoteId == noteId {
+            activeContent = normalized
+        }
+    }
+
+    private func removeNoteSilently(id noteId: String) {
+        guard let note = index.notes.first(where: { $0.id == noteId }) else { return }
+        let folderId = note.folderId
+        let wasActive = (index.activeNoteId == noteId)
+        evictCache(for: noteId)
+        dirtyContents.removeValue(forKey: noteId)
+        if !note.isExternalFile && !note.needsSaveLocation {
+            try? FileManager.default.removeItem(at: noteFileURL(for: note))
+        }
+        index.notes.removeAll { $0.id == noteId }
+        reindexNotes(inFolder: folderId)
+        if wasActive {
+            selectMostRecentlyUpdatedNote(preservingSelectedFolder: index.ui.sidebarView == .folder)
+        }
+    }
+
+    private func updateSpaceStatusAfterError(_ error: Error, forFolderId folderId: String) {
+        lastSpaceErrorMessage = error.localizedDescription
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }) else { return }
+        if let spaceErr = error as? SharedSpaceError, case .offline = spaceErr {
+            index.folders[idx].sharedSpace?.status = .offline
+        } else {
+            index.folders[idx].sharedSpace?.status = .attention
+        }
+        index.folders[idx].sharedSpace?.lastErrorMessage = error.localizedDescription
+        saveIndexAtomically()
+    }
+
+    private func hasUnresolvedConflicts(inFolderId folderId: String) -> Bool {
+        index.notes.contains { $0.folderId == folderId && $0.isConflictNote }
+    }
+
+    private func pruneUnusedBaseCacheEntries() {
+        let referenced = Set(index.notes.compactMap { $0.remote?.baseBlobSha })
+        spaceSyncEngine.baseCache.prune(keeping: referenced)
+    }
+
+    private func startWatchersForMaterializedSpaces() {
+        for folder in sharedFolders {
+            if let dir = materializedDirectoryURL(forFolderId: folder.id),
+               FileManager.default.fileExists(atPath: dir.path) {
+                startWatcher(forFolderId: folder.id, directoryURL: dir)
+            }
+        }
+    }
+
+    private func startWatcher(forFolderId folderId: String, directoryURL: URL) {
+        stopWatcher(forFolderId: folderId)
+        let watcher = SpaceDirectoryWatcher(rootURL: directoryURL) { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.rescanExternalChanges(forFolderId: folderId)
+            }
+        }
+        spaceWatchers[folderId] = watcher
+        watcher.start()
+    }
+
+    private func stopWatcher(forFolderId folderId: String) {
+        spaceWatchers.removeValue(forKey: folderId)?.stop()
+    }
+
+    private func writeMaterializedMutation(folderId: String, _ work: () -> Void) {
+        selfWritingMaterializedFolderIds.insert(folderId)
+        work()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            self?.selfWritingMaterializedFolderIds.remove(folderId)
         }
     }
 }

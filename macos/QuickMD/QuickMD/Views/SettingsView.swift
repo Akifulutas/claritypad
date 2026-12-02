@@ -31,6 +31,7 @@ struct SettingsView: View {
 struct GeneralSettingsView: View {
     @ObservedObject private var library = LibraryStore.shared
     @ObservedObject private var l10n = ClarityL10n.shared
+    @State private var showGitHubSignInSheet: Bool = false
 
     private var syncScrollBinding: Binding<Bool> {
         Binding(
@@ -106,10 +107,54 @@ struct GeneralSettingsView: View {
                 } header: {
                     sectionHeader(l10n[.readerAndMath])
                 }
+
+                if SharedSpacesFeatureGate.isActive {
+                    Section {
+                        if let account = library.githubAccount {
+                            LabeledContent(l10n[.githubAccount]) {
+                                HStack(spacing: 8) {
+                                    Text("@\(account.login)")
+                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                    Button(l10n[.signOut]) {
+                                        library.signOutGitHub()
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+
+                            Button(l10n[.manageAccessOnGitHub]) {
+                                NSWorkspace.shared.open(DeviceFlowAuth.revokeApplicationsURL)
+                            }
+                            .buttonStyle(.link)
+                            .font(.system(size: 11))
+                        } else {
+                            LabeledContent(l10n[.githubAccount]) {
+                                HStack(spacing: 8) {
+                                    Text(l10n[.notSignedIn])
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.secondary)
+                                    Button(l10n[.signIn]) {
+                                        showGitHubSignInSheet = true
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
+                        }
+                    } header: {
+                        sectionHeader(l10n[.githubAccount])
+                    } footer: {
+                        if library.githubAccount != nil {
+                            sectionFooter(l10n[.signOutRevokeNote])
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
         }
-        .frame(width: 450, height: 345)
+        .frame(width: 450, height: SharedSpacesFeatureGate.isActive ? 445 : 345)
+        .sheet(isPresented: $showGitHubSignInSheet) {
+            GitHubSignInSheet()
+        }
     }
 
     private func sectionHeader(_ title: String) -> some View {

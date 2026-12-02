@@ -18,10 +18,30 @@ struct LibraryFoldersColumnView: View {
     let onRenameFolder: (String, String) -> Void
     let onDeleteFolder: (String) -> Void
     let onMoveNoteToFolder: (String, String) -> Void
+    var syncingFolderIds: Set<String> = []
+    var onShareFolderAsSpace: ((String) -> Void)? = nil
+    var onManageSpace: ((String) -> Void)? = nil
+    var onSyncSpace: ((String) -> Void)? = nil
+    var onCopySpaceLink: ((String) -> Void)? = nil
+    var onCopySpaceForAI: ((String) -> Void)? = nil
+    var onCopySpaceFolderPath: ((String) -> Void)? = nil
+    var onPromptsForSpace: ((String) -> [SpacePromptTemplate])? = nil
+    var onCopyPrompt: ((SpacePromptTemplate) -> Void)? = nil
+    var onJoinSpace: (() -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingFolderId: String?
     @State private var renameDraft: String = ""
+
+    private var localFolders: [LibraryFolder] {
+        guard SharedSpacesFeatureGate.isActive else { return folders }
+        return folders.filter { !$0.isSharedSpace }
+    }
+
+    private var sharedFolders: [LibraryFolder] {
+        guard SharedSpacesFeatureGate.isActive else { return [] }
+        return folders.filter { $0.isSharedSpace }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,35 +65,36 @@ struct LibraryFoldersColumnView: View {
                         .padding(.horizontal, 10)
                         .padding(.bottom, 2)
 
-                    ForEach(folders) { folder in
-                        FolderRowView(
-                            folder: folder,
-                            count: folderCounts[folder.id, default: 0],
-                            isSelected: !isAllView && activeFolderId == folder.id,
-                            canDelete: canDeleteFolder(folder.id),
-                            isRenaming: renamingFolderId == folder.id,
-                            renameDraft: renamingFolderId == folder.id ? $renameDraft : .constant(folder.name),
-                            palette: palette,
-                            onSelect: { onSelectFolder(folder.id) },
-                            onBeginRename: {
-                                renameDraft = folder.name
-                                renamingFolderId = folder.id
-                            },
-                            onCommitRename: {
-                                let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !trimmed.isEmpty {
-                                    onRenameFolder(folder.id, trimmed)
+                    ForEach(localFolders) { folder in
+                        folderRow(for: folder)
+                    }
+
+                    if SharedSpacesFeatureGate.isActive && !sharedFolders.isEmpty {
+                        HStack {
+                            Text(l10n[.sharedHeader])
+                                .font(.system(size: 10, weight: .semibold))
+                                .tracking(0.6)
+                                .foregroundStyle(palette.textMuted)
+
+                            Spacer(minLength: 4)
+
+                            if let onJoinSpace {
+                                Button(action: onJoinSpace) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(palette.textMuted)
                                 }
-                                renamingFolderId = nil
-                            },
-                            onCancelRename: {
-                                renamingFolderId = nil
-                            },
-                            onDelete: { onDeleteFolder(folder.id) },
-                            onDropNoteId: { noteId in
-                                onMoveNoteToFolder(noteId, folder.id)
+                                .buttonStyle(.plain)
+                                .help(l10n[.joinASpace])
                             }
-                        )
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.top, 10)
+                        .padding(.bottom, 2)
+
+                        ForEach(sharedFolders) { folder in
+                            folderRow(for: folder)
+                        }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -94,6 +115,48 @@ struct LibraryFoldersColumnView: View {
                 .ignoresSafeArea(.container, edges: .top)
         }
         .accessibilityIdentifier("library-folders-column")
+    }
+
+    private func folderRow(for folder: LibraryFolder) -> some View {
+        FolderRowView(
+            folder: folder,
+            count: folderCounts[folder.id, default: 0],
+            isSelected: !isAllView && activeFolderId == folder.id,
+            canDelete: canDeleteFolder(folder.id),
+            isRenaming: renamingFolderId == folder.id,
+            isSyncing: syncingFolderIds.contains(folder.id),
+            renameDraft: renamingFolderId == folder.id ? $renameDraft : .constant(folder.name),
+            palette: palette,
+            onSelect: { onSelectFolder(folder.id) },
+            onBeginRename: {
+                renameDraft = folder.name
+                renamingFolderId = folder.id
+            },
+            onCommitRename: {
+                let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    onRenameFolder(folder.id, trimmed)
+                }
+                renamingFolderId = nil
+            },
+            onCancelRename: {
+                renamingFolderId = nil
+            },
+            onDelete: { onDeleteFolder(folder.id) },
+            onDropNoteId: { noteId in
+                onMoveNoteToFolder(noteId, folder.id)
+            },
+            onShareAsSpace: onShareFolderAsSpace.map { cb in { cb(folder.id) } },
+            onManageSpace: onManageSpace.map { cb in { cb(folder.id) } },
+            onSyncSpace: onSyncSpace.map { cb in { cb(folder.id) } },
+            onCopySpaceLink: onCopySpaceLink.map { cb in { cb(folder.id) } },
+            onCopySpaceForAI: onCopySpaceForAI.map { cb in { cb(folder.id) } },
+            onCopySpaceFolderPath: onCopySpaceFolderPath.map { cb in { cb(folder.id) } },
+            prompts: (SharedSpacesFeatureGate.isActive && folder.isSharedSpace)
+                ? (onPromptsForSpace?(folder.id) ?? [])
+                : [],
+            onCopyPrompt: onCopyPrompt
+        )
     }
 }
 
@@ -148,6 +211,7 @@ private struct FolderRowView: View {
     let isSelected: Bool
     let canDelete: Bool
     let isRenaming: Bool
+    let isSyncing: Bool
     @Binding var renameDraft: String
     let palette: ClarityGlassPalette
     let onSelect: () -> Void
@@ -156,16 +220,28 @@ private struct FolderRowView: View {
     let onCancelRename: () -> Void
     let onDelete: () -> Void
     let onDropNoteId: (String) -> Void
+    let onShareAsSpace: (() -> Void)?
+    let onManageSpace: (() -> Void)?
+    let onSyncSpace: (() -> Void)?
+    let onCopySpaceLink: (() -> Void)?
+    let onCopySpaceForAI: (() -> Void)?
+    let onCopySpaceFolderPath: (() -> Void)?
+    let prompts: [SpacePromptTemplate]
+    let onCopyPrompt: ((SpacePromptTemplate) -> Void)?
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
     @State private var isDropTargeted = false
     @FocusState private var isNameFieldFocused: Bool
 
+    private var isSharedVisible: Bool {
+        SharedSpacesFeatureGate.isActive && folder.isSharedSpace
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: isSelected ? "folder.fill" : "folder")
-                .font(.system(size: 13))
+            Image(systemName: isSharedVisible ? "person.2" : (isSelected ? "folder.fill" : "folder"))
+                .font(.system(size: isSharedVisible ? 12 : 13))
                 .foregroundStyle(palette.folderBlue)
                 .frame(width: 18)
 
@@ -192,6 +268,18 @@ private struct FolderRowView: View {
             }
 
             Spacer(minLength: 4)
+
+            if isSharedVisible, let space = folder.sharedSpace {
+                let effectiveStatus: SharedSpaceSyncStatus = isSyncing ? .syncing : space.status
+                if effectiveStatus != .synced {
+                    SpaceSyncStatusDot(
+                        status: effectiveStatus,
+                        errorMessage: space.lastErrorMessage,
+                        palette: palette,
+                        size: 6
+                    )
+                }
+            }
 
             if canDelete && isHovered && !isRenaming {
                 Button(action: onDelete) {
@@ -227,6 +315,40 @@ private struct FolderRowView: View {
         }
         .onHover { isHovered = $0 }
         .contextMenu {
+            if SharedSpacesFeatureGate.isActive {
+                if folder.isSharedSpace {
+                    if let onManageSpace {
+                        Button(l10n[.manageSpace], action: onManageSpace)
+                    }
+                    if let onSyncSpace {
+                        Button(l10n[.syncNow], action: onSyncSpace)
+                    }
+                    if let onCopySpaceLink {
+                        Button(l10n[.copyLink], action: onCopySpaceLink)
+                    }
+                    Divider()
+                    if let onCopySpaceForAI {
+                        Button(l10n[.copyForAI], action: onCopySpaceForAI)
+                    }
+                    if let onCopySpaceFolderPath {
+                        Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
+                    }
+                    if !prompts.isEmpty, let onCopyPrompt {
+                        Menu(l10n[.promptsMenu]) {
+                            ForEach(prompts) { prompt in
+                                Button(l10n.spacePromptDisplayName(fileName: prompt.name)) {
+                                    onCopyPrompt(prompt)
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                } else if let onShareAsSpace {
+                    Button(l10n[.shareAsSpace], action: onShareAsSpace)
+                    Divider()
+                }
+            }
+
             Button(l10n[.rename], action: onBeginRename)
             if canDelete {
                 Divider()

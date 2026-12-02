@@ -268,6 +268,30 @@
 		E1A7000001000001 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000001 /* PreviewViewController.swift */; };
 		E1A7000001000002 /* QuickLookMarkdownHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000002 /* QuickLookMarkdownHTML.swift */; };
 		E1A7000001000003 /* ClarityPadQuickLook.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E1A7000000000005 /* ClarityPadQuickLook.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		55A0000001000001 /* SpaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000001 /* SpaceModels.swift */; };
+		55A0000001000002 /* Diff3.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000002 /* Diff3.swift */; };
+		55A0000001000003 /* SpaceTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000003 /* SpaceTemplates.swift */; };
+		55A0000001000004 /* DeviceFlowAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000004 /* DeviceFlowAuth.swift */; };
+		55A0000001000005 /* GitHubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000005 /* GitHubClient.swift */; };
+		55A0000001000006 /* SpaceSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000006 /* SpaceSyncEngine.swift */; };
+		55A0000001000011 /* ShareSpaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000011 /* ShareSpaceSheet.swift */; };
+		55A0000001000012 /* VersionHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000012 /* VersionHistorySheet.swift */; };
+		55A0000001000013 /* SuggestionReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000013 /* SuggestionReviewView.swift */; };
+		55A0000001000014 /* JoinSpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000014 /* JoinSpaceView.swift */; };
+		55A0000001000015 /* SpaceConflictCompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000015 /* SpaceConflictCompareView.swift */; };
+		55A0000001000016 /* ExternalChangesReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000016 /* ExternalChangesReviewSheet.swift */; };
+		55A0000002000001 /* SpaceModels.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000001 /* SpaceModels.swift */; };
+		55A0000002000002 /* Diff3.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000002 /* Diff3.swift */; };
+		55A0000002000003 /* SpaceTemplates.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000003 /* SpaceTemplates.swift */; };
+		55A0000002000004 /* DeviceFlowAuth.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000004 /* DeviceFlowAuth.swift */; };
+		55A0000002000005 /* GitHubClient.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000005 /* GitHubClient.swift */; };
+		55A0000002000006 /* SpaceSyncEngine.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = 55A0000000000006 /* SpaceSyncEngine.swift */; };
+		55A0000002000021 /* SharedSpacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55A0000000000021 /* SharedSpacesTests.swift */; };
+		55A0000002000031 /* blob-sha.json in Resources */ = {isa = PBXBuildFile; fileRef = 55A0000000000031 /* blob-sha.json */; };
+		55A0000002000032 /* diff3.json in Resources */ = {isa = PBXBuildFile; fileRef = 55A0000000000032 /* diff3.json */; };
+		55A0000002000033 /* tree-diff.json in Resources */ = {isa = PBXBuildFile; fileRef = 55A0000000000033 /* tree-diff.json */; };
+		55A0000002000034 /* frontmatter-and-paths.json in Resources */ = {isa = PBXBuildFile; fileRef = 55A0000000000034 /* frontmatter-and-paths.json */; };
+		55A0000002000035 /* roles.json in Resources */ = {isa = PBXBuildFile; fileRef = 55A0000000000035 /* roles.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -479,6 +503,24 @@
 		E1A7000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		E1A7000000000004 /* ClarityPadQuickLook.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ClarityPadQuickLook.entitlements; sourceTree = "<group>"; };
 		E1A7000000000005 /* ClarityPadQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClarityPadQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		55A0000000000001 /* SpaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceModels.swift; sourceTree = "<group>"; };
+		55A0000000000002 /* Diff3.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diff3.swift; sourceTree = "<group>"; };
+		55A0000000000003 /* SpaceTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceTemplates.swift; sourceTree = "<group>"; };
+		55A0000000000004 /* DeviceFlowAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceFlowAuth.swift; sourceTree = "<group>"; };
+		55A0000000000005 /* GitHubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubClient.swift; sourceTree = "<group>"; };
+		55A0000000000006 /* SpaceSyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSyncEngine.swift; sourceTree = "<group>"; };
+		55A0000000000011 /* ShareSpaceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSpaceSheet.swift; sourceTree = "<group>"; };
+		55A0000000000012 /* VersionHistorySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VersionHistorySheet.swift; sourceTree = "<group>"; };
+		55A0000000000013 /* SuggestionReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionReviewView.swift; sourceTree = "<group>"; };
+		55A0000000000014 /* JoinSpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinSpaceView.swift; sourceTree = "<group>"; };
+		55A0000000000015 /* SpaceConflictCompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceConflictCompareView.swift; sourceTree = "<group>"; };
+		55A0000000000016 /* ExternalChangesReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalChangesReviewSheet.swift; sourceTree = "<group>"; };
+		55A0000000000021 /* SharedSpacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedSpacesTests.swift; sourceTree = "<group>"; };
+		55A0000000000031 /* blob-sha.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "blob-sha.json"; sourceTree = "<group>"; };
+		55A0000000000032 /* diff3.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "diff3.json"; sourceTree = "<group>"; };
+		55A0000000000033 /* tree-diff.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "tree-diff.json"; sourceTree = "<group>"; };
+		55A0000000000034 /* frontmatter-and-paths.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "frontmatter-and-paths.json"; sourceTree = "<group>"; };
+		55A0000000000035 /* roles.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "roles.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -530,6 +572,8 @@
 		A1B2C3D403000008 /* QuickMDTests */ = {
 			isa = PBXGroup;
 			children = (
+				55A0000003000002 /* Fixtures */,
+				55A0000000000021 /* SharedSpacesTests.swift */,
 				C1A7000000000013 /* ClarityLocalizationTests.swift */,
 				C1A7000000000008 /* MarkdownPreprocessorTests.swift */,
 				C1A7000000000007 /* LibraryStoreTests.swift */,
@@ -658,6 +702,7 @@
 		C1A7000003000001 /* Library */ = {
 			isa = PBXGroup;
 			children = (
+				55A0000003000001 /* SharedSpaces */,
 				C1A7000000000012 /* ClarityLocalization.swift */,
 				C1A7000000000009 /* ClarityGlassTheme.swift */,
 				C1A7000000000005 /* LaTeXExporter.swift */,
@@ -669,9 +714,48 @@
 			path = Library;
 			sourceTree = "<group>";
 		};
+		55A0000003000001 /* SharedSpaces */ = {
+			isa = PBXGroup;
+			children = (
+				55A0000000000001 /* SpaceModels.swift */,
+				55A0000000000002 /* Diff3.swift */,
+				55A0000000000003 /* SpaceTemplates.swift */,
+				55A0000000000004 /* DeviceFlowAuth.swift */,
+				55A0000000000005 /* GitHubClient.swift */,
+				55A0000000000006 /* SpaceSyncEngine.swift */,
+			);
+			path = SharedSpaces;
+			sourceTree = "<group>";
+		};
+		55A0000003000002 /* Fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				55A0000003000003 /* shared-spaces */,
+			);
+			path = Fixtures;
+			sourceTree = "<group>";
+		};
+		55A0000003000003 /* shared-spaces */ = {
+			isa = PBXGroup;
+			children = (
+				55A0000000000031 /* blob-sha.json */,
+				55A0000000000032 /* diff3.json */,
+				55A0000000000033 /* tree-diff.json */,
+				55A0000000000034 /* frontmatter-and-paths.json */,
+				55A0000000000035 /* roles.json */,
+			);
+			path = "shared-spaces";
+			sourceTree = "<group>";
+		};
 		A1B2C3D403000004 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				55A0000000000011 /* ShareSpaceSheet.swift */,
+				55A0000000000012 /* VersionHistorySheet.swift */,
+				55A0000000000013 /* SuggestionReviewView.swift */,
+				55A0000000000014 /* JoinSpaceView.swift */,
+				55A0000000000015 /* SpaceConflictCompareView.swift */,
+				55A0000000000016 /* ExternalChangesReviewSheet.swift */,
 				C1A7000000000011 /* LibraryWorkspaceView.swift */,
 				C1A7000000000010 /* LibraryEditorStageView.swift */,
 				C1A700000000000F /* LibraryTopChromeBar.swift */,
@@ -796,6 +880,7 @@
 			buildPhases = (
 				A1B2C3D402000004 /* Sources */,
 				A1B2C3D402000005 /* Frameworks */,
+				55A0000002000009 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -883,6 +968,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		55A0000002000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				55A0000002000031 /* blob-sha.json in Resources */,
+				55A0000002000032 /* diff3.json in Resources */,
+				55A0000002000033 /* tree-diff.json in Resources */,
+				55A0000002000034 /* frontmatter-and-paths.json in Resources */,
+				55A0000002000035 /* roles.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -890,6 +987,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				55A0000001000001 /* SpaceModels.swift in Sources */,
+				55A0000001000002 /* Diff3.swift in Sources */,
+				55A0000001000003 /* SpaceTemplates.swift in Sources */,
+				55A0000001000004 /* DeviceFlowAuth.swift in Sources */,
+				55A0000001000005 /* GitHubClient.swift in Sources */,
+				55A0000001000006 /* SpaceSyncEngine.swift in Sources */,
+				55A0000001000011 /* ShareSpaceSheet.swift in Sources */,
+				55A0000001000012 /* VersionHistorySheet.swift in Sources */,
+				55A0000001000013 /* SuggestionReviewView.swift in Sources */,
+				55A0000001000014 /* JoinSpaceView.swift in Sources */,
+				55A0000001000015 /* SpaceConflictCompareView.swift in Sources */,
+				55A0000001000016 /* ExternalChangesReviewSheet.swift in Sources */,
 				C1A7000001000012 /* ClarityLocalization.swift in Sources */,
 				C1A7000001000011 /* LibraryWorkspaceView.swift in Sources */,
 				C1A7000001000010 /* LibraryEditorStageView.swift in Sources */,
@@ -1019,6 +1128,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				55A0000002000021 /* SharedSpacesTests.swift in Sources */,
+				55A0000002000001 /* SpaceModels.swift in Sources (Tests) */,
+				55A0000002000002 /* Diff3.swift in Sources (Tests) */,
+				55A0000002000003 /* SpaceTemplates.swift in Sources (Tests) */,
+				55A0000002000004 /* DeviceFlowAuth.swift in Sources (Tests) */,
+				55A0000002000005 /* GitHubClient.swift in Sources (Tests) */,
+				55A0000002000006 /* SpaceSyncEngine.swift in Sources (Tests) */,
 				C1A7000002000013 /* ClarityLocalizationTests.swift in Sources */,
 				C1A7000002000012 /* ClarityLocalization.swift in Sources (Tests) */,
 				C1A7000002000008 /* MarkdownPreprocessorTests.swift in Sources */,
@@ -1324,7 +1440,7 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickMD/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = ClarityPad;
+				INFOPLIST_KEY_CFBundleDisplayName = ClarityPad2;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1332,7 +1448,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.QuickMD;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2;
+				PRODUCT_MODULE_NAME = QuickMD;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1368,7 +1485,7 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = QuickMD/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = ClarityPad;
+				INFOPLIST_KEY_CFBundleDisplayName = ClarityPad2;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1376,7 +1493,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.QuickMD;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2;
+				PRODUCT_MODULE_NAME = QuickMD;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1436,7 +1554,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = 1.16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.QuickMD.QuickLookExtension;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2.QuickLookExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SKIP_INSTALL = YES;
@@ -1467,7 +1585,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
 				MARKETING_VERSION = 1.16.0;
-				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.QuickMD.QuickLookExtension;
+				PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2.QuickLookExtension;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SKIP_INSTALL = YES;

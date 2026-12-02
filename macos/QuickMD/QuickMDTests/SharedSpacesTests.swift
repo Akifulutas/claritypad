@@ -1,0 +1,2772 @@
+import Foundation
+import XCTest
+
+// MARK: - Deterministic URLProtocol Mock Harness
+
+private struct RecordedHTTPRequest: Sendable {
+    let method: String
+    let url: URL
+    let headers: [String: String]
+    let bodyData: Data
+
+    var bodyString: String {
+        String(decoding: bodyData, as: UTF8.self)
+    }
+
+    func header(_ name: String) -> String? {
+        headers.first(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame })?.value
+    }
+
+    func jsonObject() -> [String: Any]? {
+        guard !bodyData.isEmpty else { return nil }
+        return try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+    }
+}
+
+private final class MockSharedSpacesURLProtocol: URLProtocol {
+
+    typealias Handler = @Sendable (RecordedHTTPRequest) throws -> (HTTPURLResponse, Data)
+
+    private static let lock = NSLock()
+    private static var handlers: [String: Handler] = [:]
+    private static var recordedBySession: [String: [RecordedHTTPRequest]] = [:]
+
+    static let sessionHeaderKey = "X-ClarityPad-Mock-Session"
+
+    static func makeSession(
+        handler: @escaping Handler
+    ) -> (session: URLSession, sessionID: String) {
+        let id = UUID().uuidString
+        lock.lock()
+        handlers[id] = handler
+        recordedBySession[id] = []
+        lock.unlock()
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockSharedSpacesURLProtocol.self]
+        config.httpAdditionalHeaders = [sessionHeaderKey: id]
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        let session = URLSession(configuration: config)
+        return (session, id)
+    }
+
+    static func recordedRequests(for sessionID: String) -> [RecordedHTTPRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedBySession[sessionID] ?? []
+    }
+
+    static func unregister(_ sessionID: String) {
+        lock.lock()
+        handlers.removeValue(forKey: sessionID)
+        recordedBySession.removeValue(forKey: sessionID)
+        lock.unlock()
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+
+        let headers = request.allHTTPHeaderFields ?? [:]
+        let sessionID = headers.first(where: { $0.key.caseInsensitiveCompare(Self.sessionHeaderKey) == .orderedSame })?.value ?? ""
+        let bodyData = Self.extractBody(from: request)
+        let recorded = RecordedHTTPRequest(
+            method: request.httpMethod ?? "GET",
+            url: url,
+            headers: headers,
+            bodyData: bodyData
+        )
+
+        Self.lock.lock()
+        Self.recordedBySession[sessionID, default: []].append(recorded)
+        let handler = Self.handlers[sessionID]
+        Self.lock.unlock()
+
+        guard let handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+
+        do {
+            let (response, data) = try handler(recorded)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+
+    private static func extractBody(from request: URLRequest) -> Data {
+        if let body = request.httpBody {
+            return body
+        }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read > 0 {
+                data.append(buffer, count: read)
+            } else {
+                break
+            }
+        }
+        return data
+    }
+}
+
+private func mockJSONResponse(
+    url: URL,
+    status: Int = 200,
+    headers: [String: String] = [:],
+    json: Any
+) -> (HTTPURLResponse, Data) {
+    var mergedHeaders = headers
+    if mergedHeaders["Content-Type"] == nil {
+        mergedHeaders["Content-Type"] = "application/json; charset=utf-8"
+    }
+    let data = (try? JSONSerialization.data(withJSONObject: json, options: [])) ?? Data()
+    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: mergedHeaders)!
+    return (response, data)
+}
+
+private func mockTextResponse(
+    url: URL,
+    status: Int = 200,
+    headers: [String: String] = [:],
+    text: String
+) -> (HTTPURLResponse, Data) {
+    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+    return (response, Data(text.utf8))
+}
+
+private func mockEmptyResponse(
+    url: URL,
+    status: Int,
+    headers: [String: String] = [:]
+) -> (HTTPURLResponse, Data) {
+    let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
+    return (response, Data())
+}
+
+// MARK: - Thread-Safe Counter & Value Box Helpers for Async Mock Tests
+
+private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func withLock<R>(_ body: (inout Value) -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
+    }
+
+    var current: Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
+// MARK: - Shared Spaces Comprehensive Test Suite
+
+final class SharedSpacesTests: XCTestCase {
+
+    private var tempRoot: URL!
+
+    override func setUpWithError() throws {
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("QuickMD-SharedSpacesTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempRoot {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+    }
+
+    // MARK: - Fixture Loading Helper
+
+    private func loadFixtureData(named name: String) throws -> Data {
+        let bundle = Bundle(for: SharedSpacesTests.self)
+        if let url = bundle.url(forResource: name, withExtension: "json") {
+            return try Data(contentsOf: url)
+        }
+        if let url = bundle.url(forResource: name, withExtension: "json", subdirectory: "shared-spaces") {
+            return try Data(contentsOf: url)
+        }
+        // Fallback to source tree alongside SharedSpacesTests.swift
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/shared-spaces/\(name).json")
+        return try Data(contentsOf: sourceURL)
+    }
+
+    @MainActor
+    private func makeMockStore(
+        subDirectory: String = "workspace",
+        token: String? = "gho_test_token_12345",
+        account: GitHubAccountSession? = GitHubAccountSession(
+            login: "Akifulutas",
+            name: "Levent",
+            avatarURL: "https://avatars.githubusercontent.com/u/1",
+            scopes: ["repo"],
+            isPublicOnly: false
+        ),
+        isFeatureActive: @escaping @Sendable () -> Bool = { true },
+        defaults: UserDefaults? = nil,
+        sleepRecorder: LockedBox<[UInt64]>? = nil,
+        handler: @escaping MockSharedSpacesURLProtocol.Handler
+    ) throws -> (store: LibraryStore, engine: SpaceSyncEngine, sessionID: String, rootURL: URL) {
+        let root = tempRoot.appendingPathComponent(subDirectory, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let (urlSession, sessionID) = MockSharedSpacesURLProtocol.makeSession(handler: handler)
+        let tokenStore = InMemorySpaceTokenStore(token: token, session: account)
+        let sleepClosure: @Sendable (UInt64) async throws -> Void = { nanos in
+            sleepRecorder?.withLock { $0.append(nanos) }
+        }
+        let auth = DeviceFlowAuth(
+            clientID: SharedSpacesFeatureGate.githubClientID,
+            session: urlSession,
+            tokenStore: tokenStore,
+            isFeatureActive: isFeatureActive,
+            sleepHandler: sleepClosure
+        )
+        let client = GitHubClient(
+            session: urlSession,
+            tokenProvider: { tokenStore.loadToken() },
+            featureGateCheck: isFeatureActive,
+            sleep: sleepClosure
+        )
+        let baseCacheDir = root.appendingPathComponent(".quickmd/shared-base", isDirectory: true)
+        let baseCache = SharedBaseCache(directoryURL: baseCacheDir)
+        let diskManager = SpaceDiskManager(defaults: defaults ?? UserDefaults.standard)
+        let engine = SpaceSyncEngine(
+            auth: auth,
+            client: client,
+            baseCache: baseCache,
+            diskManager: diskManager,
+            forkRetrySleep: sleepClosure
+        )
+        let store = LibraryStore(rootURL: root, preloadActiveNote: true, spaceSyncEngine: engine)
+        return (store, engine, sessionID, root)
+    }
+
+    // =========================================================================
+    // MARK: - 1. Cross-Platform Parity Fixtures (100% of all 5 JSON files)
+    // =========================================================================
+
+    func testParityFixtureBlobSHA1Vectors() throws {
+        struct BlobSHAFixture: Decodable {
+            struct CaseItem: Decodable {
+                let id: String
+                let description: String
+                let content: String
+                let byteLength: Int
+                let expectedSha: String
+            }
+            let schema: Int
+            let algorithm: String
+            let cases: [CaseItem]
+        }
+
+        let data = try loadFixtureData(named: "blob-sha")
+        let fixture = try JSONDecoder().decode(BlobSHAFixture.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        XCTAssertEqual(fixture.algorithm, "git-blob-sha1")
+        XCTAssertFalse(fixture.cases.isEmpty)
+
+        for vector in fixture.cases {
+            XCTAssertEqual(
+                vector.content.utf8.count,
+                vector.byteLength,
+                "UTF-8 byteLength mismatch for fixture '\(vector.id)'"
+            )
+            let actual = GitBlobHash.sha1Hex(of: vector.content)
+            XCTAssertEqual(
+                actual,
+                vector.expectedSha,
+                "Git blob SHA-1 mismatch for '\(vector.id)' (\(vector.description))"
+            )
+            XCTAssertEqual(actual.count, 40)
+            XCTAssertEqual(actual, actual.lowercased(), "SHA-1 hex must be lowercase")
+        }
+    }
+
+    func testParityFixtureDiff3VectorsAndZeroConflictMarkers() throws {
+        struct Diff3Fixture: Decodable {
+            struct CaseItem: Decodable {
+                let id: String
+                let description: String
+                let base: String
+                let ours: String
+                let theirs: String
+                let expectedClean: Bool
+                let expectedMerged: String?
+            }
+            let schema: Int
+            let algorithm: String
+            let cases: [CaseItem]
+        }
+
+        let data = try loadFixtureData(named: "diff3")
+        let fixture = try JSONDecoder().decode(Diff3Fixture.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        XCTAssertEqual(fixture.algorithm, "line-diff3")
+        XCTAssertGreaterThanOrEqual(fixture.cases.count, 13)
+
+        for vector in fixture.cases {
+            let result = Diff3.merge(base: vector.base, ours: vector.ours, theirs: vector.theirs)
+            XCTAssertEqual(
+                result.clean,
+                vector.expectedClean,
+                "diff3 clean mismatch for '\(vector.id)' (\(vector.description))"
+            )
+            XCTAssertEqual(
+                result.merged,
+                vector.expectedMerged,
+                "diff3 merged output mismatch for '\(vector.id)' (\(vector.description))"
+            )
+
+            if result.clean {
+                let merged = try XCTUnwrap(result.merged, "Clean merge must produce text for '\(vector.id)'")
+                XCTAssertFalse(merged.contains("<<<<<<<"), "Clean merge must never emit conflict markers")
+                XCTAssertFalse(merged.contains("======="), "Clean merge must never emit conflict markers")
+                XCTAssertFalse(merged.contains(">>>>>>>"), "Clean merge must never emit conflict markers")
+                XCTAssertEqual(result.conflictCount, 0)
+            } else {
+                XCTAssertNil(result.merged, "Conflict must return nil merged text (never conflict markers) for '\(vector.id)'")
+                XCTAssertGreaterThan(result.conflictCount, 0)
+            }
+        }
+
+        // Verify MyersDiff lossless line splitting (including CRLF grapheme clusters) & lineDiff visual helper
+        let samples = ["", "single", "a\nb\n", "a\r\nb\r\n", "# Türkçe\n\nÄrzte 🩺\n"]
+        for sample in samples {
+            XCTAssertEqual(MyersDiff.splitLinesLossless(sample).joined(), sample)
+        }
+        XCTAssertEqual(MyersDiff.splitLinesLossless("a\r\nb\r\n"), ["a\r\n", "b\r\n"])
+        let crlfDiff = MyersDiff.lineDiff(old: "a\r\nb\r\n", new: "a\r\nc\r\n")
+        XCTAssertEqual(crlfDiff.map(\.kind), [.unchanged, .removed, .added])
+        XCTAssertEqual(crlfDiff.map(\.text), ["a", "b", "c"])
+
+        let visual = MyersDiff.lineDiff(old: "Line 1\nOld line\nLine 3\n", new: "Line 1\nNew line\nLine 3\n")
+        XCTAssertEqual(visual.map(\.kind), [.unchanged, .removed, .added, .unchanged])
+        XCTAssertEqual(visual[1].text, "Old line")
+        XCTAssertEqual(visual[2].text, "New line")
+    }
+
+    func testParityFixtureTreeDiffPullPlannerVectors() throws {
+        struct TreeDiffFixture: Decodable {
+            struct CaseItem: Decodable {
+                let id: String
+                let description: String
+                let localNotes: [LocalNoteSyncEntry]
+                let remoteTree: [RemoteTreeEntry]
+                let expectedActions: [TreeDiffAction]
+            }
+            let schema: Int
+            let algorithm: String
+            let maxFileBytes: Int
+            let systemPaths: [String]
+            let metadataPrefix: String
+            let cases: [CaseItem]
+        }
+
+        let data = try loadFixtureData(named: "tree-diff")
+        let fixture = try JSONDecoder().decode(TreeDiffFixture.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        XCTAssertEqual(fixture.maxFileBytes, SharedSpacesConstants.maxFileBytes)
+        XCTAssertEqual(Set(fixture.systemPaths), SharedSpacesConstants.systemPaths)
+        XCTAssertEqual(fixture.metadataPrefix, SharedSpacesConstants.metadataPrefix)
+        XCTAssertFalse(fixture.cases.isEmpty)
+
+        for vector in fixture.cases {
+            let actual = TreeDiffPlanner.plan(
+                localNotes: vector.localNotes,
+                remoteTree: vector.remoteTree,
+                maxFileBytes: fixture.maxFileBytes,
+                systemPaths: Set(fixture.systemPaths),
+                metadataPrefix: fixture.metadataPrefix
+            )
+            XCTAssertEqual(
+                actual,
+                vector.expectedActions,
+                "TreeDiffPlanner mismatch for '\(vector.id)' (\(vector.description))"
+            )
+        }
+    }
+
+    func testParityFixtureFrontmatterSlugsAndPathsVectors() throws {
+        struct FrontmatterAndPathsFixture: Decodable {
+            struct FrontmatterCase: Decodable {
+                let id: String
+                let raw: String
+                let expectedHasFrontmatter: Bool
+                let expectedTitle: String?
+                let expectedType: String?
+                let expectedRawType: String?
+                let expectedStatus: String?
+                let expectedSuggestionFor: String?
+                let expectedSuggestionMessage: String?
+                let expectedUnknownKeys: [String]
+                let expectedBodyStartsWith: String
+                let expectedSummary: String
+            }
+            struct RepoSlugCase: Decodable {
+                let input: String
+                let existing: [String]
+                let expected: String
+            }
+            struct NoteFilenameCase: Decodable {
+                let input: String
+                let expected: String
+            }
+            struct PathValidationCase: Decodable {
+                let path: String
+                let expectedValidNote: Bool
+                let expectedDir: String?
+                let expectedBasename: String?
+            }
+
+            let schema: Int
+            let validNoteTypes: [String]
+            let validStatuses: [String]
+            let frontmatterCases: [FrontmatterCase]
+            let repoSlugCases: [RepoSlugCase]
+            let noteFilenameCases: [NoteFilenameCase]
+            let pathValidationCases: [PathValidationCase]
+        }
+
+        let data = try loadFixtureData(named: "frontmatter-and-paths")
+        let fixture = try JSONDecoder().decode(FrontmatterAndPathsFixture.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        XCTAssertEqual(SpaceNoteType.allCases.map(\.rawValue), fixture.validNoteTypes)
+        XCTAssertEqual(SpaceNoteStatus.allCases.map(\.rawValue), fixture.validStatuses)
+
+        // 1. Frontmatter cases + byte-for-byte unknown key preservation
+        for c in fixture.frontmatterCases {
+            let parsed = SpaceFrontmatterDocument.parse(c.raw)
+            XCTAssertEqual(parsed.hasFrontmatter, c.expectedHasFrontmatter, "hasFrontmatter mismatch for \(c.id)")
+            XCTAssertEqual(parsed.title, c.expectedTitle, "title mismatch for \(c.id)")
+            XCTAssertEqual(parsed.type?.rawValue, c.expectedType, "type mismatch for \(c.id)")
+            if let expectedRawType = c.expectedRawType {
+                XCTAssertEqual(parsed.rawType, expectedRawType, "rawType mismatch for \(c.id)")
+            }
+            XCTAssertEqual(parsed.status?.rawValue, c.expectedStatus, "status mismatch for \(c.id)")
+            if let expectedFor = c.expectedSuggestionFor {
+                XCTAssertEqual(parsed.suggestionFor, expectedFor, "suggestion_for mismatch for \(c.id)")
+            }
+            if let expectedMsg = c.expectedSuggestionMessage {
+                XCTAssertEqual(parsed.suggestionMessage, expectedMsg, "suggestion_message mismatch for \(c.id)")
+            }
+            XCTAssertEqual(parsed.unknownKeys, c.expectedUnknownKeys, "unknownKeys mismatch for \(c.id)")
+            XCTAssertTrue(
+                parsed.body.hasPrefix(c.expectedBodyStartsWith),
+                "body prefix mismatch for \(c.id): got '\(parsed.body.prefix(40))'"
+            )
+            XCTAssertEqual(parsed.summary, c.expectedSummary, "summary mismatch for \(c.id)")
+
+            // Lossless round-trip must preserve raw bytes identically
+            XCTAssertEqual(
+                parsed.serializeLossless(),
+                c.raw,
+                "Lossless serialization altered bytes for '\(c.id)'"
+            )
+        }
+
+        // Verify updating frontmatter preserves unknown keys byte-for-byte AND blocks CRLF YAML key injection
+        let standardCase = try XCTUnwrap(fixture.frontmatterCases.first(where: { $0.id == "standard_with_unknown_keys" }))
+        let updated = SpaceFrontmatterDocument.updating(
+            standardCase.raw,
+            fields: [
+                ("status", "needs-review"),
+                ("suggestion_message", "Line 1\r\nstatus: reviewed"),
+            ]
+        )
+        XCTAssertTrue(updated.contains("custom_department: Cardiology\n"), "Unknown key custom_department must survive byte-for-byte")
+        XCTAssertTrue(updated.contains("semester_code: WS2026\n"), "Unknown key semester_code must survive byte-for-byte")
+        XCTAssertTrue(updated.contains("status: needs-review\n"))
+        XCTAssertFalse(updated.unicodeScalars.contains("\r"), "Injected CR scalar must be sanitized in frontmatter values")
+        let reparsed = SpaceFrontmatterDocument.parse(updated)
+        XCTAssertEqual(reparsed.status, .needsReview, "CRLF value must never inject or override YAML keys")
+        XCTAssertEqual(reparsed.unknownKeys, ["custom_department", "semester_code"])
+        XCTAssertEqual(reparsed.suggestionMessage, "Line 1 status: reviewed")
+
+        // 2. Repo slugging (D11)
+        for c in fixture.repoSlugCases {
+            XCTAssertEqual(
+                SpacePathValidator.slugifyRepoName(c.input, existing: c.existing),
+                c.expected,
+                "Repo slug mismatch for '\(c.input)' with existing \(c.existing)"
+            )
+        }
+
+        // 3. Note filename slugging
+        for c in fixture.noteFilenameCases {
+            XCTAssertEqual(
+                SpacePathValidator.slugifyNoteFilename(c.input),
+                c.expected,
+                "Note filename slug mismatch for '\(c.input)'"
+            )
+        }
+
+        // 4. Path validation
+        for c in fixture.pathValidationCases {
+            let result = SpacePathValidator.validateNotePath(c.path)
+            XCTAssertEqual(result.isValid, c.expectedValidNote, "Path validity mismatch for '\(c.path)'")
+            XCTAssertEqual(result.directory, c.expectedDir, "Path directory mismatch for '\(c.path)'")
+            XCTAssertEqual(result.basename, c.expectedBasename, "Path basename mismatch for '\(c.path)'")
+        }
+    }
+
+    func testParityFixtureRolesAndCapabilitiesVectors() throws {
+        struct RolesFixture: Decodable {
+            struct CaseItem: Decodable {
+                let id: String
+                let signedIn: Bool
+                let repo: SharedSpaceRepoInfo?
+                let hasPendingInvitation: Bool
+                let expectedRole: SharedSpaceRole
+                let expectedCapabilities: SharedSpaceCapabilities
+            }
+            let schema: Int
+            let algorithm: String
+            let cases: [CaseItem]
+        }
+
+        let data = try loadFixtureData(named: "roles")
+        let fixture = try JSONDecoder().decode(RolesFixture.self, from: data)
+        XCTAssertEqual(fixture.schema, 1)
+        XCTAssertEqual(fixture.algorithm, "github-role-derivation")
+        XCTAssertEqual(fixture.cases.count, 9)
+
+        for c in fixture.cases {
+            let derived = SharedSpaceRole.deriveRoleAndCapabilities(
+                signedIn: c.signedIn,
+                repo: c.repo,
+                hasPendingInvitation: c.hasPendingInvitation
+            )
+            XCTAssertEqual(derived.role, c.expectedRole, "Role mismatch for '\(c.id)'")
+            XCTAssertEqual(derived.capabilities, c.expectedCapabilities, "Capabilities mismatch for '\(c.id)'")
+        }
+
+        // Also verify convenience derive(fromPermissions:isAuthenticated:isPublic:hasPendingInvitation:)
+        XCTAssertEqual(
+            SharedSpaceRole.derive(fromPermissions: nil, isAuthenticated: false, isPublic: true),
+            .reader
+        )
+        XCTAssertEqual(
+            SharedSpaceRole.derive(
+                fromPermissions: SharedSpacePermissions(admin: false, maintain: false, push: false, pull: true),
+                isAuthenticated: true,
+                isPublic: true
+            ),
+            .contributor
+        )
+        XCTAssertEqual(
+            SharedSpaceRole.derive(
+                fromPermissions: SharedSpacePermissions(admin: false, maintain: false, push: true, pull: true),
+                isAuthenticated: true,
+                isPublic: false
+            ),
+            .editor
+        )
+        XCTAssertEqual(
+            SharedSpaceRole.derive(
+                fromPermissions: SharedSpacePermissions(admin: true, maintain: true, push: true, pull: true),
+                isAuthenticated: true,
+                isPublic: false
+            ),
+            .owner
+        )
+    }
+
+    // =========================================================================
+    // MARK: - 2. Backward Compatibility, Feature Gate & Isolation Identifiers
+    // =========================================================================
+
+    @MainActor
+    func testLegacyWorkspaceJSONDecodesCleanlyWithZeroSharedFieldsAndZeroDataLoss() throws {
+        let workspaceRoot = tempRoot.appendingPathComponent("legacy-workspace", isDirectory: true)
+        let metaDir = workspaceRoot.appendingPathComponent(".quickmd", isDirectory: true)
+        let notesDir = workspaceRoot.appendingPathComponent("Physiology", isDirectory: true)
+        try FileManager.default.createDirectory(at: metaDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: notesDir, withIntermediateDirectories: true)
+
+        let noteBody = "# Cardiac Cycle\n\n$$CO = HR \\times SV$$\n\nPreload increases stroke volume.\n"
+        let noteURL = notesDir.appendingPathComponent("Cardiac Cycle.md")
+        try noteBody.write(to: noteURL, atomically: true, encoding: .utf8)
+
+        // Legacy workspace.json: ZERO `sharedSpace` on folders, ZERO `remote` on notes!
+        let legacyJSON = """
+        {
+          "version": 1,
+          "activeFolderId": "fld_legacy_1",
+          "activeNoteId": "nte_legacy_1",
+          "ui": {
+            "sidebarOpen": true,
+            "sidebarMode": "allOpen",
+            "sidebarView": "folder",
+            "editorLayout": "reader",
+            "strictMarkdownMode": false,
+            "syncScrollEnabled": true,
+            "mathAlignMode": "center"
+          },
+          "folders": [
+            {
+              "id": "fld_legacy_1",
+              "name": "Physiology",
+              "directoryName": "Physiology",
+              "order": 0,
+              "createdAt": 1764620000000,
+              "updatedAt": 1764620000000
+            }
+          ],
+          "notes": [
+            {
+              "id": "nte_legacy_1",
+              "folderId": "fld_legacy_1",
+              "relativePath": "Physiology/Cardiac Cycle.md",
+              "title": "Cardiac Cycle",
+              "titleManual": true,
+              "kind": "markdown-file",
+              "sourceFileName": "Cardiac Cycle.md",
+              "order": 0,
+              "createdAt": 1764620000000,
+              "updatedAt": 1764620000000,
+              "byteSize": \(noteBody.utf8.count),
+              "contentHash": "\(NoteTextUtilities.contentHash(noteBody))",
+              "snippet": "Preload increases stroke volume.",
+              "searchText": "cardiac cycle preload increases stroke volume",
+              "needsSaveLocation": false
+            }
+          ]
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: metaDir.appendingPathComponent("workspace.json"))
+
+        // 1. Direct Codable decoding check
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decodedIndex = try decoder.decode(LibraryWorkspaceIndex.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decodedIndex.folders.count, 1)
+        XCTAssertNil(decodedIndex.folders[0].sharedSpace)
+        XCTAssertFalse(decodedIndex.folders[0].isSharedSpace)
+        XCTAssertEqual(decodedIndex.notes.count, 1)
+        XCTAssertNil(decodedIndex.notes[0].remote)
+        XCTAssertFalse(decodedIndex.notes[0].isSharedNote)
+
+        // 2. Full LibraryStore bootstrap check
+        let store = LibraryStore(rootURL: workspaceRoot)
+        defer { store.flushPendingSaves() }
+        XCTAssertEqual(store.index.folders.count, 1)
+        XCTAssertEqual(store.index.folders[0].id, "fld_legacy_1")
+        XCTAssertEqual(store.index.folders[0].name, "Physiology")
+        XCTAssertNil(store.index.folders[0].sharedSpace)
+        XCTAssertFalse(store.hasSharedSpaces)
+        XCTAssertEqual(store.localFolders.count, 1)
+        XCTAssertTrue(store.sharedFolders.isEmpty)
+
+        XCTAssertEqual(store.index.notes.count, 1)
+        XCTAssertEqual(store.index.notes[0].id, "nte_legacy_1")
+        XCTAssertNil(store.index.notes[0].remote)
+        XCTAssertEqual(store.activeContent, noteBody)
+
+        // 3. Round-trip persistence check
+        store.flushPendingSaves()
+        let reloaded = LibraryStore(rootURL: workspaceRoot)
+        XCTAssertEqual(reloaded.index.folders.count, 1)
+        XCTAssertEqual(reloaded.index.notes.count, 1)
+        XCTAssertEqual(reloaded.contentForNote(id: "nte_legacy_1"), noteBody)
+    }
+
+    @MainActor
+    func testFeatureGateDefaultsFalseAndMakesZeroNetworkCallsWhenDisabled() async throws {
+        // Compile-time default MUST remain false until Phase 4 flip_gate_approved
+        XCTAssertFalse(SharedSpacesFeatureGate.enabled)
+
+        let tempDefaults = try TemporaryDefaults("FeatureGate")
+        defer { tempDefaults.remove() }
+        XCTAssertFalse(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
+        tempDefaults.defaults.set(true, forKey: SharedSpacesFeatureGate.devOverrideDefaultsKey)
+        XCTAssertTrue(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
+        tempDefaults.defaults.set(false, forKey: SharedSpacesFeatureGate.devOverrideDefaultsKey)
+        XCTAssertFalse(SharedSpacesFeatureGate.isActive(defaults: tempDefaults.defaults))
+
+        // Wire URLProtocol mock that MUST receive 0 requests when gate is disabled
+        let (store, engine, sessionID, _) = try makeMockStore(
+            subDirectory: "gate-disabled",
+            token: "gho_should_never_be_sent",
+            isFeatureActive: { false },
+            handler: { req in
+                XCTFail("Network request leaked while SharedSpacesFeatureGate is disabled: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 500)
+            }
+        )
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        // Auth calls must throw .featureDisabled without hitting URLProtocol
+        do {
+            _ = try await engine.auth.requestDeviceCode(publicOnly: false)
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        do {
+            _ = try await engine.auth.pollAccessTokenOnce(deviceCode: "dev-123")
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        // GitHubClient read & write calls must throw .featureDisabled with ZERO requests
+        do {
+            _ = try await engine.client.fetchAuthenticatedUser()
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        do {
+            _ = try await engine.client.fetchRepository(owner: "Akifulutas", repo: "physiology-1")
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        do {
+            _ = try await engine.client.commitFiles(
+                owner: "Akifulutas",
+                repo: "physiology-1",
+                branch: "main",
+                parentCommitSha: "aaa",
+                baseTreeSha: "bbb",
+                changes: ["note.md": "hello"],
+                deletions: [],
+                message: "Update note"
+            )
+            XCTFail("Expected SharedSpaceError.featureDisabled")
+        } catch let error as SharedSpaceError {
+            XCTAssertEqual(error, .featureDisabled)
+        }
+
+        // Store lifecycle operations must stay completely inert when gate is off
+        await store.refreshGitHubAccountIfSignedIn()
+        await store.syncAllSharedSpaces()
+        store.flushSharedSpacesOnBackground()
+        XCTAssertFalse(store.handleIncomingURL(URL(string: "claritypad://space/gh/Akifulutas/physiology-1")!))
+        XCTAssertFalse(store.handleIncomingURL(URL(string: "claritypad2://space/gh/Akifulutas/physiology-1")!))
+
+        XCTAssertEqual(
+            MockSharedSpacesURLProtocol.recordedRequests(for: sessionID).count,
+            0,
+            "Zero network requests are permitted when SharedSpacesFeatureGate is disabled"
+        )
+    }
+
+    func testIsolationIdentifiersAndURLSchemeParser() throws {
+        // Constants contract
+        XCTAssertEqual(SharedSpacesFeatureGate.githubClientID, "Ov23li6YBCBkquBUgdR1")
+        XCTAssertEqual(SharedSpacesConstants.keychainService, "pl.falami.studio.ClarityPad2.github-oauth")
+        XCTAssertEqual(SharedSpacesConstants.githubAPIVersion, "2022-11-28")
+        XCTAssertEqual(SharedSpacesConstants.repoTopic, "claritypad-space")
+        XCTAssertEqual(SharedSpacesConstants.maxFileBytes, 1_048_576)
+
+        // Verify Info.plist & QuickLook Info.plist & project.pbxproj isolation identifiers
+        let projectDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // QuickMDTests
+            .deletingLastPathComponent() // QuickMD (project root)
+
+        let appPlistURL = projectDir.appendingPathComponent("QuickMD/Info.plist")
+        let appPlistData = try Data(contentsOf: appPlistURL)
+        let appPlist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: appPlistData, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(appPlist["CFBundleName"] as? String, "ClarityPad2")
+        XCTAssertEqual(appPlist["CFBundleDisplayName"] as? String, "ClarityPad2")
+        let urlTypes = try XCTUnwrap(appPlist["CFBundleURLTypes"] as? [[String: Any]])
+        let allSchemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+        XCTAssertTrue(allSchemes.contains("claritypad"), "Info.plist must register claritypad:// scheme")
+        XCTAssertTrue(allSchemes.contains("claritypad2"), "Info.plist must register claritypad2:// scheme")
+
+        let qlPlistURL = projectDir.appendingPathComponent("ClarityPadQuickLook/Info.plist")
+        let qlPlistData = try Data(contentsOf: qlPlistURL)
+        let qlPlist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: qlPlistData, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(qlPlist["CFBundleDisplayName"] as? String, "ClarityPad2 Quick Look")
+
+        let pbxprojURL = projectDir.appendingPathComponent("QuickMD.xcodeproj/project.pbxproj")
+        let pbxprojText = try String(contentsOf: pbxprojURL, encoding: .utf8)
+        XCTAssertTrue(pbxprojText.contains("PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2;"))
+        XCTAssertTrue(pbxprojText.contains("PRODUCT_BUNDLE_IDENTIFIER = pl.falami.studio.ClarityPad2.QuickLookExtension;"))
+        XCTAssertTrue(pbxprojText.contains("PRODUCT_MODULE_NAME = QuickMD;"))
+
+        // URL scheme & shorthand parser
+        let mac1 = SpaceJoinTarget.parse("claritypad://space/gh/Akifulutas/physiology-1")
+        XCTAssertEqual(mac1, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        let mac2 = SpaceJoinTarget.parse("claritypad2://space/gh/Akifulutas/physiology-1?note=topics%2Fcardiac-cycle.md")
+        XCTAssertEqual(mac2, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: "topics/cardiac-cycle.md"))
+
+        let webFull = SpaceJoinTarget.parse("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/physiology-1")
+        XCTAssertEqual(webFull, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        let webWithNote = SpaceJoinTarget.parse("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/physiology-1/sources/final-2023.md")
+        XCTAssertEqual(webWithNote, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: "sources/final-2023.md"))
+
+        let bareHash = SpaceJoinTarget.parse("#space=gh:Akifulutas/physiology-1")
+        XCTAssertEqual(bareHash, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        let bareHashNote = SpaceJoinTarget.parse("#space=gh:Akifulutas/physiology-1/topics/cardiac-cycle.md")
+        XCTAssertEqual(bareHashNote, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: "topics/cardiac-cycle.md"))
+
+        let shorthand = SpaceJoinTarget.parse("Akifulutas/physiology-1")
+        XCTAssertEqual(shorthand, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        let ghShorthand = SpaceJoinTarget.parse("gh:Akifulutas/physiology-1")
+        XCTAssertEqual(ghShorthand, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        let githubURL = SpaceJoinTarget.parse("https://github.com/Akifulutas/physiology-1.git")
+        XCTAssertEqual(githubURL, SpaceJoinTarget(provider: "github", owner: "Akifulutas", repo: "physiology-1", notePath: nil))
+
+        // Path traversal note query must be stripped safely
+        let traversalNote = SpaceJoinTarget.parse("claritypad://space/gh/Akifulutas/physiology-1?note=../secret.md")
+        XCTAssertEqual(traversalNote?.owner, "Akifulutas")
+        XCTAssertEqual(traversalNote?.repo, "physiology-1")
+        XCTAssertNil(traversalNote?.notePath)
+
+        // Invalid targets must return nil
+        XCTAssertNil(SpaceJoinTarget.parse(""))
+        XCTAssertNil(SpaceJoinTarget.parse("   "))
+        XCTAssertNil(SpaceJoinTarget.parse("single-segment-only"))
+        XCTAssertNil(SpaceJoinTarget.parse("../escape/repo"))
+    }
+
+    // =========================================================================
+    // MARK: - 3. Phase 2 URLProtocol Integration Tests
+    // =========================================================================
+
+    func testDeviceFlowPollingPendingSlowDownAuthorizedAndErrors() async throws {
+        let pollCounter = LockedBox(0)
+        let sleepRecorder = LockedBox<[UInt64]>([])
+        let (urlSession, sessionID) = MockSharedSpacesURLProtocol.makeSession { req in
+            switch req.url.path {
+            case "/login/device/code":
+                return mockJSONResponse(url: req.url, json: [
+                    "device_code": "dev_code_abc",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 2,
+                ])
+            case "/login/oauth/access_token":
+                let n = pollCounter.withLock { c -> Int in
+                    c += 1
+                    return c
+                }
+                if n == 1 {
+                    return mockJSONResponse(url: req.url, json: ["error": "authorization_pending"])
+                } else if n == 2 {
+                    return mockJSONResponse(url: req.url, json: ["error": "slow_down", "interval": 7])
+                } else {
+                    return mockJSONResponse(url: req.url, json: [
+                        "access_token": "gho_device_flow_token_xyz",
+                        "token_type": "bearer",
+                        "scope": "repo",
+                    ])
+                }
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let tokenStore = InMemorySpaceTokenStore()
+        let auth = DeviceFlowAuth(
+            clientID: SharedSpacesFeatureGate.githubClientID,
+            session: urlSession,
+            tokenStore: tokenStore,
+            isFeatureActive: { true },
+            sleepHandler: { nanos in sleepRecorder.withLock { $0.append(nanos) } }
+        )
+
+        let challenge = try await auth.requestDeviceCode(publicOnly: false)
+        XCTAssertEqual(challenge.userCode, "ABCD-1234")
+        XCTAssertEqual(challenge.verificationURI, "https://github.com/login/device")
+        XCTAssertEqual(challenge.interval, 2)
+
+        let (token, scopes) = try await auth.pollForAccessToken(challenge: challenge, publicOnly: false)
+        XCTAssertEqual(token, "gho_device_flow_token_xyz")
+        XCTAssertEqual(scopes, ["repo"])
+        XCTAssertEqual(auth.currentToken(), "gho_device_flow_token_xyz")
+        XCTAssertTrue(auth.isSignedIn)
+
+        // Verify sleep respected initial interval (2s) then increased after slow_down (7s)
+        XCTAssertEqual(sleepRecorder.current, [2_000_000_000, 2_000_000_000, 7_000_000_000])
+
+        // Verify NO client_secret was sent, and exact public client_id + scope were transmitted
+        let requests = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID)
+        XCTAssertEqual(requests.count, 4)
+        XCTAssertTrue(requests[0].bodyString.contains("client_id=\(SharedSpacesFeatureGate.githubClientID)"))
+        XCTAssertTrue(requests[0].bodyString.contains("scope=repo"))
+        XCTAssertFalse(requests[0].bodyString.contains("client_secret"))
+        XCTAssertTrue(requests[1].bodyString.contains("device_code=dev_code_abc"))
+        XCTAssertTrue(requests[1].bodyString.contains("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"))
+        XCTAssertFalse(requests[1].bodyString.contains("client_secret"))
+
+        // Public-only scope check
+        _ = try await auth.requestDeviceCode(publicOnly: true)
+        let publicReq = try XCTUnwrap(MockSharedSpacesURLProtocol.recordedRequests(for: sessionID).last)
+        XCTAssertTrue(publicReq.bodyString.contains("scope=public_repo"))
+
+        // Sign out clears local token + session
+        auth.signOut()
+        XCTAssertNil(auth.currentToken())
+        XCTAssertFalse(auth.isSignedIn)
+
+        // Verify access_denied & expired_token errors
+        let (errSession, errID) = MockSharedSpacesURLProtocol.makeSession { req in
+            if req.bodyString.contains("denied_code") {
+                return mockJSONResponse(url: req.url, json: ["error": "access_denied"])
+            }
+            return mockJSONResponse(url: req.url, json: ["error": "expired_token"])
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(errID) }
+        let errAuth = DeviceFlowAuth(session: errSession, tokenStore: InMemorySpaceTokenStore(), isFeatureActive: { true })
+        do {
+            _ = try await errAuth.pollAccessTokenOnce(deviceCode: "denied_code")
+            XCTFail("Expected deviceFlowDenied")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .deviceFlowDenied)
+        }
+        do {
+            _ = try await errAuth.pollAccessTokenOnce(deviceCode: "expired_code")
+            XCTFail("Expected deviceFlowExpired")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .deviceFlowExpired)
+        }
+    }
+
+    @MainActor
+    func testShareFolderRepoCreationCollisionTopicAndAtomicThreeRequestCommit() async throws {
+        let createAttempt = LockedBox(0)
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "create-space") { req in
+            // Every API call MUST send X-GitHub-Api-Version: 2022-11-28
+            XCTAssertEqual(req.header("X-GitHub-Api-Version"), "2022-11-28")
+
+            switch (req.method, req.url.path) {
+            case ("POST", "/user/repos"):
+                let n = createAttempt.withLock { c -> Int in c += 1; return c }
+                let body = req.jsonObject() ?? [:]
+                XCTAssertEqual(body["auto_init"] as? Bool, true)
+                XCTAssertEqual(body["private"] as? Bool, true)
+                if n == 1 {
+                    XCTAssertEqual(body["name"] as? String, "physiology-1")
+                    return mockJSONResponse(url: req.url, status: 422, json: [
+                        "message": "Repository creation failed.",
+                        "errors": [["message": "name already exists on this account"]],
+                    ])
+                } else {
+                    XCTAssertEqual(body["name"] as? String, "physiology-1-2")
+                    return mockJSONResponse(url: req.url, status: 201, json: [
+                        "id": 1001,
+                        "name": "physiology-1-2",
+                        "full_name": "Akifulutas/physiology-1-2",
+                        "owner": ["login": "Akifulutas"],
+                        "private": true,
+                        "default_branch": "main",
+                        "description": "ClarityPad Shared Space: Physiology 1",
+                        "permissions": ["admin": true, "maintain": true, "push": true, "pull": true],
+                    ])
+                }
+
+            case ("PUT", "/repos/Akifulutas/physiology-1-2/topics"):
+                let names = (req.jsonObject()?["names"] as? [String]) ?? []
+                XCTAssertEqual(names, ["claritypad-space"])
+                return mockJSONResponse(url: req.url, json: ["names": names])
+
+            case ("GET", "/repos/Akifulutas/physiology-1-2/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "init_commit_sha_000"]])
+
+            case ("GET", "/repos/Akifulutas/physiology-1-2/git/commits/init_commit_sha_000"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "init_commit_sha_000",
+                    "message": "Initial commit",
+                    "tree": ["sha": "init_tree_sha_000"],
+                ])
+
+            case ("POST", "/repos/Akifulutas/physiology-1-2/git/trees"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "new_tree_sha_111"])
+
+            case ("POST", "/repos/Akifulutas/physiology-1-2/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "new_commit_sha_111"])
+
+            case ("PATCH", "/repos/Akifulutas/physiology-1-2/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "new_commit_sha_111"]])
+
+            default:
+                XCTFail("Unexpected request: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Physiology 1")
+        let n1 = store.createNote(in: folder.id, content: "# Cardiac Cycle\n\nStroke volume depends on preload.")
+        let n2 = store.createNote(in: folder.id, content: "# Renal Filtration\n\nGFR is regulated by arterioles.")
+
+        let sharedFolder = try await store.shareFolderAsSpace(
+            folderId: folder.id,
+            spaceName: "Physiology 1",
+            visibility: .private,
+            language: .english
+        )
+
+        XCTAssertTrue(sharedFolder.isSharedSpace)
+        XCTAssertEqual(sharedFolder.sharedSpace?.owner, "Akifulutas")
+        XCTAssertEqual(sharedFolder.sharedSpace?.repo, "physiology-1-2")
+        XCTAssertEqual(sharedFolder.sharedSpace?.role, .owner)
+        XCTAssertEqual(sharedFolder.sharedSpace?.visibility, .private)
+        XCTAssertEqual(sharedFolder.sharedSpace?.lastSyncedCommitSha, "new_commit_sha_111")
+        XCTAssertEqual(sharedFolder.sharedSpace?.status, .synced)
+
+        // Verify atomic 3-request write payload
+        let requests = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID)
+        let treeReq = try XCTUnwrap(requests.first(where: { $0.method == "POST" && $0.url.path.hasSuffix("/git/trees") }))
+        let commitReq = try XCTUnwrap(requests.first(where: { $0.method == "POST" && $0.url.path.hasSuffix("/git/commits") }))
+        let refReq = try XCTUnwrap(requests.first(where: { $0.method == "PATCH" && $0.url.path.hasSuffix("/git/refs/heads/main") }))
+
+        let treeBody = try XCTUnwrap(treeReq.jsonObject())
+        XCTAssertEqual(treeBody["base_tree"] as? String, "init_tree_sha_000")
+        let items = try XCTUnwrap(treeBody["tree"] as? [[String: Any]])
+        let paths = Set(items.compactMap { $0["path"] as? String })
+        XCTAssertTrue(paths.contains("README.md"))
+        XCTAssertTrue(paths.contains("AGENTS.md"))
+        XCTAssertTrue(paths.contains("INDEX.md"))
+        XCTAssertTrue(paths.contains(".claritypad/space.json"))
+        XCTAssertTrue(paths.contains(".claritypad/prompts/convert-source-to-md.md"))
+        XCTAssertTrue(paths.contains(".claritypad/prompts/contribute.md"))
+        XCTAssertTrue(paths.contains(".claritypad/prompts/merge-into-main.md"))
+        XCTAssertTrue(paths.contains(".claritypad/prompts/lint-space.md"))
+        XCTAssertTrue(paths.contains("cardiac-cycle.md"))
+        XCTAssertTrue(paths.contains("renal-filtration.md"))
+        // Every entry uses inline content (zero separate POST /git/blobs calls!)
+        XCTAssertTrue(items.allSatisfy { ($0["content"] as? String) != nil })
+        XCTAssertFalse(requests.contains(where: { $0.url.path.contains("/git/blobs") }))
+
+        let commitBody = try XCTUnwrap(commitReq.jsonObject())
+        XCTAssertEqual(commitBody["message"] as? String, "Create space Physiology 1")
+        XCTAssertEqual(commitBody["tree"] as? String, "new_tree_sha_111")
+        XCTAssertEqual(commitBody["parents"] as? [String], ["init_commit_sha_000"])
+
+        let refBody = try XCTUnwrap(refReq.jsonObject())
+        XCTAssertEqual(refBody["sha"] as? String, "new_commit_sha_111")
+        XCTAssertEqual(refBody["force"] as? Bool, false)
+
+        // Notes have remote SHAs persisted and base cache populated
+        let updatedN1 = try XCTUnwrap(store.index.notes.first(where: { $0.id == n1.id }))
+        let updatedN2 = try XCTUnwrap(store.index.notes.first(where: { $0.id == n2.id }))
+        XCTAssertEqual(updatedN1.remote?.path, "cardiac-cycle.md")
+        XCTAssertEqual(updatedN1.remote?.baseBlobSha, GitBlobHash.sha1Hex(of: "# Cardiac Cycle\n\nStroke volume depends on preload."))
+        XCTAssertEqual(updatedN2.remote?.path, "renal-filtration.md")
+    }
+
+    func testAtomicCommitDeletionUsesNullShaAndForceFalse() async throws {
+        let (urlSession, sessionID) = MockSharedSpacesURLProtocol.makeSession { req in
+            XCTAssertEqual(req.header("X-GitHub-Api-Version"), "2022-11-28")
+            if req.method == "POST" && req.url.path.hasSuffix("/git/trees") {
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_after_del"])
+            }
+            if req.method == "POST" && req.url.path.hasSuffix("/git/commits") {
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_after_del"])
+            }
+            if req.method == "PATCH" && req.url.path.hasSuffix("/git/refs/heads/main") {
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_after_del"]])
+            }
+            return mockEmptyResponse(url: req.url, status: 404)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let client = GitHubClient(session: urlSession, tokenProvider: { "tok" }, featureGateCheck: { true })
+        let newSha = try await client.commitFiles(
+            owner: "Akifulutas",
+            repo: "phys",
+            branch: "main",
+            parentCommitSha: "parent_1",
+            baseTreeSha: "tree_1",
+            changes: ["kept.md": "# Kept\n"],
+            deletions: ["removed.md"],
+            message: SpaceSyncEngine.autoCommitMessage(for: .update(titles: ["Kept", "Removed"]))
+        )
+        XCTAssertEqual(newSha, "commit_after_del")
+
+        let requests = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID)
+        XCTAssertEqual(requests.count, 3, "Atomic write MUST use exactly 3 Git Data API requests")
+
+        let treeItems = try XCTUnwrap(requests[0].jsonObject()?["tree"] as? [[String: Any]])
+        let delEntry = try XCTUnwrap(treeItems.first(where: { ($0["path"] as? String) == "removed.md" }))
+        XCTAssertTrue(delEntry["sha"] is NSNull, "Deleted path must serialize sha: null")
+        XCTAssertNil(delEntry["content"])
+
+        let addEntry = try XCTUnwrap(treeItems.first(where: { ($0["path"] as? String) == "kept.md" }))
+        XCTAssertEqual(addEntry["content"] as? String, "# Kept\n")
+
+        XCTAssertEqual(requests[1].jsonObject()?["message"] as? String, "Update 2 notes")
+        XCTAssertEqual(requests[2].jsonObject()?["force"] as? Bool, false)
+    }
+
+    func testETagCachingSendsIfNoneMatchAndHandles304NotModified() async throws {
+        let callCount = LockedBox(0)
+        let (urlSession, sessionID) = MockSharedSpacesURLProtocol.makeSession { req in
+            XCTAssertEqual(req.header("X-GitHub-Api-Version"), "2022-11-28")
+            let n = callCount.withLock { c -> Int in c += 1; return c }
+            if n == 1 {
+                XCTAssertNil(req.header("If-None-Match"))
+                return mockJSONResponse(
+                    url: req.url,
+                    status: 200,
+                    headers: ["ETag": "\"etag-head-v1\""],
+                    json: ["object": ["sha": "commit_sha_v1"]]
+                )
+            } else {
+                XCTAssertEqual(req.header("If-None-Match"), "\"etag-head-v1\"")
+                return mockEmptyResponse(
+                    url: req.url,
+                    status: 304,
+                    headers: ["ETag": "\"etag-head-v1\""]
+                )
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let client = GitHubClient(session: urlSession, tokenProvider: { "tok" }, featureGateCheck: { true })
+        let first = try await client.fetchBranchHeadSha(owner: "Akifulutas", repo: "phys", branch: "main")
+        XCTAssertEqual(first.sha, "commit_sha_v1")
+        XCTAssertEqual(first.etag, "\"etag-head-v1\"")
+        XCTAssertFalse(first.notModified)
+
+        let second = try await client.fetchBranchHeadSha(owner: "Akifulutas", repo: "phys", branch: "main", knownETag: first.etag)
+        XCTAssertEqual(second.sha, "commit_sha_v1")
+        XCTAssertEqual(second.etag, "\"etag-head-v1\"")
+        XCTAssertTrue(second.notModified)
+    }
+
+    func testRateLimitBackoffRetriesThenThrowsRateLimitedWhenExhausted() async throws {
+        let attempts = LockedBox(0)
+        let sleepRecorder = LockedBox<[UInt64]>([])
+        let (urlSession, sessionID) = MockSharedSpacesURLProtocol.makeSession { req in
+            let n = attempts.withLock { c -> Int in c += 1; return c }
+            if n == 1 {
+                return mockJSONResponse(
+                    url: req.url,
+                    status: 429,
+                    headers: [
+                        "X-RateLimit-Limit": "5000",
+                        "X-RateLimit-Remaining": "0",
+                        "X-RateLimit-Reset": "1800000000",
+                        "Retry-After": "1",
+                    ],
+                    json: ["message": "Secondary rate limit exceeded"]
+                )
+            } else if n == 2 {
+                return mockJSONResponse(
+                    url: req.url,
+                    status: 200,
+                    headers: [
+                        "X-RateLimit-Limit": "5000",
+                        "X-RateLimit-Remaining": "4999",
+                    ],
+                    json: ["object": ["sha": "commit_after_backoff"]]
+                )
+            } else {
+                // Hard primary rate limit without short Retry-After
+                return mockJSONResponse(
+                    url: req.url,
+                    status: 403,
+                    headers: [
+                        "X-RateLimit-Limit": "60",
+                        "X-RateLimit-Remaining": "0",
+                        "X-RateLimit-Reset": "1800003600",
+                    ],
+                    json: ["message": "API rate limit exceeded"]
+                )
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let client = GitHubClient(
+            session: urlSession,
+            tokenProvider: { "tok" },
+            featureGateCheck: { true },
+            sleep: { nanos in sleepRecorder.withLock { $0.append(nanos) } }
+        )
+
+        // First call backs off 1s and succeeds on retry
+        let head = try await client.fetchBranchHeadSha(owner: "Akifulutas", repo: "phys", branch: "main")
+        XCTAssertEqual(head.sha, "commit_after_backoff")
+        XCTAssertEqual(sleepRecorder.current, [1_000_000_000])
+        let stateAfterSuccess = await client.currentRateLimitState()
+        XCTAssertEqual(stateAfterSuccess.limit, 5000)
+        XCTAssertEqual(stateAfterSuccess.remaining, 4999)
+
+        // Next call hits primary 403 rate limit and surfaces typed error
+        do {
+            _ = try await client.fetchBranchHeadSha(owner: "Akifulutas", repo: "phys", branch: "other")
+            XCTFail("Expected SharedSpaceError.rateLimited")
+        } catch let err as SharedSpaceError {
+            if case .rateLimited(let resetAt) = err {
+                XCTAssertEqual(resetAt?.timeIntervalSince1970, 1_800_003_600)
+            } else {
+                XCTFail("Expected .rateLimited, got \(err)")
+            }
+        }
+    }
+
+    @MainActor
+    func testNonFastForwardPushTriggersPullCleanMergeAndRetry() async throws {
+        let baseText = "# Physiology\n\n## Systole\nOld systole text\n\n## Diastole\nOld diastole text\n"
+        let oursText = "# Physiology\n\n## Systole\nLocal systole update\n\n## Diastole\nOld diastole text\n"
+        let theirsText = "# Physiology\n\n## Systole\nOld systole text\n\n## Diastole\nRemote diastole update\n"
+        let expectedMerged = "# Physiology\n\n## Systole\nLocal systole update\n\n## Diastole\nRemote diastole update\n"
+
+        let baseSha = GitBlobHash.sha1Hex(of: baseText)
+        let theirsSha = GitBlobHash.sha1Hex(of: theirsText)
+        let patchAttempts = LockedBox(0)
+        let lastCommittedNote = LockedBox<String?>(nil)
+
+        let (store, engine, sessionID, _) = try makeMockStore(subDirectory: "nff-merge-retry") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_base"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "commit_base",
+                    "message": "Base",
+                    "tree": ["sha": "tree_base"],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_remote_2"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_remote_2"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "commit_remote_2",
+                    "message": "Remote edit",
+                    "tree": ["sha": "tree_remote_2"],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/trees/tree_remote_2"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": "cardiac-cycle.md", "sha": theirsSha, "type": "blob", "size": theirsText.utf8.count],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/blobs/\(theirsSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(theirsText.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": theirsText.utf8.count,
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]],
+                   let note = items.first(where: { ($0["path"] as? String) == "cardiac-cycle.md" }),
+                   let content = note["content"] as? String {
+                    lastCommittedNote.withLock { $0 = content }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_pushed"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                let parents = (req.jsonObject()?["parents"] as? [String]) ?? []
+                let sha = parents == ["commit_remote_2"] ? "commit_merged_3" : "commit_stale_attempt"
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": sha])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                let n = patchAttempts.withLock { c -> Int in c += 1; return c }
+                if n == 1 {
+                    // Simulate remote moved ahead -> non-fast-forward 422
+                    return mockJSONResponse(url: req.url, status: 422, json: ["message": "Update is not a fast forward"])
+                }
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_merged_3"]])
+            default:
+                XCTFail("Unexpected request: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Cardiac Cycle", content: oursText, kind: .markdownFile, titleManual: true)
+        engine.baseCache.save(baseText, forSha: baseSha)
+
+        // Attach sharedSpace + remote metadata as if previously synced at commit_base
+        let reloadedStore = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "cardiac-cycle.md", baseBlobSha: baseSha, lastSyncedAt: Date())
+        )
+
+        try await reloadedStore.pushSpace(folderId: folder.id)
+
+        XCTAssertEqual(patchAttempts.current, 2, "Must retry PATCH once after non-fast-forward pull+merge")
+        XCTAssertEqual(lastCommittedNote.current, expectedMerged, "Merged note must preserve both local and remote edits")
+        XCTAssertEqual(reloadedStore.contentForNote(id: note.id), expectedMerged)
+        XCTAssertEqual(reloadedStore.sharedSpace(forFolderId: folder.id)?.lastSyncedCommitSha, "commit_merged_3")
+        XCTAssertEqual(reloadedStore.sharedSpace(forFolderId: folder.id)?.status, .synced)
+    }
+
+    @MainActor
+    func testNonFastForwardPushExhaustsThreeRetriesAndSetsAttentionStatus() async throws {
+        let baseText = "# Notes\n\nBase line\n"
+        let oursText = "# Notes\n\nLocal edit\n"
+        let baseSha = GitBlobHash.sha1Hex(of: baseText)
+        let patchAttempts = LockedBox(0)
+
+        let (store, engine, sessionID, _) = try makeMockStore(subDirectory: "nff-exhaust-3") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_base"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_base"):
+                return mockJSONResponse(url: req.url, json: ["sha": "commit_base", "message": "Base", "tree": ["sha": "tree_base"]])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_new"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_new"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                patchAttempts.withLock { $0 += 1 }
+                return mockJSONResponse(url: req.url, status: 422, json: ["message": "Update is not a fast forward"])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Notes", content: oursText, kind: .markdownFile, titleManual: true)
+        engine.baseCache.save(baseText, forSha: baseSha)
+        let reloadedStore = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "notes.md", baseBlobSha: baseSha, lastSyncedAt: Date())
+        )
+
+        do {
+            try await reloadedStore.pushSpace(folderId: folder.id)
+            XCTFail("Expected SharedSpaceError.nonFastForward after 3 attempts")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .nonFastForward)
+        }
+        XCTAssertEqual(patchAttempts.current, SharedSpacesConstants.maxPushRetryAttempts)
+        XCTAssertEqual(reloadedStore.sharedSpace(forFolderId: folder.id)?.status, .attention)
+    }
+
+    @MainActor
+    func testNonFastForwardPushConflictPreservesAttentionAndResolvesKeepMineAndKeepTheirs() async throws {
+        let baseText = "# Notes\n\nValue = 10\n"
+        let oursText = "# Notes\n\nValue = 20 (local)\n"
+        let theirsText = "# Notes\n\nValue = 30 (remote)\n"
+        let baseSha = GitBlobHash.sha1Hex(of: baseText)
+        let theirsSha = GitBlobHash.sha1Hex(of: theirsText)
+        let lastPushedNote = LockedBox<String?>(nil)
+        let patchCalls = LockedBox(0)
+
+        let (store, engine, sessionID, _) = try makeMockStore(subDirectory: "nff-conflict-status") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_base"):
+                return mockJSONResponse(url: req.url, json: ["sha": "commit_base", "message": "Base", "tree": ["sha": "tree_base"]])
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_remote_conflict"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_remote_conflict"):
+                return mockJSONResponse(url: req.url, json: ["sha": "commit_remote_conflict", "message": "Remote", "tree": ["sha": "tree_remote_conflict"]])
+            case ("GET", "/repos/Akifulutas/phys/git/trees/tree_remote_conflict"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": "notes.md", "sha": theirsSha, "type": "blob", "size": theirsText.utf8.count],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/blobs/\(theirsSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(theirsText.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": theirsText.utf8.count,
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]],
+                   let entry = items.first(where: { ($0["path"] as? String) == "notes.md" }) {
+                    lastPushedNote.withLock { $0 = entry["content"] as? String }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_push"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_push"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                let n = patchCalls.withLock { c -> Int in c += 1; return c }
+                if n == 1 {
+                    return mockJSONResponse(url: req.url, status: 422, json: ["message": "Update is not a fast forward"])
+                }
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_push"]])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Notes", content: oursText, kind: .markdownFile, titleManual: true)
+        engine.baseCache.save(baseText, forSha: baseSha)
+        let reloadedStore = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "notes.md", baseBlobSha: baseSha, lastSyncedAt: Date())
+        )
+
+        // Push hits 422 -> pulls -> creates conflict -> second retry sees nothingToPush -> status MUST stay .attention!
+        try await reloadedStore.pushSpace(folderId: folder.id)
+        XCTAssertEqual(reloadedStore.sharedSpace(forFolderId: folder.id)?.status, .attention)
+        XCTAssertNotNil(reloadedStore.conflictPair(forNoteId: note.id))
+
+        // Resolve .keepMine -> replaces canonical note with oursText, deletes sibling, pushes, and clears .attention
+        try await reloadedStore.resolveConflict(noteId: note.id, resolution: .keepMine)
+        XCTAssertNil(reloadedStore.conflictPair(forNoteId: note.id))
+        XCTAssertEqual(reloadedStore.contentForNote(id: note.id), oursText)
+        XCTAssertEqual(lastPushedNote.current, oursText)
+        XCTAssertEqual(reloadedStore.sharedSpace(forFolderId: folder.id)?.status, .synced)
+        XCTAssertEqual(reloadedStore.index.notes.filter { $0.folderId == folder.id }.count, 1)
+    }
+
+    @MainActor
+    func testConflictResolveKeepTheirsDeletesSiblingAndRestoresSyncedStatus() async throws {
+        let baseText = "# Renal\n\nGFR = 100\n"
+        let oursText = "# Renal\n\nGFR = 110 (local)\n"
+        let theirsText = "# Renal\n\nGFR = 125 (remote)\n"
+        let baseSha = GitBlobHash.sha1Hex(of: baseText)
+        let theirsSha = GitBlobHash.sha1Hex(of: theirsText)
+
+        let (initialStore, engine, sessionID, _) = try makeMockStore(subDirectory: "conflict-keep-theirs") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_r2"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_r2"):
+                return mockJSONResponse(url: req.url, json: ["sha": "commit_r2", "message": "Remote", "tree": ["sha": "tree_r2"]])
+            case ("GET", "/repos/Akifulutas/phys/git/trees/tree_r2"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [["path": "renal.md", "sha": theirsSha, "type": "blob", "size": theirsText.utf8.count]],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/blobs/\(theirsSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(theirsText.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": theirsText.utf8.count,
+                ])
+            default:
+                XCTFail("Unexpected network call during .keepTheirs resolution: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Renal", content: oursText, kind: .markdownFile, titleManual: true)
+        engine.baseCache.save(baseText, forSha: baseSha)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "renal.md", baseBlobSha: baseSha, lastSyncedAt: Date())
+        )
+
+        try await store.pullSpace(folderId: folder.id)
+        XCTAssertEqual(store.sharedSpace(forFolderId: folder.id)?.status, .attention)
+        XCTAssertEqual(store.index.notes.filter { $0.folderId == folder.id }.count, 2)
+
+        try await store.resolveConflict(noteId: note.id, resolution: .keepTheirs)
+        XCTAssertNil(store.conflictPair(forNoteId: note.id))
+        XCTAssertEqual(store.contentForNote(id: note.id), theirsText)
+        XCTAssertEqual(store.index.notes.filter { $0.folderId == folder.id }.count, 1)
+        XCTAssertEqual(store.sharedSpace(forFolderId: folder.id)?.status, .synced)
+    }
+
+    @MainActor
+    func testPullConflictCreatesSiblingNoteWithoutMarkersAndResolvesKeepMineTheirsBoth() async throws {
+        let baseText = "# Cardiac Cycle\n\nNormal HR = 70 bpm.\n"
+        let oursText = "# Cardiac Cycle\n\nNormal HR = 60-100 bpm (local).\n"
+        let theirsText = "# Cardiac Cycle\n\nNormal HR = 65-95 bpm (remote).\n"
+        let baseSha = GitBlobHash.sha1Hex(of: baseText)
+        let theirsSha = GitBlobHash.sha1Hex(of: theirsText)
+
+        let fixedDate = Date(timeIntervalSince1970: 1_796_083_200) // 2026-12-01 00:00:00 UTC
+        XCTAssertEqual(SpaceSyncEngine.conflictSiblingTitle(for: "Cardiac Cycle", date: fixedDate), "Cardiac Cycle (my version, 2026-12-01)")
+        XCTAssertEqual(SpaceSyncEngine.conflictSiblingPath(for: "topics/cardiac-cycle.md", date: fixedDate), "topics/cardiac-cycle-my-version-2026-12-01.md")
+
+        let pushedChanges = LockedBox<[String: String]>([:])
+        let (initialStore, engine, sessionID, _) = try makeMockStore(subDirectory: "conflict-test") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_remote_conflict"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_remote_conflict"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "commit_remote_conflict",
+                    "message": "Remote edit",
+                    "tree": ["sha": "tree_remote_conflict"],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/trees/tree_remote_conflict"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": "topics/cardiac-cycle.md", "sha": theirsSha, "type": "blob", "size": theirsText.utf8.count],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/blobs/\(theirsSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(theirsText.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": theirsText.utf8.count,
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]] {
+                    pushedChanges.withLock { dict in
+                        for item in items {
+                            if let p = item["path"] as? String, let c = item["content"] as? String {
+                                dict[p] = c
+                            }
+                        }
+                    }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_resolved"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_resolved"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_resolved"]])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Cardiac Cycle", content: oursText, kind: .markdownFile, titleManual: true)
+        engine.baseCache.save(baseText, forSha: baseSha)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "topics/cardiac-cycle.md", baseBlobSha: baseSha, lastSyncedAt: Date())
+        )
+
+        try await store.pullSpace(folderId: folder.id)
+
+        // Canonical note now has remote text; sibling note preserves local text; ZERO conflict markers
+        XCTAssertEqual(store.contentForNote(id: note.id), theirsText)
+        XCTAssertFalse(store.contentForNote(id: note.id).contains("<<<<<<<"))
+        XCTAssertEqual(store.sharedSpace(forFolderId: folder.id)?.status, .attention)
+
+        let pair = try XCTUnwrap(store.conflictPair(forNoteId: note.id))
+        XCTAssertEqual(pair.remoteNoteId, note.id)
+        XCTAssertEqual(pair.remoteContent, theirsText)
+        XCTAssertEqual(pair.localContent, oursText)
+        XCTAssertFalse(pair.localContent.contains("<<<<<<<"))
+
+        let sibling = try XCTUnwrap(store.index.notes.first(where: { $0.id == pair.localCopyNoteId }))
+        XCTAssertTrue(sibling.isConflictLocalCopy)
+        XCTAssertTrue(sibling.title.hasPrefix("Cardiac Cycle (my version, "))
+        XCTAssertTrue(sibling.title.hasSuffix(")"))
+        XCTAssertEqual(sibling.remoteSubdirectory, "topics")
+
+        // Resolution: .keepBoth pushes sibling as a real note and clears conflict link
+        try await store.resolveConflict(noteId: note.id, resolution: .keepBoth)
+        XCTAssertNil(store.conflictPair(forNoteId: note.id))
+        XCTAssertEqual(store.index.notes.filter { $0.folderId == folder.id }.count, 2)
+        let keptSibling = try XCTUnwrap(store.index.notes.first(where: { $0.id == sibling.id }))
+        XCTAssertFalse(keptSibling.isConflictLocalCopy)
+        XCTAssertEqual(pushedChanges.current[keptSibling.remote?.path ?? ""], oursText)
+    }
+
+    @MainActor
+    func testVersionHistoryListAndRestoreCreatesNewCommitNeverRewritesHistory() async throws {
+        let oldContent = "# Cardiac Cycle\n\nOriginal version 1.\n"
+        let currentContent = "# Cardiac Cycle\n\nVersion 2 with mistake.\n"
+        let currentSha = GitBlobHash.sha1Hex(of: currentContent)
+        let commitMessages = LockedBox<[String]>([])
+        let patchForceFlags = LockedBox<[Bool]>([])
+
+        let (initialStore, _, sessionID, _) = try makeMockStore(subDirectory: "history-restore") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/commits"):
+                XCTAssertTrue(req.url.query?.contains("path=cardiac-cycle.md") == true)
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "sha": "commit_v2",
+                        "commit": [
+                            "message": "Update Cardiac Cycle",
+                            "author": ["name": "Levent", "date": "2026-12-01T12:00:00Z"],
+                        ],
+                        "author": ["login": "Akifulutas", "avatar_url": "https://avatars.githubusercontent.com/u/1"],
+                    ],
+                    [
+                        "sha": "commit_v1",
+                        "commit": [
+                            "message": "Create space Phys",
+                            "author": ["name": "Levent", "date": "2026-11-30T10:00:00Z"],
+                        ],
+                        "author": ["login": "Akifulutas", "avatar_url": "https://avatars.githubusercontent.com/u/1"],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/contents/cardiac-cycle.md"):
+                XCTAssertEqual(req.url.query, "ref=commit_v1")
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(oldContent.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": oldContent.utf8.count,
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_v2"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "commit_v2",
+                    "message": "Update Cardiac Cycle",
+                    "tree": ["sha": "tree_v2"],
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_v3_restore"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                let body = req.jsonObject() ?? [:]
+                XCTAssertEqual(body["parents"] as? [String], ["commit_v2"], "Restore MUST append a new commit on HEAD")
+                if let msg = body["message"] as? String {
+                    commitMessages.withLock { $0.append(msg) }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_v3_restore"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                if let force = req.jsonObject()?["force"] as? Bool {
+                    patchForceFlags.withLock { $0.append(force) }
+                }
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_v3_restore"]])
+            default:
+                XCTFail("Unexpected request: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Cardiac Cycle", content: currentContent, kind: .markdownFile, titleManual: true)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .owner,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_v2",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "cardiac-cycle.md", baseBlobSha: currentSha, lastSyncedAt: Date())
+        )
+
+        let commits = try await store.fetchNoteHistory(noteId: note.id)
+        XCTAssertEqual(commits.count, 2)
+        XCTAssertEqual(commits[0].sha, "commit_v2")
+        XCTAssertEqual(commits[1].sha, "commit_v1")
+
+        let previewV1 = try await store.fetchNoteVersion(noteId: note.id, commitSha: "commit_v1")
+        XCTAssertEqual(previewV1, oldContent)
+
+        try await store.restoreNoteVersion(noteId: note.id, commitSha: "commit_v1")
+
+        XCTAssertEqual(store.contentForNote(id: note.id), oldContent)
+        XCTAssertEqual(commitMessages.current, ["Restore Cardiac Cycle"])
+        XCTAssertEqual(patchForceFlags.current, [false])
+        XCTAssertEqual(store.sharedSpace(forFolderId: folder.id)?.lastSyncedCommitSha, "commit_v3_restore")
+    }
+
+    @MainActor
+    func testPublicReadOnlySpaceFetchesBlobsViaRawGitHubUserContentWithoutSignIn() async throws {
+        let manifestJSON = SpaceTemplates.spaceManifestJSON(name: "Public Course", language: .english)
+        let noteText = "---\ntitle: Welcome Note\ntype: lecture-notes\n---\n\nPublic physiology notes.\n"
+        let manifestSha = GitBlobHash.sha1Hex(of: manifestJSON)
+        let noteSha = GitBlobHash.sha1Hex(of: noteText)
+
+        let (store, _, sessionID, _) = try makeMockStore(
+            subDirectory: "public-readonly",
+            token: nil,
+            account: nil
+        ) { req in
+            if req.url.host == "raw.githubusercontent.com" {
+                if req.url.path == "/Akifulutas/public-course/pub_commit_1/.claritypad/space.json" {
+                    return mockTextResponse(url: req.url, text: manifestJSON)
+                }
+                if req.url.path == "/Akifulutas/public-course/pub_commit_1/welcome.md" {
+                    return mockTextResponse(url: req.url, text: noteText)
+                }
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+
+            // Unauthenticated public API calls
+            XCTAssertNil(req.header("Authorization"), "Signed-out public fetch must not send Authorization header")
+            switch req.url.path {
+            case "/repos/Akifulutas/public-course":
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 2002,
+                    "name": "public-course",
+                    "full_name": "Akifulutas/public-course",
+                    "owner": ["login": "Akifulutas"],
+                    "private": false,
+                    "default_branch": "main",
+                    "description": "Open notes",
+                ])
+            case "/repos/Akifulutas/public-course/git/ref/heads/main":
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "pub_commit_1"]])
+            case "/repos/Akifulutas/public-course/git/commits/pub_commit_1":
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "pub_commit_1",
+                    "message": "Init",
+                    "tree": ["sha": "pub_tree_1"],
+                ])
+            case "/repos/Akifulutas/public-course/git/trees/pub_tree_1":
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": ".claritypad/space.json", "sha": manifestSha, "type": "blob", "size": manifestJSON.utf8.count],
+                        ["path": "welcome.md", "sha": noteSha, "type": "blob", "size": noteText.utf8.count],
+                    ],
+                ])
+            default:
+                XCTFail("Unexpected API request (blobs should come from raw.githubusercontent.com): \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let preview = try await store.inspectSpaceLink("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/public-course")
+        XCTAssertEqual(preview.displayName, "Public Course")
+        XCTAssertEqual(preview.role, .reader)
+        XCTAssertTrue(preview.capabilities.canRead)
+        XCTAssertFalse(preview.capabilities.canEditDirect)
+        XCTAssertEqual(preview.previewNotes.count, 1)
+        XCTAssertEqual(preview.previewNotes[0].title, "Welcome Note")
+
+        let joinedFolder = try await store.joinSpace(preview: preview)
+        XCTAssertEqual(joinedFolder.sharedSpace?.role, .reader)
+        XCTAssertEqual(joinedFolder.sharedSpace?.visibility, .public)
+        let pulledNote = try XCTUnwrap(store.index.notes.first(where: { $0.folderId == joinedFolder.id }))
+        XCTAssertEqual(store.contentForNote(id: pulledNote.id), noteText)
+
+        let requests = MockSharedSpacesURLProtocol.recordedRequests(for: sessionID)
+        XCTAssertTrue(
+            requests.contains(where: { $0.url.host == "raw.githubusercontent.com" && $0.url.path.hasSuffix("/welcome.md") }),
+            "Signed-out public blobs must be fetched via raw.githubusercontent.com"
+        )
+        XCTAssertFalse(
+            requests.contains(where: { $0.url.path.contains("/git/blobs/") }),
+            "Signed-out public fetch must avoid /git/blobs/ API rate limit"
+        )
+    }
+
+    @MainActor
+    func testOnDiskMaterializationAllowListSizeLimitAndExternalEditDetection() async throws {
+        let tempDefaults = try TemporaryDefaults("DiskMaterialize")
+        defer { tempDefaults.remove() }
+        let parentDir = tempRoot.appendingPathComponent("ClarityPad Spaces", isDirectory: true)
+        try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
+
+        let diskManager = SpaceDiskManager(defaults: tempDefaults.defaults)
+        diskManager.registerSpacesParentDirectory(parentDir)
+        XCTAssertEqual(diskManager.resolveSpacesParentDirectory()?.standardizedFileURL.path, parentDir.standardizedFileURL.path)
+
+        let exactLimitContent = String(repeating: "a", count: SharedSpacesConstants.maxFileBytes)
+        let overLimitContent = String(repeating: "b", count: SharedSpacesConstants.maxFileBytes + 1)
+
+        let spaceDir = try diskManager.materializeFiles(
+            [
+                "cardiac-cycle.md": "# Cardiac Cycle\n\nOriginal.\n",
+                "topics/renal.md": "# Renal\n\nOriginal renal.\n",
+                ".claritypad/space.json": SpaceTemplates.spaceManifestJSON(name: "Physiology", language: .english),
+                ".claritypad/prompts/contribute.md": "# Prompt\n",
+                "exact-1mb.md": exactLimitContent,
+                "over-1mb.md": overLimitContent,
+                ".DS_Store": "junk",
+                "cardiac-cycle.md.swp": "vim swap",
+                "exam.pdf": "%PDF-1.7",
+                "../escaped.md": "traversal",
+            ],
+            spaceName: "Physiology",
+            parentURL: parentDir
+        )
+
+        let fm = FileManager.default
+        XCTAssertTrue(fm.fileExists(atPath: spaceDir.appendingPathComponent("cardiac-cycle.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: spaceDir.appendingPathComponent("topics/renal.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: spaceDir.appendingPathComponent(".claritypad/space.json").path))
+        XCTAssertTrue(fm.fileExists(atPath: spaceDir.appendingPathComponent(".claritypad/prompts/contribute.md").path))
+        XCTAssertTrue(fm.fileExists(atPath: spaceDir.appendingPathComponent("exact-1mb.md").path))
+        // Disallowed & oversize files MUST NOT be written
+        XCTAssertFalse(fm.fileExists(atPath: spaceDir.appendingPathComponent("over-1mb.md").path))
+        XCTAssertFalse(fm.fileExists(atPath: spaceDir.appendingPathComponent(".DS_Store").path))
+        XCTAssertFalse(fm.fileExists(atPath: spaceDir.appendingPathComponent("cardiac-cycle.md.swp").path))
+        XCTAssertFalse(fm.fileExists(atPath: spaceDir.appendingPathComponent("exam.pdf").path))
+        XCTAssertFalse(fm.fileExists(atPath: parentDir.appendingPathComponent("escaped.md").path))
+
+        // Simulate external AI agent (Claude Code / Codex) editing, adding, deleting, AND dropping junk files
+        try "# Cardiac Cycle\n\nEdited by external AI agent.\n".write(
+            to: spaceDir.appendingPathComponent("cardiac-cycle.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "# Neuro\n\nAdded by external agent.\n".write(
+            to: spaceDir.appendingPathComponent("neuro.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try fm.removeItem(at: spaceDir.appendingPathComponent("topics/renal.md"))
+        try fm.removeItem(at: spaceDir.appendingPathComponent("exact-1mb.md"))
+        try "finder junk".write(to: spaceDir.appendingPathComponent(".DS_Store"), atomically: true, encoding: .utf8)
+        try "swap".write(to: spaceDir.appendingPathComponent("neuro.md.swp"), atomically: true, encoding: .utf8)
+        try "binary".write(to: spaceDir.appendingPathComponent("slides.pdf"), atomically: true, encoding: .utf8)
+        try overLimitContent.write(to: spaceDir.appendingPathComponent("too-big.md"), atomically: true, encoding: .utf8)
+
+        // End-to-end store rescan + applyAndSyncExternalChanges
+        let committedPaths = LockedBox<[String]>([])
+        let deletedPaths = LockedBox<[String]>([])
+        let (initialStore, _, sessionID, _) = try makeMockStore(
+            subDirectory: "ext-changes-store",
+            defaults: tempDefaults.defaults
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_1"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "commit_1",
+                    "message": "Init",
+                    "tree": ["sha": "tree_1"],
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]] {
+                    for item in items {
+                        guard let path = item["path"] as? String else { continue }
+                        if item["sha"] is NSNull {
+                            deletedPaths.withLock { $0.append(path) }
+                        } else if item["content"] != nil {
+                            committedPaths.withLock { $0.append(path) }
+                        }
+                    }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_ext_2"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_ext_2"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_ext_2"]])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Physiology")
+        let n1 = store.createNote(in: folder.id, title: "Cardiac Cycle", content: "# Cardiac Cycle\n\nOriginal.\n", kind: .markdownFile, titleManual: true)
+        let n2 = store.createNote(in: folder.id, title: "Renal", content: "# Renal\n\nOriginal renal.\n", kind: .markdownFile, titleManual: true)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .owner,
+                visibility: .private,
+                lastSyncedCommitSha: "commit_1",
+                status: .synced,
+                language: "en",
+                localMaterializedPath: spaceDir.path
+            ),
+            noteRemotes: [
+                n1.id: SharedNoteRemote(path: "cardiac-cycle.md", baseBlobSha: GitBlobHash.sha1Hex(of: "# Cardiac Cycle\n\nOriginal.\n")),
+                n2.id: SharedNoteRemote(path: "topics/renal.md", baseBlobSha: GitBlobHash.sha1Hex(of: "# Renal\n\nOriginal renal.\n")),
+            ]
+        )
+
+        store.rescanExternalChanges(forFolderId: folder.id)
+        let detected = store.externalChanges(forFolderId: folder.id)
+        XCTAssertEqual(detected.count, 3, "Only valid .md changes should be detected (ignoring .DS_Store, .swp, .pdf, >1MB)")
+        XCTAssertEqual(detected.first(where: { $0.relativePath == "cardiac-cycle.md" })?.kind, .modified)
+        XCTAssertEqual(detected.first(where: { $0.relativePath == "neuro.md" })?.kind, .added)
+        XCTAssertEqual(detected.first(where: { $0.relativePath == "topics/renal.md" })?.kind, .deleted)
+
+        try await store.applyAndSyncExternalChanges(folderId: folder.id)
+        XCTAssertTrue(store.externalChanges(forFolderId: folder.id).isEmpty)
+        XCTAssertEqual(store.contentForNote(id: n1.id), "# Cardiac Cycle\n\nEdited by external AI agent.\n")
+        XCTAssertTrue(store.index.notes.contains(where: { $0.folderId == folder.id && $0.remote?.path == "neuro.md" }))
+        XCTAssertFalse(store.index.notes.contains(where: { $0.id == n2.id }))
+        XCTAssertTrue(committedPaths.current.contains("cardiac-cycle.md"))
+        XCTAssertTrue(committedPaths.current.contains("neuro.md"))
+        XCTAssertEqual(deletedPaths.current, ["topics/renal.md"])
+    }
+
+    // =========================================================================
+    // MARK: - 4. Phase 3 URLProtocol Integration Tests (People & Suggestions)
+    // =========================================================================
+
+    @MainActor
+    func testCollaboratorInviteListRemoveAcceptAndDailyLimitError() async throws {
+        let invitedHitLimit = LockedBox(false)
+        let acceptedInviteID = LockedBox<Int?>(nil)
+        let removedUsers = LockedBox<[String]>([])
+        let cancelledInvites = LockedBox<[Int]>([])
+
+        let (initialStore, _, sessionID, _) = try makeMockStore(subDirectory: "phase3-people") { req in
+            switch (req.method, req.url.path) {
+            case ("PUT", "/repos/Akifulutas/phys/collaborators/alice"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["id": 501])
+            case ("PUT", "/repos/Akifulutas/phys/collaborators/user51"):
+                invitedHitLimit.withLock { $0 = true }
+                return mockJSONResponse(url: req.url, status: 403, json: [
+                    "message": "You cannot send more than 50 invitations in a 24 hour period.",
+                ])
+            case ("GET", "/repos/Akifulutas/phys/collaborators"):
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "id": 1,
+                        "login": "Akifulutas",
+                        "permissions": ["admin": true, "maintain": true, "push": true, "pull": true],
+                    ],
+                    [
+                        "id": 2,
+                        "login": "bob",
+                        "permissions": ["admin": false, "maintain": false, "push": true, "pull": true],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/invitations"):
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "id": 501,
+                        "invitee": ["id": 3, "login": "alice"],
+                        "created_at": "2026-12-01T11:00:00Z",
+                    ],
+                ])
+            case ("DELETE", "/repos/Akifulutas/phys/collaborators/bob"):
+                removedUsers.withLock { $0.append("bob") }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("DELETE", "/repos/Akifulutas/phys/invitations/501"):
+                cancelledInvites.withLock { $0.append(501) }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("GET", "/repos/owner2/shared-notes"):
+                // Before accepting invite: private -> 404; after accepting -> accessible with push
+                if acceptedInviteID.current == 777 {
+                    return mockJSONResponse(url: req.url, json: [
+                        "id": 900,
+                        "name": "shared-notes",
+                        "full_name": "owner2/shared-notes",
+                        "owner": ["login": "owner2"],
+                        "private": true,
+                        "default_branch": "main",
+                        "permissions": ["admin": false, "maintain": false, "push": true, "pull": true],
+                    ])
+                }
+                return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+            case ("GET", "/user/repository_invitations"):
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "id": 777,
+                        "repository": ["name": "shared-notes", "owner": ["login": "owner2"]],
+                        "inviter": ["login": "owner2"],
+                        "permissions": "write",
+                        "created_at": "2026-12-01T10:00:00Z",
+                    ],
+                ])
+            case ("PATCH", "/user/repository_invitations/777"):
+                acceptedInviteID.withLock { $0 = 777 }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("GET", "/repos/owner2/shared-notes/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "invited_head_1"]])
+            case ("GET", "/repos/owner2/shared-notes/git/commits/invited_head_1"):
+                return mockJSONResponse(url: req.url, json: ["sha": "invited_head_1", "message": "Init", "tree": ["sha": "invited_tree_1"]])
+            case ("GET", "/repos/owner2/shared-notes/git/trees/invited_tree_1"):
+                return mockJSONResponse(url: req.url, json: ["tree": []])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Phys")
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "phys", role: .owner, visibility: .private)
+        )
+
+        // Invite + list people (active + pending)
+        try await store.inviteCollaborator(folderId: folder.id, username: "@alice")
+        let people = try await store.refreshSpacePeople(folderId: folder.id)
+        XCTAssertEqual(people.count, 3)
+        XCTAssertTrue(people.contains(where: { $0.login == "Akifulutas" && $0.role == .owner && !$0.isPendingInvitation }))
+        XCTAssertTrue(people.contains(where: { $0.login == "bob" && $0.role == .editor && !$0.isPendingInvitation }))
+        XCTAssertTrue(people.contains(where: { $0.login == "alice" && $0.isPendingInvitation && $0.invitationId == 501 }))
+
+        // Remove active collaborator & cancel pending invitation
+        let bob = try XCTUnwrap(people.first(where: { $0.login == "bob" }))
+        let alicePending = try XCTUnwrap(people.first(where: { $0.login == "alice" }))
+        try await store.removeCollaborator(folderId: folder.id, collaborator: bob)
+        try await store.removeCollaborator(folderId: folder.id, collaborator: alicePending)
+        XCTAssertEqual(removedUsers.current, ["bob"])
+        XCTAssertEqual(cancelledInvites.current, [501])
+
+        // 50/day limit friendly error
+        do {
+            try await store.inviteCollaborator(folderId: folder.id, username: "user51")
+            XCTFail("Expected SharedSpaceError.invitationLimitReached")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .invitationLimitReached)
+            XCTAssertTrue(invitedHitLimit.current)
+            let desc = err.errorDescription ?? ""
+            XCTAssertTrue(desc.contains("50"), "Friendly error should mention the 50/day invitation limit")
+        }
+
+        // Accepting a pending private space invitation upgrades role to .editor
+        let preview = try await store.inspectSpaceLink("owner2/shared-notes")
+        XCTAssertEqual(preview.role, .invited)
+        XCTAssertEqual(preview.pendingInvitation?.id, 777)
+        let joined = try await store.joinSpace(preview: preview, acceptInvitation: true)
+        XCTAssertEqual(acceptedInviteID.current, 777)
+        XCTAssertEqual(joined.sharedSpace?.role, .editor)
+    }
+
+    @MainActor
+    func testContributorForkBranchAndPRSubmissionWithAsyncForkRetry() async throws {
+        let fixedDate = Date(timeIntervalSince1970: 1_796_083_200) // 2026-12-01
+        let expectedBranch = SpaceSyncEngine.suggestionBranchName(
+            username: "medstudent",
+            notePathOrTitle: "topics/cardiac-cycle.md",
+            date: fixedDate
+        )
+        XCTAssertEqual(expectedBranch, "claritypad/medstudent/cardiac-cycle-20261201")
+
+        let createBranchAttempts = LockedBox(0)
+        let prPayload = LockedBox<[String: Any]>([:])
+        let sleepRecorder = LockedBox<[UInt64]>([])
+
+        let (_, engine, sessionID, _) = try makeMockStore(
+            subDirectory: "phase3-contributor-pr",
+            token: "gho_contributor",
+            account: GitHubAccountSession(login: "medstudent", name: "Med Student", avatarURL: nil, scopes: ["public_repo"], isPublicOnly: true),
+            sleepRecorder: sleepRecorder
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("POST", "/repos/Akifulutas/physiology-1/forks"):
+                return mockJSONResponse(url: req.url, status: 202, json: [
+                    "id": 3001,
+                    "name": "physiology-1",
+                    "full_name": "medstudent/physiology-1",
+                    "owner": ["login": "medstudent"],
+                    "private": false,
+                    "default_branch": "main",
+                ])
+            case ("GET", "/repos/Akifulutas/physiology-1/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "upstream_head_sha"]])
+            case ("GET", "/repos/Akifulutas/physiology-1/git/commits/upstream_head_sha"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "upstream_head_sha",
+                    "message": "Upstream",
+                    "tree": ["sha": "upstream_tree_sha"],
+                ])
+            case ("POST", "/repos/medstudent/physiology-1/git/refs"):
+                let n = createBranchAttempts.withLock { c -> Int in c += 1; return c }
+                XCTAssertEqual(req.jsonObject()?["ref"] as? String, "refs/heads/\(expectedBranch)")
+                if n == 1 {
+                    // Simulate async fork clone still initializing
+                    return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["ref": "refs/heads/\(expectedBranch)"])
+            case ("POST", "/repos/medstudent/physiology-1/git/trees"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "fork_tree_sha"])
+            case ("POST", "/repos/medstudent/physiology-1/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "fork_commit_sha"])
+            case ("PATCH", "/repos/medstudent/physiology-1/git/refs/heads/\(expectedBranch)"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "fork_commit_sha"]])
+            case ("POST", "/repos/Akifulutas/physiology-1/pulls"):
+                prPayload.withLock { $0 = req.jsonObject() ?? [:] }
+                return mockJSONResponse(url: req.url, status: 201, json: [
+                    "id": 88,
+                    "number": 42,
+                    "title": "Fix Frank-Starling curve note",
+                    "body": "Fix Frank-Starling curve note",
+                    "state": "open",
+                    "created_at": "2026-12-01T14:00:00Z",
+                    "user": ["login": "medstudent"],
+                    "head": ["ref": expectedBranch, "repo": ["full_name": "medstudent/physiology-1"]],
+                    "mergeable": true,
+                    "mergeable_state": "clean",
+                ])
+            default:
+                XCTFail("Unexpected request: \(req.method) \(req.url)")
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let config = SharedSpaceConfig(owner: "Akifulutas", repo: "physiology-1", role: .contributor, visibility: .public)
+        let suggestion = try await engine.submitSuggestion(
+            config: config,
+            noteTitle: "Cardiac Cycle",
+            notePath: "topics/cardiac-cycle.md",
+            newContent: "# Cardiac Cycle\n\nUpdated Frank-Starling law explanation.\n",
+            message: "Fix Frank-Starling curve note",
+            currentUserLogin: "medstudent",
+            date: fixedDate
+        )
+
+        XCTAssertEqual(createBranchAttempts.current, 2, "Must retry fork branch creation after HTTP 202 / transient 404")
+        XCTAssertEqual(sleepRecorder.current, [500_000_000])
+        XCTAssertEqual(suggestion.number, 42)
+        XCTAssertEqual(suggestion.authorLogin, "medstudent")
+        XCTAssertEqual(suggestion.headRef, expectedBranch)
+        XCTAssertEqual(prPayload.current["head"] as? String, "medstudent:\(expectedBranch)")
+        XCTAssertEqual(prPayload.current["base"] as? String, "main")
+    }
+
+    @MainActor
+    func testEditorSuggestionListDiffMergeDeclineAndAcceptAsSeparateNote() async throws {
+        let baseNote = "# Cardiac Cycle\n\nOriginal paragraph.\n"
+        let proposedNote = "# Cardiac Cycle\n\nImproved paragraph from medstudent.\n"
+        let mergedPRs = LockedBox<[Int]>([])
+        let closedPRs = LockedBox<[Int]>([])
+        let pushedSeparateNoteTitle = LockedBox<String?>(nil)
+
+        let (initialStore, _, sessionID, _) = try makeMockStore(subDirectory: "phase3-editor-review") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/phys/pulls"):
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "id": 10,
+                        "number": 10,
+                        "title": "Improve cardiac cycle",
+                        "body": "Clarified systole",
+                        "state": "open",
+                        "created_at": "2026-12-01T10:00:00Z",
+                        "user": ["login": "medstudent"],
+                        "head": ["ref": "claritypad/medstudent/cardiac-20261201", "repo": ["full_name": "medstudent/phys"]],
+                        "mergeable": true,
+                        "mergeable_state": "clean",
+                    ],
+                    [
+                        "id": 11,
+                        "number": 11,
+                        "title": "Outdated conflicting suggestion",
+                        "body": "Alternate explanation",
+                        "state": "open",
+                        "created_at": "2026-12-01T11:00:00Z",
+                        "user": ["login": "student2"],
+                        "head": ["ref": "claritypad/student2/cardiac-20261201", "repo": ["full_name": "student2/phys"]],
+                        "mergeable": false,
+                        "mergeable_state": "dirty",
+                    ],
+                    [
+                        "id": 12,
+                        "number": 12,
+                        "title": "Spam suggestion",
+                        "body": "Decline me",
+                        "state": "open",
+                        "created_at": "2026-12-01T12:00:00Z",
+                        "user": ["login": "student3"],
+                        "head": ["ref": "claritypad/student3/spam-20261201", "repo": ["full_name": "student3/phys"]],
+                        "mergeable": true,
+                        "mergeable_state": "clean",
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/pulls/10/files"),
+                 ("GET", "/repos/Akifulutas/phys/pulls/11/files"):
+                return mockJSONResponse(url: req.url, json: [
+                    ["filename": "cardiac-cycle.md", "status": "modified", "sha": "abc", "patch": "@@ -1,3 +1,3 @@"],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/contents/cardiac-cycle.md"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(baseNote.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": baseNote.utf8.count,
+                ])
+            case ("GET", "/repos/medstudent/phys/contents/cardiac-cycle.md"),
+                 ("GET", "/repos/student2/phys/contents/cardiac-cycle.md"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(proposedNote.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": proposedNote.utf8.count,
+                ])
+            case ("PUT", "/repos/Akifulutas/phys/pulls/10/merge"):
+                mergedPRs.withLock { $0.append(10) }
+                return mockJSONResponse(url: req.url, json: ["merged": true, "sha": "commit_after_pr10"])
+            case ("PATCH", "/repos/Akifulutas/phys/pulls/11"):
+                closedPRs.withLock { $0.append(11) }
+                return mockJSONResponse(url: req.url, json: ["state": "closed"])
+            case ("PATCH", "/repos/Akifulutas/phys/pulls/12"):
+                closedPRs.withLock { $0.append(12) }
+                return mockJSONResponse(url: req.url, json: ["state": "closed"])
+            case ("GET", "/repos/Akifulutas/phys/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_after_pr10"]])
+            case ("GET", "/repos/Akifulutas/phys/git/commits/commit_after_pr10"):
+                return mockJSONResponse(url: req.url, json: ["sha": "commit_after_pr10", "message": "Merge", "tree": ["sha": "tree_after_pr10"]])
+            case ("GET", "/repos/Akifulutas/phys/git/trees/tree_after_pr10"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": "cardiac-cycle.md", "sha": GitBlobHash.sha1Hex(of: proposedNote), "type": "blob", "size": proposedNote.utf8.count],
+                    ],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/git/blobs/\(GitBlobHash.sha1Hex(of: proposedNote))"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(proposedNote.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": proposedNote.utf8.count,
+                ])
+            case ("POST", "/repos/Akifulutas/phys/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]],
+                   let sep = items.first(where: { ($0["path"] as? String)?.contains("suggestion-by-student2") == true }) {
+                    pushedSeparateNoteTitle.withLock { $0 = sep["path"] as? String }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_sep"])
+            case ("POST", "/repos/Akifulutas/phys/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "commit_sep"])
+            case ("PATCH", "/repos/Akifulutas/phys/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "commit_sep"]])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Phys")
+        let note = store.createNote(in: folder.id, title: "Cardiac Cycle", content: baseNote, kind: .markdownFile, titleManual: true)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "phys",
+                role: .editor,
+                visibility: .public,
+                lastSyncedCommitSha: "commit_base",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "cardiac-cycle.md", baseBlobSha: GitBlobHash.sha1Hex(of: baseNote))
+        )
+
+        let suggestions = try await store.refreshSpaceSuggestions(folderId: folder.id)
+        XCTAssertEqual(suggestions.count, 3)
+        guard suggestions.count == 3 else { return }
+        XCTAssertFalse(suggestions[0].hasConflict)
+        XCTAssertTrue(suggestions[1].hasConflict)
+
+        // Diff files load cleanly
+        let diffFiles = try await store.loadSuggestionFiles(folderId: folder.id, suggestion: suggestions[0])
+        XCTAssertEqual(diffFiles.count, 1)
+        XCTAssertEqual(diffFiles[0].baseContent, baseNote)
+        XCTAssertEqual(diffFiles[0].proposedContent, proposedNote)
+
+        // 1. Accept (merge PR + pull)
+        try await store.acceptSuggestion(folderId: folder.id, suggestion: suggestions[0], asSeparateNote: false)
+        XCTAssertEqual(mergedPRs.current, [10])
+        XCTAssertEqual(store.contentForNote(id: note.id), proposedNote)
+
+        // 2. Decline (close PR)
+        try await store.declineSuggestion(folderId: folder.id, suggestion: suggestions[2])
+        XCTAssertTrue(closedPRs.current.contains(12))
+
+        // 3. Accept conflicting suggestion as separate note (creates new note, closes PR, pushes)
+        try await store.acceptSuggestion(folderId: folder.id, suggestion: suggestions[1], asSeparateNote: true)
+        XCTAssertTrue(closedPRs.current.contains(11))
+        XCTAssertNotNil(pushedSeparateNoteTitle.current)
+        XCTAssertTrue(store.index.notes.contains(where: { $0.title.contains("(suggestion by student2)") }))
+    }
+
+    @MainActor
+    func testAccountlessSuggestionFileExportAndDropParseRoundTrip() async throws {
+        let pushedText = LockedBox<String?>(nil)
+        let (initialStore, _, sessionID, _) = try makeMockStore(subDirectory: "phase3-offline-suggestion") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/physiology-1/git/commits/head_1"):
+                return mockJSONResponse(url: req.url, json: ["sha": "head_1", "message": "Init", "tree": ["sha": "tree_1"]])
+            case ("POST", "/repos/Akifulutas/physiology-1/git/trees"):
+                if let items = req.jsonObject()?["tree"] as? [[String: Any]],
+                   let target = items.first(where: { ($0["path"] as? String) == "topics/cardiac-cycle.md" }) {
+                    pushedText.withLock { $0 = target["content"] as? String }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "tree_2"])
+            case ("POST", "/repos/Akifulutas/physiology-1/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "head_2"])
+            case ("PATCH", "/repos/Akifulutas/physiology-1/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "head_2"]])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let originalWithUnknownKey = """
+        ---
+        title: Cardiac cycle
+        type: lecture-notes
+        custom_tag: exam-high-yield
+        ---
+
+        # Cardiac cycle
+
+        Updated by guest student without GitHub account.
+        """
+        let baseContent = """
+        ---
+        title: Cardiac cycle
+        type: lecture-notes
+        custom_tag: exam-high-yield
+        ---
+
+        # Cardiac cycle
+
+        Original content.
+        """
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Physiology 1")
+        let note = store.createNote(in: folder.id, title: "Cardiac cycle", content: originalWithUnknownKey, kind: .markdownFile, titleManual: true)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "physiology-1",
+                role: .editor,
+                visibility: .public,
+                lastSyncedCommitSha: "head_1",
+                status: .synced,
+                language: "en"
+            ),
+            noteId: note.id,
+            remote: SharedNoteRemote(path: "topics/cardiac-cycle.md", baseBlobSha: GitBlobHash.sha1Hex(of: baseContent))
+        )
+
+        // Export suggestion file (works without GitHub account!)
+        let exported = try XCTUnwrap(store.exportSuggestionFile(forNoteId: note.id, message: "Added preload formula"))
+        XCTAssertEqual(exported.filename, "cardiac-cycle-suggestion.md")
+        XCTAssertTrue(exported.content.contains("suggestion_for: Akifulutas/physiology-1/topics/cardiac-cycle.md"))
+        XCTAssertTrue(exported.content.contains("suggestion_message: Added preload formula"))
+        XCTAssertTrue(exported.content.contains("custom_tag: exam-high-yield"), "Export must preserve unknown frontmatter keys")
+
+        // Restore note to base on Editor's side, then drop/import the exported .md file
+        store.selectNote(note.id)
+        store.updateActiveNoteContent(baseContent)
+        store.flushPendingSaves()
+
+        let dropFileURL = tempRoot.appendingPathComponent(exported.filename)
+        try exported.content.write(to: dropFileURL, atomically: true, encoding: .utf8)
+
+        let imported = try XCTUnwrap(store.importSuggestionFile(url: dropFileURL, intoFolderId: folder.id))
+        XCTAssertTrue(imported.isOfflineFile)
+        XCTAssertEqual(imported.targetPath, "topics/cardiac-cycle.md")
+        XCTAssertEqual(imported.message, "Added preload formula")
+        XCTAssertEqual(imported.files.count, 1)
+        XCTAssertEqual(imported.files[0].baseContent, baseContent)
+        XCTAssertEqual(imported.files[0].proposedContent, exported.content)
+
+        // Editor accepts the imported suggestion file -> updates note and pushes
+        try await store.acceptSuggestion(folderId: folder.id, suggestion: imported, asSeparateNote: false)
+        XCTAssertEqual(store.contentForNote(id: note.id), exported.content)
+        XCTAssertEqual(pushedText.current, exported.content)
+    }
+
+    // =========================================================================
+    // MARK: - 5. Phase 4 Tests (EN/TR/DE Templates, Copy for AI, Paste AI)
+    // =========================================================================
+
+    @MainActor
+    func testLocalizedTemplatesENTRDEIndexSummariesAndFourPrompts() throws {
+        let notes = [
+            SpaceIndexNoteEntry(
+                path: "topics/cardiac-cycle.md",
+                title: "Cardiac Cycle",
+                content: "---\ntitle: Cardiac Cycle\ntype: exam-analysis\nstatus: reviewed\n---\n\n# Cardiac Cycle\n\nStroke volume depends on preload, afterload, and contractility.\n"
+            ),
+            SpaceIndexNoteEntry(
+                path: "sources/final-2023.md",
+                title: "Final 2023",
+                content: "# Final 2023\n\nComplete question breakdown | Part A.\n"
+            ),
+        ]
+
+        for lang in AppLanguage.allCases {
+            let files = SpaceTemplates.initialSpaceFiles(
+                name: "Physiology I",
+                owner: "Akifulutas",
+                repo: "physiology-1",
+                language: lang,
+                notes: notes
+            )
+
+            // Exact scaffold file set
+            XCTAssertEqual(files.count, 8, "Initial space scaffold must contain 8 files for \(lang.rawValue)")
+            let manifestRaw = try XCTUnwrap(files[".claritypad/space.json"])
+            let manifest = try JSONDecoder().decode(SpaceManifest.self, from: Data(manifestRaw.utf8))
+            XCTAssertEqual(manifest.schema, 1)
+            XCTAssertEqual(manifest.name, "Physiology I")
+            XCTAssertEqual(manifest.language, lang.rawValue)
+            XCTAssertEqual(manifest.createdWith, "ClarityPad")
+            XCTAssertEqual(manifest.noteTypes, SpaceNoteType.allCases.map(\.rawValue))
+
+            let readme = try XCTUnwrap(files["README.md"])
+            XCTAssertTrue(readme.contains("# Physiology I"))
+            XCTAssertTrue(readme.contains("claritypad://space/gh/Akifulutas/physiology-1"))
+            XCTAssertTrue(readme.contains("https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/physiology-1"))
+
+            let agents = try XCTUnwrap(files["AGENTS.md"])
+            XCTAssertTrue(agents.contains("Physiology I"))
+            XCTAssertTrue(agents.contains("INDEX.md"))
+            XCTAssertTrue(agents.contains("lecture-notes | exam-analysis"))
+            XCTAssertTrue(agents.contains("status: draft | needs-review | reviewed"))
+            // Prompt-injection defense rule present in every language
+            XCTAssertTrue(
+                agents.contains("Prompt Injection") || agents.contains("İstem Enjeksiyonu") || agents.contains("Prompt-Injection"),
+                "AGENTS.md in \(lang.rawValue) must include prompt-injection safety rule"
+            )
+
+            let indexMd = try XCTUnwrap(files["INDEX.md"])
+            XCTAssertTrue(indexMd.contains("[Cardiac Cycle](topics/cardiac-cycle.md)"))
+            XCTAssertTrue(indexMd.contains("exam-analysis"))
+            XCTAssertTrue(indexMd.contains("reviewed"))
+            XCTAssertTrue(indexMd.contains("Stroke volume depends on preload, afterload, and contractility."))
+            XCTAssertTrue(indexMd.contains("Complete question breakdown \\| Part A."), "Pipe character must be escaped in Markdown table cell")
+
+            for kind in SpacePromptKind.allCases {
+                let prompt = try XCTUnwrap(files[kind.filePath], "Missing prompt \(kind.filePath) in \(lang.rawValue)")
+                XCTAssertTrue(prompt.contains("Physiology I"))
+                XCTAssertFalse(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+
+        // Verify EN / TR / DE actually produce distinct localized templates
+        let enReadme = SpaceTemplates.readmeMarkdown(name: "Test", owner: "o", repo: "r", language: .english)
+        let trReadme = SpaceTemplates.readmeMarkdown(name: "Test", owner: "o", repo: "r", language: .turkish)
+        let deReadme = SpaceTemplates.readmeMarkdown(name: "Test", owner: "o", repo: "r", language: .german)
+        XCTAssertNotEqual(enReadme, trReadme)
+        XCTAssertNotEqual(enReadme, deReadme)
+        XCTAssertNotEqual(trReadme, deReadme)
+    }
+
+    @MainActor
+    func testCopyForAIPackTokenEstimateWarningCustomPromptsAndPasteAIOutput() throws {
+        var store = LibraryStore(rootURL: tempRoot.appendingPathComponent("phase4-ai", isDirectory: true))
+        defer { store.flushPendingSaves() }
+
+        let folder = store.createFolder(name: "Physiology")
+        let n1 = store.createNote(in: folder.id, title: "Cardiac Cycle", content: "# Cardiac Cycle\n\nPreload and afterload.\n", kind: .markdownFile, titleManual: true)
+        let n2 = store.createNote(in: folder.id, title: "Renal", content: "# Renal\n\nGFR regulation.\n", kind: .markdownFile, titleManual: true)
+
+        // Materialized dir with a custom prompt override
+        let customSpaceDir = tempRoot.appendingPathComponent("mat-phys", isDirectory: true)
+        let promptsDir = customSpaceDir.appendingPathComponent(".claritypad/prompts", isDirectory: true)
+        try FileManager.default.createDirectory(at: promptsDir, withIntermediateDirectories: true)
+        try "# Custom Course Prompt\nUse Turkish medical terms.\n".write(
+            to: promptsDir.appendingPathComponent("contribute.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "physiology",
+                role: .owner,
+                visibility: .private,
+                status: .synced,
+                language: "en",
+                localMaterializedPath: customSpaceDir.path
+            ),
+            noteRemotes: [
+                n1.id: SharedNoteRemote(path: "cardiac-cycle.md"),
+                n2.id: SharedNoteRemote(path: "renal.md"),
+            ]
+        )
+
+        // 1. Copy for AI pack (all notes + subset)
+        let fullPack = try XCTUnwrap(store.buildCopyForAIPack(folderId: folder.id))
+        XCTAssertEqual(fullPack.includedNoteCount, 2)
+        XCTAssertTrue(fullPack.markdown.contains("## FILE: AGENTS.md"))
+        XCTAssertTrue(fullPack.markdown.contains("## FILE: INDEX.md"))
+        XCTAssertTrue(fullPack.markdown.contains("## FILE: cardiac-cycle.md"))
+        XCTAssertTrue(fullPack.markdown.contains("## FILE: renal.md"))
+        XCTAssertEqual(fullPack.estimatedTokens, Int(ceil(Double(fullPack.markdown.count) / 4.0)))
+        XCTAssertFalse(fullPack.exceedsRecommendedLimit)
+
+        let singlePack = try XCTUnwrap(store.buildCopyForAIPack(folderId: folder.id, noteIds: [n1.id]))
+        XCTAssertEqual(singlePack.includedNoteCount, 1)
+        XCTAssertTrue(singlePack.markdown.contains("## FILE: cardiac-cycle.md"))
+        XCTAssertFalse(singlePack.markdown.contains("## FILE: renal.md"))
+
+        // 2. >150k token warning boundary
+        let giantNote = String(repeating: "word ", count: 130_000) // 650,000 chars => ~162,500 tokens > 150,000
+        let largePack = SpaceSyncEngine.buildCopyForAIPack(
+            spaceName: "Giant",
+            agentsMd: "# AGENTS",
+            indexMd: "# INDEX",
+            notes: [("giant.md", giantNote)]
+        )
+        XCTAssertGreaterThan(largePack.estimatedTokens, 150_000)
+        XCTAssertTrue(largePack.exceedsRecommendedLimit)
+
+        // 3. Prompts menu loads customized disk prompt + built-in fallback for remaining 3
+        let prompts = store.promptsForSpace(folderId: folder.id)
+        XCTAssertEqual(prompts.count, 4)
+        let customContribute = try XCTUnwrap(prompts.first(where: { $0.id == "contribute" }))
+        XCTAssertTrue(customContribute.content.contains("Custom Course Prompt"))
+
+        // 4. Paste AI output frontmatter detection
+        let aiOutput = """
+        ---
+        title: Neurophysiology — Synapses
+        type: exam-analysis
+        course: Physiology
+        status: needs-review
+        generated_with: Claude
+        ---
+
+        # Neurophysiology — Synapses
+
+        Action potentials trigger neurotransmitter release.
+        """
+        let draft = SpaceSyncEngine.parsePastedAIOutput(aiOutput)
+        XCTAssertTrue(draft.hasFrontmatter)
+        XCTAssertEqual(draft.title, "Neurophysiology — Synapses")
+        XCTAssertEqual(draft.noteType, .examAnalysis)
+        XCTAssertEqual(draft.status, .needsReview)
+        XCTAssertEqual(draft.suggestedFilename, "neurophysiology-synapses.md")
+
+        let pastedNote = store.pasteAIOutputAsNote(aiOutput, inFolderId: folder.id)
+        XCTAssertEqual(pastedNote.title, "Neurophysiology — Synapses")
+        XCTAssertEqual(pastedNote.sourceFileName, "neurophysiology-synapses.md")
+        XCTAssertEqual(store.contentForNote(id: pastedNote.id), aiOutput)
+
+        // Plain Markdown without frontmatter also pastes cleanly
+        let plainDraft = SpaceSyncEngine.parsePastedAIOutput("# Acid-Base Balance\n\nHenderson-Hasselbalch equation.")
+        XCTAssertFalse(plainDraft.hasFrontmatter)
+        XCTAssertEqual(plainDraft.title, "Acid-Base Balance")
+        XCTAssertNil(plainDraft.noteType)
+    }
+
+    // =========================================================================
+    // MARK: - 6. Zero Git Jargon Localization Guard (EN / TR / DE)
+    // =========================================================================
+
+    func testZeroGitJargonAcrossAllSharedSpacesLocalizedStringsAndErrors() throws {
+        // Forbidden Git jargon regex (whole-word, case-insensitive).
+        // Note: "GitHub" (as in allowed sign-in "GitHub account" / "GitHub hesabı" / "GitHub-Konto")
+        // does NOT match `\bgit\b` because `h` follows `t`.
+        let forbiddenPattern = #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|fork|forks|forked|repo|repos|repository|repositories|sha|sha1)\b"#
+        let regex = try NSRegularExpression(pattern: forbiddenPattern, options: [.caseInsensitive])
+
+        func assertNoGitJargon(_ text: String, context: String) {
+            // Strip explicitly permitted GitHub account / device URL phrases before auditing
+            let scrubbed = text
+                .replacingOccurrences(of: "github.com/login/device", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub account", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabı", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabıyla", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabınıza", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabınızı", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub-Konto", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub-Kontos", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub", with: "", options: .caseInsensitive)
+
+            let range = NSRange(scrubbed.startIndex..<scrubbed.endIndex, in: scrubbed)
+            if let match = regex.firstMatch(in: scrubbed, options: [], range: range),
+               let swiftRange = Range(match.range, in: scrubbed) {
+                XCTFail("Forbidden Git jargon '\(scrubbed[swiftRange])' found in \(context): \"\(text)\"")
+            }
+        }
+
+        // 1. Audit EVERY key in ClarityL10n.Key across EN, TR, DE (including all new Shared Spaces keys)
+        let sharedStartIdx = try XCTUnwrap(ClarityL10n.Key.allCases.firstIndex(of: .sharedHeader))
+        let sharedKeys = Array(ClarityL10n.Key.allCases[sharedStartIdx...])
+        XCTAssertGreaterThanOrEqual(sharedKeys.count, 100, "Expected full Shared Spaces localization catalog")
+
+        for key in sharedKeys {
+            for language in AppLanguage.allCases {
+                let value = ClarityL10n.string(for: key, language: language)
+                XCTAssertFalse(
+                    value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    "Empty translation for Shared Spaces key '\(key.rawValue)' in \(language.rawValue)"
+                )
+                assertNoGitJargon(value, context: "ClarityL10n.Key.\(key.rawValue) [\(language.rawValue)]")
+            }
+        }
+
+        // 2. Audit parameterized Shared Spaces localization helpers across EN, TR, DE
+        let suite = try TemporaryDefaults("JargonAudit")
+        defer { suite.remove() }
+        let l10n = ClarityL10n(defaults: suite.defaults)
+        for language in AppLanguage.allCases {
+            l10n.language = language
+            for type in SpaceNoteType.allCases {
+                assertNoGitJargon(l10n.spaceNoteTypeLabel(rawKey: type.rawValue), context: "spaceNoteTypeLabel(\(type.rawValue)) [\(language.rawValue)]")
+            }
+            for status in SpaceNoteStatus.allCases {
+                assertNoGitJargon(l10n.spaceNoteStatusLabel(rawKey: status.rawValue), context: "spaceNoteStatusLabel(\(status.rawValue)) [\(language.rawValue)]")
+            }
+            for role in ["reader", "contributor", "editor", "owner"] {
+                assertNoGitJargon(l10n.spaceRoleLabel(rawKey: role), context: "spaceRoleLabel(\(role)) [\(language.rawValue)]")
+            }
+            for syncStatus in ["synced", "syncing", "offline", "attention"] {
+                assertNoGitJargon(l10n.spaceSyncStatusLabel(rawKey: syncStatus), context: "spaceSyncStatusLabel(\(syncStatus)) [\(language.rawValue)]")
+            }
+            assertNoGitJargon(l10n.signedInAs("alice"), context: "signedInAs [\(language.rawValue)]")
+            assertNoGitJargon(l10n.askOwnerToAdd("alice"), context: "askOwnerToAdd [\(language.rawValue)]")
+            assertNoGitJargon(l10n.externalChangesBanner(1), context: "externalChangesBanner(1) [\(language.rawValue)]")
+            assertNoGitJargon(l10n.externalChangesBanner(5), context: "externalChangesBanner(5) [\(language.rawValue)]")
+            assertNoGitJargon(l10n.approxTokens(42_000), context: "approxTokens [\(language.rawValue)]")
+            assertNoGitJargon(l10n.promptCopied("Write a note"), context: "promptCopied [\(language.rawValue)]")
+            assertNoGitJargon(l10n.pastedAIOutputCreated("Cardiac Cycle"), context: "pastedAIOutputCreated [\(language.rawValue)]")
+            for kind in SpacePromptKind.allCases {
+                assertNoGitJargon(kind.displayName(language: language), context: "SpacePromptKind.\(kind.rawValue) [\(language.rawValue)]")
+                assertNoGitJargon(l10n.spacePromptDisplayName(fileName: "\(kind.rawValue).md"), context: "spacePromptDisplayName(\(kind.rawValue)) [\(language.rawValue)]")
+            }
+        }
+
+        // 3. Audit all SharedSpaceError user-facing descriptions & raw API jargon scrubbing
+        let errorSamples: [SharedSpaceError] = [
+            .featureDisabled,
+            .notConfigured,
+            .notSignedIn,
+            .unauthorized,
+            .forbidden("Pull request is not mergeable on branch main"),
+            .notFound("Repository not found for git ref"),
+            .rateLimited(resetAt: Date().addingTimeInterval(180)),
+            .invitationLimitReached,
+            .nonFastForward,
+            .fileTooLarge(path: "big.md", bytes: 2_000_000),
+            .invalidPath("../bad.md"),
+            .invalidJoinLink,
+            .deviceFlowExpired,
+            .deviceFlowDenied,
+            .cancelled,
+            .offline,
+            .noMaterializedParentDirectory,
+            .networkError("Failed to push commit SHA to fork"),
+            .unexpectedResponse(422, "Update is not a fast forward reference"),
+        ]
+        for err in errorSamples {
+            let description = try XCTUnwrap(err.errorDescription)
+            assertNoGitJargon(description, context: "SharedSpaceError.\(err)")
+        }
+    }
+
+    // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
+
+    @MainActor
+    private func attachSharedSpaceMetadata(
+        store: LibraryStore,
+        folderId: String,
+        config: SharedSpaceConfig,
+        noteId: String? = nil,
+        remote: SharedNoteRemote? = nil,
+        noteRemotes: [String: SharedNoteRemote] = [:]
+    ) throws -> LibraryStore {
+        store.flushPendingSaves()
+        let indexURL = store.indexURL
+        let rawData = try Data(contentsOf: indexURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        var decoded = try decoder.decode(LibraryWorkspaceIndex.self, from: rawData)
+
+        guard let folderIdx = decoded.folders.firstIndex(where: { $0.id == folderId }) else {
+            XCTFail("Folder \(folderId) missing in workspace.json")
+            return store
+        }
+        decoded.folders[folderIdx].sharedSpace = config
+
+        var combinedRemotes = noteRemotes
+        if let noteId, let remote {
+            combinedRemotes[noteId] = remote
+        }
+        for (nid, rem) in combinedRemotes {
+            if let nIdx = decoded.notes.firstIndex(where: { $0.id == nid }) {
+                decoded.notes[nIdx].remote = rem
+            }
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .millisecondsSince1970
+        encoder.outputFormatting = [.sortedKeys]
+        let updatedData = try encoder.encode(decoded)
+        try updatedData.write(to: indexURL, options: .atomic)
+
+        // Instantiate a fresh LibraryStore against the same rootURL & spaceSyncEngine
+        // so workspace.json (including sharedSpace & remote fields) is decoded cleanly from disk.
+        return LibraryStore(
+            rootURL: store.rootURL,
+            preloadActiveNote: true,
+            spaceSyncEngine: store.spaceSyncEngine
+        )
+    }
+}

@@ -1,0 +1,549 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Column 3 Stage View: Join a Shared Space (Preview, Add, Accept Invitation, Request Access)
+
+struct JoinSpaceView: View {
+    var onShowToast: ((String) -> Void)? = nil
+
+    @ObservedObject private var store = LibraryStore.shared
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var inputDraft: String = ""
+    @State private var selectedPreviewNotePath: String?
+    @State private var isJoining: Bool = false
+    @State private var joinError: String?
+    @State private var showSignInSheet: Bool = false
+    @State private var copiedUsername: Bool = false
+
+    private var palette: ClarityGlassPalette {
+        ClarityGlassPalette.resolve(colorScheme: colorScheme)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear
+                .frame(height: 52)
+
+            topInputBar
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+
+            Divider().overlay(palette.border)
+
+            if store.isLoadingJoinPreview {
+                loadingState
+            } else if let preview = store.pendingSpaceJoinPreview {
+                previewBody(preview)
+            } else {
+                emptyJoinPrompt
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            palette.canvas
+                .ignoresSafeArea(.container, edges: .top)
+        }
+        .onAppear {
+            if let target = store.pendingSpaceJoinTarget, inputDraft.isEmpty {
+                inputDraft = target.fullName
+            }
+            selectFirstPreviewNoteIfNeeded()
+        }
+        .onChange(of: store.pendingSpaceJoinTarget) { newTarget in
+            if let newTarget {
+                inputDraft = newTarget.fullName
+            }
+        }
+        .onChange(of: store.pendingSpaceJoinPreview?.target.fullName) { _ in
+            selectFirstPreviewNoteIfNeeded()
+        }
+        .sheet(isPresented: $showSignInSheet) {
+            GitHubSignInSheet {
+                Task { await reinspectCurrentTarget() }
+            }
+        }
+    }
+
+    // MARK: - Top Link Bar
+
+    private var topInputBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "person.2")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(palette.folderBlue)
+
+            TextField(l10n[.joinSpacePlaceholder], text: $inputDraft)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(palette.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 0.75)
+                }
+                .onSubmit {
+                    Task { await inspectDraft() }
+                }
+
+            Button(l10n[.joinSpaceInspect]) {
+                Task { await inspectDraft() }
+            }
+            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 28))
+            .disabled(inputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isLoadingJoinPreview)
+
+            Button {
+                store.dismissPendingSpaceJoin()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .buttonStyle(.plain)
+            .help(l10n[.closePreview])
+        }
+    }
+
+    // MARK: - States
+
+    private var loadingState: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            ProgressView().controlSize(.regular)
+            Text(l10n[.loadingSpacePreview])
+                .font(.system(size: 13))
+                .foregroundStyle(palette.textSecondary)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var emptyJoinPrompt: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            Image(systemName: "person.2")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(palette.folderBlue)
+
+            Text(l10n[.joinSpaceTitle])
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+
+            if let err = joinError ?? store.spaceJoinErrorMessage {
+                Text(err)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.destructive)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Preview Body
+
+    private func previewBody(_ preview: SpaceJoinPreview) -> some View {
+        VStack(spacing: 0) {
+            // Space Summary Banner
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(preview.displayName)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+
+                        Text(preview.visibility == .public ? l10n[.publicReadOnlyBadge] : l10n[.visibilityPrivate])
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(preview.visibility == .public ? palette.accentText : palette.textSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(preview.visibility == .public ? palette.accentSurface : palette.glassPanel, in: Capsule())
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(preview.target.fullName)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(palette.textMuted)
+                        if preview.noteCount > 0 {
+                            Text("·").foregroundStyle(palette.textMuted)
+                            Text(l10n.notesCount(preview.noteCount))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+
+                    if !preview.description.isEmpty {
+                        Text(preview.description)
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.textSecondary)
+                            .lineLimit(2)
+                    }
+                }
+
+                Spacer()
+
+                actionControls(for: preview)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .background(palette.glassPanel.opacity(0.65))
+
+            if let invitation = preview.pendingInvitation {
+                HStack(spacing: 10) {
+                    Image(systemName: "envelope.open.fill")
+                        .foregroundStyle(palette.accent)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n[.invitationFoundBanner])
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+                        Text(l10n.invitedBy(invitation.inviterLogin))
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(palette.accentSurface)
+            }
+
+            if let err = joinError ?? store.spaceJoinErrorMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(palette.destructive)
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.destructive)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .background(palette.destructive.opacity(0.10))
+            }
+
+            Divider().overlay(palette.border)
+
+            if preview.role == .noAccess && preview.pendingInvitation == nil {
+                privateAccessCard(preview)
+            } else {
+                publicNotesPreviewSplit(preview)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionControls(for preview: SpaceJoinPreview) -> some View {
+        HStack(spacing: 8) {
+            if preview.isAlreadyInLibrary {
+                Button(l10n[.openSpace]) {
+                    Task { await performJoin(preview: preview, acceptInvitation: false) }
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                .disabled(isJoining)
+            } else if preview.pendingInvitation != nil {
+                Button {
+                    Task { await performJoin(preview: preview, acceptInvitation: true) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isJoining { ProgressView().controlSize(.mini) }
+                        Text(l10n[.acceptInvitation])
+                    }
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                .disabled(isJoining)
+            } else if preview.role != .noAccess {
+                if !store.isSignedInToGitHub && preview.visibility == .public {
+                    Button(l10n[.signIn]) {
+                        showSignInSheet = true
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 32))
+                    .help(l10n[.signInToSuggest])
+                }
+
+                Button {
+                    Task { await performJoin(preview: preview, acceptInvitation: false) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isJoining { ProgressView().controlSize(.mini) }
+                        Text(l10n[.addToMyLibrary])
+                    }
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                .disabled(isJoining)
+            }
+        }
+    }
+
+    private func privateAccessCard(_ preview: SpaceJoinPreview) -> some View {
+        VStack(spacing: 14) {
+            Spacer()
+
+            VStack(spacing: 12) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(palette.folderBlue)
+
+                Text(l10n[.privateAccessRequired])
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.textPrimary)
+
+                if let login = store.githubAccount?.login {
+                    Text(l10n.askOwnerToAdd(login))
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.textSecondary)
+                        .multilineTextAlignment(.center)
+
+                    HStack(spacing: 8) {
+                        Button(copiedUsername ? l10n[.usernameCopied] : l10n[.copyUsername]) {
+                            _ = DocumentClipboard.write(plain: "@\(login)", rtf: nil)
+                            copiedUsername = true
+                            onShowToast?(l10n[.usernameCopied])
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+
+                        Button(l10n[.retry]) {
+                            Task { await reinspectCurrentTarget() }
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
+                    }
+                } else {
+                    Text(l10n[.signInToCheckAccess])
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.textSecondary)
+                        .multilineTextAlignment(.center)
+
+                    Button(l10n[.signInWithGitHub]) {
+                        showSignInSheet = true
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                }
+            }
+            .padding(26)
+            .frame(maxWidth: 420)
+            .background(palette.glassSurface, in: .rect(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: 0.75)
+            }
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func publicNotesPreviewSplit(_ preview: SpaceJoinPreview) -> some View {
+        let notes = preview.previewNotes
+        let selectedNote = notes.first(where: { $0.path == selectedPreviewNotePath }) ?? notes.first
+
+        return Group {
+            if notes.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    Text(l10n[.noPreviewNotes])
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.textMuted)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(l10n[.notesPreviewHeader])
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.textMuted)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 10)
+                                .padding(.bottom, 4)
+
+                            ForEach(notes) { note in
+                                let isSelected = selectedNote?.path == note.path
+                                Button {
+                                    selectedPreviewNotePath = note.path
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(note.title)
+                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                            .foregroundStyle(palette.textPrimary)
+                                            .lineLimit(1)
+                                        if !note.summary.isEmpty {
+                                            Text(note.summary)
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(palette.textSecondary)
+                                                .lineLimit(2)
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(
+                                        isSelected ? palette.neutralSelectionFill : Color.clear,
+                                        in: .rect(cornerRadius: 8, style: .continuous)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 12)
+                    }
+                    .frame(width: 240)
+                    .background(palette.glassPanel.opacity(0.45))
+
+                    Divider().overlay(palette.border)
+
+                    if let selectedNote {
+                        SpaceRenderedMarkdownView(markdown: selectedNote.content)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func selectFirstPreviewNoteIfNeeded() {
+        guard let preview = store.pendingSpaceJoinPreview else { return }
+        if let targetPath = preview.target.notePath,
+           preview.previewNotes.contains(where: { $0.path == targetPath }) {
+            selectedPreviewNotePath = targetPath
+        } else {
+            selectedPreviewNotePath = preview.previewNotes.first?.path
+        }
+    }
+
+    private func inspectDraft() async {
+        joinError = nil
+        do {
+            _ = try await store.inspectSpaceLink(inputDraft)
+        } catch {
+            joinError = error.localizedDescription
+        }
+    }
+
+    private func reinspectCurrentTarget() async {
+        let query = store.pendingSpaceJoinTarget?.fullName ?? inputDraft
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        joinError = nil
+        do {
+            _ = try await store.inspectSpaceLink(query)
+        } catch {
+            joinError = error.localizedDescription
+        }
+    }
+
+    private func performJoin(preview: SpaceJoinPreview, acceptInvitation: Bool) async {
+        guard !isJoining else { return }
+        isJoining = true
+        joinError = nil
+        do {
+            let folder = try await store.joinSpace(preview: preview, acceptInvitation: acceptInvitation)
+            if store.materializedDirectoryURL(forFolderId: folder.id) == nil {
+                _ = store.materializeSpaceToDisk(folderId: folder.id, promptIfNeeded: true)
+            }
+            isJoining = false
+        } catch {
+            isJoining = false
+            joinError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Join Space Link Prompt Sheet (Triggered from + Folder Menu or Command Palette)
+
+struct JoinSpacePromptSheet: View {
+    @ObservedObject private var store = LibraryStore.shared
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var input: String = ""
+    @State private var errorMessage: String?
+    @FocusState private var isFocused: Bool
+
+    private var palette: ClarityGlassPalette {
+        ClarityGlassPalette.resolve(colorScheme: colorScheme)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2")
+                        .foregroundStyle(palette.folderBlue)
+                    Text(l10n[.joinSpaceTitle])
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                }
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
+            }
+
+            TextField(l10n[.joinSpacePlaceholder], text: $input)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 0.75)
+                }
+                .focused($isFocused)
+                .onAppear {
+                    DispatchQueue.main.async { isFocused = true }
+                }
+                .onSubmit {
+                    submit()
+                }
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.destructive)
+            }
+
+            HStack {
+                Button(l10n[.cancel]) { dismiss() }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+
+                Spacer()
+
+                Button(l10n[.joinSpaceInspect]) {
+                    submit()
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .background(palette.canvas)
+    }
+
+    private func submit() {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SpaceJoinTarget.parse(trimmed) != nil else {
+            errorMessage = SharedSpaceError.invalidJoinLink.localizedDescription
+            return
+        }
+        errorMessage = nil
+        dismiss()
+        Task {
+            _ = try? await store.inspectSpaceLink(trimmed)
+        }
+    }
+}

@@ -46,6 +46,9 @@ struct LibraryEditorStageView: View {
     let onShowToast: (String) -> Void
     let onHeadingsChanged: ([ToCEntry]) -> Void
     var onGraphicPreviewActiveChanged: (Bool) -> Void = { _ in }
+    var hideFrontmatterInReader: Bool = false
+    var frontmatterType: SpaceNoteType? = nil
+    var frontmatterStatus: SpaceNoteStatus? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = ClarityL10n.shared
@@ -209,6 +212,14 @@ struct LibraryEditorStageView: View {
             } else {
                 editorHolder.controller.hideFind()
             }
+            if hideFrontmatterInReader {
+                heightCache.removeAll()
+                scheduleParse(rawText: rawText, noteChanged: true)
+            }
+        }
+        .onChange(of: hideFrontmatterInReader) { _ in
+            heightCache.removeAll()
+            scheduleParse(rawText: rawText, noteChanged: true)
         }
         .onChange(of: showSearch) { visible in
             if layout == .split {
@@ -230,6 +241,13 @@ struct LibraryEditorStageView: View {
 
     // MARK: Active Note Stage
 
+    private var showsReaderFrontmatterChips: Bool {
+        SharedSpacesFeatureGate.isActive
+            && hideFrontmatterInReader
+            && layout == .readerOnly
+            && (frontmatterType != nil || frontmatterStatus != nil)
+    }
+
     private func activeStage(for note: LibraryNote) -> some View {
         VStack(spacing: 0) {
             ReadingProgressHairline(
@@ -239,6 +257,20 @@ struct LibraryEditorStageView: View {
             .frame(height: 2)
             .frame(maxWidth: .infinity)
             .opacity(showBackToTop ? 0.9 : 0)
+
+            if showsReaderFrontmatterChips {
+                HStack(spacing: 8) {
+                    SpaceFrontmatterChipsView(
+                        noteType: frontmatterType,
+                        noteStatus: frontmatterStatus,
+                        palette: palette
+                    )
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, isFullScreen ? 8 : 54)
+                .padding(.bottom, 4)
+            }
 
             stageContent(noteId: note.id)
                 .padding(.top, layout == .readerOnly ? 0 : (isFullScreen ? 4 : 52))
@@ -313,7 +345,7 @@ struct LibraryEditorStageView: View {
                 focusedBlockId: focusedBlockId,
                 focusedOccInBlock: focusedOccInBlock,
                 scrollRequest: scrollRequest,
-                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: isFullScreen ? 8 : 56) : .standard,
+                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: showsReaderFrontmatterChips ? 12 : (isFullScreen ? 8 : 56)) : .standard,
                 contentWidth: $contentWidth,
                 onHeightReport: { blockId, row, height in
                     guard row >= 0, row < blocks.count, blocks[row].id == blockId else { return }
@@ -499,6 +531,7 @@ struct LibraryEditorStageView: View {
             readingFontScale: nil
         )
         let strictSnapshot = true
+        let stripFrontmatterSnapshot = SharedSpacesFeatureGate.isActive && hideFrontmatterInReader && layout == .readerOnly
         let seedsSnapshot = heightCache.snapshot
         let imageSizesSnapshot = heightCache.imageSizesSnapshot
 
@@ -515,7 +548,10 @@ struct LibraryEditorStageView: View {
             let offMain = await Task.detached(priority: .userInitiated) {
                 let prepared = MarkdownPreprocessor.prepare(rawText, strictMarkdownMode: strictSnapshot)
                 let parser = MarkdownBlockParser(theme: themeSnapshot, fontScale: scaleSnapshot)
-                let parsedBlocks = parser.parsePrepared(prepared)
+                var parsedBlocks = parser.parsePrepared(prepared)
+                if stripFrontmatterSnapshot {
+                    parsedBlocks.removeAll(where: \.isFrontMatter)
+                }
                 var meta: [String: TextBlockMeta] = [:]
                 meta.reserveCapacity(parsedBlocks.count)
                 for block in parsedBlocks {

@@ -1,0 +1,4 @@
+# GitHub Sponsors configuration for QuickMD
+# This enables the "Sponsor" button on the repository
+
+custom: ['https://buymeacoffee.com/bsroczynskh', 'https://ko-fi.com/quickmd']
