@@ -37,7 +37,7 @@ export function buildTier2Tests({ fixturesDir }) {
       async run({ app }) {
         await app.open('/');
         await app.createTextNote({ title: 'Alpha', newFolderName: 'Notes', from: 'empty' });
-        await app.click('#newFolderBtn', 'New Folder button');
+        await app.openNewFolderInline();
         await app.requireVisible('#newFolderInput', 'Inline new folder input');
         await app.page.insertText('GhostFolder');
         await app.pressShortcut('Escape');
@@ -996,6 +996,10 @@ export function buildTier2Tests({ fixturesDir }) {
         assert.equal(await app.page.evaluate(() => document.getElementById('settingsBackdrop')?.classList.contains('open')), false);
 
         await app.click('#newFolderBtn', 'New Folder button');
+        await app.pressShortcut('Escape');
+        await app.requireHidden('#folderActionMenu', 'Folder action menu after Escape');
+
+        await app.openNewFolderInline();
         await app.pressShortcut('Escape');
         await app.requireHidden('#newFolderInput', 'New folder input after Escape');
 

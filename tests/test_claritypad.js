@@ -4191,13 +4191,15 @@ function runAllTests(htmlFilePath) {
       const makeMockEl = (id, init = {}) => {
         const classes = new Set();
         const attrs = {};
+        let _innerHTML = "";
         return {
           id,
           hidden: false,
           style: {},
           value: "",
           textContent: "",
-          innerHTML: "",
+          get innerHTML() { return _innerHTML; },
+          set innerHTML(v) { _innerHTML = String(v == null ? "" : v); if (_innerHTML === "") this.children = []; },
           children: [],
           dataset: {},
           classList: {
@@ -4230,6 +4232,9 @@ function runAllTests(htmlFilePath) {
           },
           querySelector: () => null,
           querySelectorAll: () => [],
+          focus: () => {},
+          blur: () => {},
+          select: () => {},
           ...init
         };
       };
@@ -4255,15 +4260,20 @@ function runAllTests(htmlFilePath) {
         undoToastMessage: makeMockEl("undoToastMessage"),
         undoBtnAction: makeMockEl("undoBtnAction", { hidden: true })
       };
+      const docListeners = {};
       const doc = {
         title: "",
         visibilityState: "visible",
         documentElement: { lang: "en" },
+        _listeners: docListeners,
         getElementById: (id) => {
           if (!elements[id]) elements[id] = makeMockEl(id);
           return elements[id];
         },
-        addEventListener: () => {},
+        addEventListener: (ev, fn) => {
+          if (!docListeners[ev]) docListeners[ev] = [];
+          docListeners[ev].push(fn);
+        },
         querySelector: () => null,
         querySelectorAll: () => [],
         createElement: (tag) => makeMockEl(tag),
@@ -4357,7 +4367,8 @@ function runAllTests(htmlFilePath) {
       spInert.isSpacesNetworkAllowed() === false &&
       inertVm.fetchCalls.length === 0 &&
       inertVm.elements.sharedFoldersSection.hidden === true &&
-      inertVm.elements.joinSpaceRailBtn.hidden === true &&
+      !html.includes("joinSpaceRailBtn") &&
+      html.includes("[hidden] { display: none !important; }") &&
       inertVm.elements.settingsGitHubSection.hidden === true &&
       inertVm.elements.spaceSyncDot.hidden === true;
 
@@ -4531,23 +4542,56 @@ function runAllTests(htmlFilePath) {
       roleMismatches.join("; ")
     );
 
-    // 26.7 Zero Git Jargon UI check + Templates EN/TR/DE + Join URL Parser
+    // 26.7 Zero Git Jargon + UX-1 §3 Vocabulary Completeness + Zero Legacy Noun/Token + Templates EN/TR/DE + Join URL Parser
     const i18nTable = vm.runInContext("APP_I18N", inertVm.sb);
-    const allowedGithubAccountKeys = new Set(["macAppOption", "githubAccount", "signInGithubTitle", "continueWithGithub", "githubPermissionNote", "signInToCheckPrivate"]);
-    const gitJargonRe = /(?<![\p{L}\p{N}_])(git|commit|commits|push|pushed|pull|pulled|branch|branches|merge|merged|pr|pull request|fork|forked|repo|repository|repositories|sha)(?![\p{L}\p{N}_])/iu;
-    const jargonViolations = [];
-    for (const lang of ["en", "tr", "de"]) {
-      for (const [k, v] of Object.entries(i18nTable[lang] || {})) {
-        const cleaned = allowedGithubAccountKeys.has(k)
-          ? String(v).replace(/GitHub\s+(Account|account|Hesabı|hesabı|Konto|hesabındaki|hesabınla)|GitHub-Konto|\(GitHub\)/gi, "")
-          : String(v);
-        if (gitJargonRe.test(cleaned)) {
-          jargonViolations.push(`${lang}.${k}: ${v}`);
-        }
+    const uxVocabKeys = spInert.UX_VOCAB_KEYS || [];
+    const missingVocab = [];
+    for (const k of uxVocabKeys) {
+      for (const lang of ["en", "tr", "de"]) {
+        const val = i18nTable[lang] && i18nTable[lang][k];
+        if (typeof val !== "string" || !val.trim()) missingVocab.push(`${lang}.${k}`);
       }
     }
+    const gitJargonRe = /(?<![\p{L}\p{N}_])(git|commit|commits|push|pushed|pull|pulled|branch|branches|merge|merged|pr|pull request|fork|forked|repo|repository|repositories|sha)(?![\p{L}\p{N}_])/iu;
+    const legacySpaceEnRe = /\bspaces?\b/i;
+    const legacySpaceTrRe = /(?<![\p{L}\p{N}_])(ortak\s+alan|alan[ıi]?|alanlar[ıi]?)(?![\p{L}\p{N}_])/iu;
+    const legacySpaceDeRe = /(?<![\p{L}\p{N}_])(geteilter?\s+bereich|bereichs?|bereiche[n]?)(?![\p{L}\p{N}_])/iu;
+    const primaryTokenRe = /(?<![\p{L}\p{N}_])(tokens?|zugriffstoken)(?![\p{L}\p{N}_])/iu;
+    const jargonViolations = [];
+    const legacyNounViolations = [];
+    for (const lang of ["en", "tr", "de"]) {
+      for (const [k, v] of Object.entries(i18nTable[lang] || {})) {
+        const s = String(v);
+        const cleanedGh = s.replace(/GitHub[^\s,.?!)"”]*(\s+(account|Account|hesabı|Hesabı|hesabında|hesabınla|Konto|username|kullanıcı adı|Name))?/gi, "");
+        if (gitJargonRe.test(cleanedGh)) jargonViolations.push(`${lang}.${k}: ${s}`);
+        if (lang === "en" && legacySpaceEnRe.test(s)) legacyNounViolations.push(`${lang}.${k}: ${s}`);
+        if (lang === "tr" && legacySpaceTrRe.test(s)) legacyNounViolations.push(`${lang}.${k}: ${s}`);
+        if (lang === "de" && legacySpaceDeRe.test(s)) legacyNounViolations.push(`${lang}.${k}: ${s}`);
+        if (k !== "accessTokenLabel" && primaryTokenRe.test(s)) legacyNounViolations.push(`token:${lang}.${k}: ${s}`);
+        if (/\brelay\b/i.test(s)) legacyNounViolations.push(`relay:${lang}.${k}: ${s}`);
+      }
+    }
+    // Check visible HTML body text & attributes (before the main inline <script>) for forbidden nouns/relay/token
+    const bodyStart = html.indexOf("<body>");
+    const mainScriptStart = html.indexOf("  <script>\n", bodyStart);
+    const bodyMarkup = (bodyStart !== -1 && mainScriptStart !== -1) ? html.slice(bodyStart, mainScriptStart) : "";
+    const strippedBodyText = bodyMarkup.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "\n");
+    for (const ln of strippedBodyText.split("\n")) {
+      const tr = ln.trim();
+      if (!tr) continue;
+      if (legacySpaceEnRe.test(tr) || /\brelay\b/i.test(tr) || (primaryTokenRe.test(tr) && !/Personal access token/i.test(tr))) {
+        legacyNounViolations.push(`html-text:${tr}`);
+      }
+    }
+    for (const am of bodyMarkup.matchAll(/(aria-label|placeholder|title|data-tooltip)="([^"]+)"/g)) {
+      const av = am[2];
+      if (legacySpaceEnRe.test(av) || /\brelay\b/i.test(av) || (primaryTokenRe.test(av) && !/access token/i.test(av))) {
+        legacyNounViolations.push(`html-attr:${am[1]}=${av}`);
+      }
+    }
+
     const sanitizedErr = spInert.sanitizeSpaceErrorMessage(new Error("Git commit push failed: non-fast-forward branch SHA mismatch in repository"));
-    const errorSanitizedOk = !gitJargonRe.test(sanitizedErr);
+    const errorSanitizedOk = !gitJargonRe.test(sanitizedErr) && !legacySpaceEnRe.test(sanitizedErr);
 
     const templatesOk = ["en", "tr", "de"].every(lang => {
       const files = spInert.buildInitialSpaceFiles({
@@ -4559,14 +4603,28 @@ function runAllTests(htmlFilePath) {
       });
       const byPath = new Map(files.map(f => [f.path, f.content]));
       const spaceJson = JSON.parse(byPath.get(".claritypad/space.json"));
+      const readme = byPath.get("README.md") || "";
       const agents = byPath.get("AGENTS.md") || "";
       const indexMd = byPath.get("INDEX.md") || "";
+      const guideMd = spInert.buildGettingStartedGuideMd(lang);
+      // Human-facing template prose (excluding machine URLs/paths) must not use legacy Space/Alan/Bereich nouns
+      const humanProse = [readme, agents, guideMd, ...Array.from(byPath.entries()).filter(([p]) => p.startsWith(".claritypad/prompts/")).map(([, c]) => c)]
+        .join("\n")
+        .replace(/#space=gh:[^\s)]+/g, "")
+        .replace(/claritypad:\/\/space\/[^\s`]+/g, "")
+        .replace(/\.claritypad\/[^\s`]+/g, "");
+      const noLegacyTemplateNoun =
+        (lang === "en" ? !legacySpaceEnRe.test(humanProse) : true) &&
+        (lang === "tr" ? !legacySpaceTrRe.test(humanProse) : true) &&
+        (lang === "de" ? !legacySpaceDeRe.test(humanProse) : true);
       return spaceJson.schema === 1 &&
         spaceJson.language === lang &&
         spaceJson.noteTypes.length === 9 &&
         byPath.has("README.md") &&
         agents.includes("prompt-injection") &&
         indexMd.includes("Stroke volume equation.") &&
+        guideMd.length > 200 &&
+        noLegacyTemplateNoun &&
         byPath.has(".claritypad/prompts/convert-source-to-md.md") &&
         byPath.has(".claritypad/prompts/contribute.md") &&
         byPath.has(".claritypad/prompts/merge-into-main.md") &&
@@ -4582,9 +4640,9 @@ function runAllTests(htmlFilePath) {
       spInert.parseSpaceJoinTarget("Akifulutas/physiology-1")?.repo === "physiology-1" &&
       spInert.parseSpaceJoinTarget("Akifulutas/../escape") === null;
 
-    test("Zero Git jargon across EN/TR/DE UI & errors, complete EN/TR/DE templates (AGENTS prompt-injection + 4 prompts + INDEX summaries), and cross-platform join URL parser",
-      jargonViolations.length === 0 && errorSanitizedOk && templatesOk && joinParseOk && !html.includes("<select"),
-      `jargon=${jargonViolations.join(", ")}, errSan=${errorSanitizedOk}, tpl=${templatesOk}, join=${joinParseOk}`
+    test("UX-1 §3 vocabulary completeness (EN/TR/DE), zero Git jargon, zero Space/Alan/Bereich/token-in-primary-UI, clean templates & join URL parser",
+      uxVocabKeys.length >= 60 && missingVocab.length === 0 && jargonViolations.length === 0 && legacyNounViolations.length === 0 && errorSanitizedOk && templatesOk && joinParseOk && !html.includes("<select"),
+      `missing=${missingVocab.join(",")}, jargon=${jargonViolations.join(", ")}, legacy=${legacyNounViolations.join(", ")}, errSan=${errorSanitizedOk}, tpl=${templatesOk}, join=${joinParseOk}`
     );
 
     // 26.8 Full Mocked Phase 1 + Phase 3 + Phase 4 Engine Integration Suite
@@ -4709,6 +4767,15 @@ function runAllTests(htmlFilePath) {
           if (!repoObj) return makeJsonResp({ message: "Not Found" }, 404);
           if (repoObj.private && !headers.Authorization) return makeJsonResp({ message: "Not Found" }, 404);
           return makeJsonResp(repoObj);
+        }
+        if (sub === "" && method === "PATCH") {
+          if (!repoObj) return makeJsonResp({ message: "Not Found" }, 404);
+          if (typeof body.private === "boolean") repoObj.private = body.private;
+          return makeJsonResp(repoObj);
+        }
+        if (sub === "" && method === "DELETE") {
+          fakeState.repoDeleteAttempted = (fakeState.repoDeleteAttempted || 0) + 1;
+          return makeJsonResp({ message: "Forbidden" }, 403);
         }
         if (sub === "/topics" && method === "PUT") {
           if (repoObj) repoObj.topics = body.names;
@@ -5111,6 +5178,118 @@ function runAllTests(htmlFilePath) {
     test("Phase 4 Web: Copy for AI pack + >150k token warning, Prompts menu, Paste AI output frontmatter detection, and Local folder external-edit detection (ignoring .DS_Store/.swp)",
       phase4Ok,
       `smallTok=${aiPackSmall?.estimatedTokens}, largeTok=${aiPackLarge?.estimatedTokens}, prompts=${promptsList.length}, pasted=${pastedNote?.title}, ext=${extChanges.map(x => x.path).join(",")}`
+    );
+
+    // 26.9 UX-1: [📁+] menu, §4.5 Context Menus (Leave Folder / Stop Sharing, NEVER Delete Folder), §4.7 Shortcuts & §7.4 Guide Note
+    const menuEl = spVm.sb.document.getElementById("folderActionMenu");
+    const newFldBtnEl = spVm.sb.document.getElementById("newFolderBtn");
+    sp.openNewFolderPlusMenu(newFldBtnEl);
+    const plusActions = (menuEl.children || []).map(c => c.getAttribute && c.getAttribute("data-action")).filter(Boolean);
+    const plusMenuOk =
+      plusActions.length === 3 &&
+      plusActions[0] === "new-folder" &&
+      plusActions[1] === "new-shared-folder" &&
+      plusActions[2] === "open-invite";
+
+    // Owner shared folder menu: NEVER Delete Folder, shows Stop Sharing… and Use with AI submenu
+    const collectActions = (node) => {
+      const out = [];
+      const walk = (el) => {
+        if (!el) return;
+        const act = el.getAttribute && el.getAttribute("data-action");
+        if (act) out.push(act);
+        (el.children || []).forEach(walk);
+      };
+      walk(node);
+      return out;
+    };
+    sp.openFolderActionMenu(sharedFld.id, menuEl);
+    const ownerMenuActions = collectActions(menuEl);
+    const ownerMenuOk =
+      ownerMenuActions.includes("new-note") &&
+      ownerMenuActions.includes("manage-space") &&
+      ownerMenuActions.includes("copy-link") &&
+      ownerMenuActions.includes("use-with-ai-toggle") &&
+      ownerMenuActions.includes("copy-ai") &&
+      ownerMenuActions.includes("prompts") &&
+      ownerMenuActions.includes("paste-ai") &&
+      ownerMenuActions.includes("sync-now") &&
+      ownerMenuActions.includes("rename") &&
+      ownerMenuActions.includes("stop-sharing") &&
+      !ownerMenuActions.includes("delete") &&
+      !ownerMenuActions.includes("leave-space");
+
+    // Member shared folder menu: NEVER Delete Folder, shows Leave Folder…
+    sp.openFolderActionMenu(pubJoinedFld.id, menuEl);
+    const memberMenuActions = collectActions(menuEl);
+    const memberMenuOk =
+      memberMenuActions.includes("leave-space") &&
+      !memberMenuActions.includes("delete") &&
+      !memberMenuActions.includes("stop-sharing");
+
+    // canDeleteFolder / deleteFolder NEVER deletes a shared folder
+    const sharedDeleteBlockedOk =
+      spVm.sb.canDeleteFolder(sharedFld) === false &&
+      spVm.sb.deleteFolder(sharedFld.id) === false &&
+      spVm.sb.getWorkspaceState().folders.some(f => f.id === sharedFld.id);
+
+    // stopSharingFolder makes public repo private, removes collaborators, cancels invitations, NEVER deletes repo
+    const ownerFullName = `${sharedFld.sharedSpace.owner}/${sharedFld.sharedSpace.repo}`;
+    fakeState.repos.get(ownerFullName).private = false;
+    sharedFld.sharedSpace.visibility = "public";
+    fakeState.collaborators.set(ownerFullName, [
+      { login: "Akifulutas", avatar_url: "" },
+      { login: "ali", avatar_url: "" }
+    ]);
+    fakeState.invitations.push({ id: 901, invitee: { login: "ayse" } });
+    const stopOkRes = await sp.spaceSync.stopSharingFolder(sharedFld.id);
+    const stopSharingOk =
+      stopOkRes === true &&
+      fakeState.repos.get(ownerFullName).private === true &&
+      (fakeState.collaborators.get(ownerFullName) || []).every(c => c.login === "Akifulutas") &&
+      fakeState.invitations.length === 0 &&
+      !fakeState.repoDeleteAttempted &&
+      spVm.sb.getWorkspaceState().folders.some(f => f.id === sharedFld.id);
+
+    // Leave folder removes local copy without calling remote repo DELETE
+    const memberIdToLeave = pubJoinedFld.id;
+    sp.leaveSharedSpace(memberIdToLeave);
+    const leaveNeverDeletesRepoOk =
+      !spVm.sb.getWorkspaceState().folders.some(f => f.id === memberIdToLeave) &&
+      !fakeState.repoDeleteAttempted;
+
+    // Built-in guide note opens on demand in Reader mode (never auto-inserted on empty boot)
+    const guideNote = sp.openGettingStartedGuide("en");
+    const guideOk =
+      Boolean(guideNote && guideNote.isGettingStartedGuide) &&
+      spVm.sb.getEditorLayout() === "reader" &&
+      spVm.sb.getNoteContent(guideNote.id).includes("Getting started with shared folders") &&
+      defaultBootVm.sb.getWorkspaceState().notes.length === 0;
+
+    // Keyboard shortcuts (§4.7): Cmd+F works in Split mode, Alt+Cmd+F focuses search all notes, Shift+Cmd+N opens new folder inline
+    spVm.sb.setEditorLayout("split", { persist: true });
+    let findBarOpenedInSplit = false;
+    let searchFocused = false;
+    const searchInputEl = spVm.sb.document.getElementById("librarySearchInput");
+    const findBarEl = spVm.sb.document.getElementById("findBar");
+    const newFldInlineEl = spVm.sb.document.getElementById("newFolderInlineRow");
+    searchInputEl.focus = () => { searchFocused = true; };
+    const docKeyHandlers = spVm.sb.document._listeners && spVm.sb.document._listeners.keydown ? spVm.sb.document._listeners.keydown : [];
+    const dispatchKey = (ev) => {
+      const fullEv = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, key: "", code: "", preventDefault() {}, stopPropagation() {}, ...ev };
+      docKeyHandlers.forEach(fn => fn(fullEv));
+    };
+    findBarEl.classList.remove("open");
+    dispatchKey({ metaKey: true, key: "f", code: "KeyF" });
+    findBarOpenedInSplit = findBarEl.classList.contains("open");
+    dispatchKey({ metaKey: true, altKey: true, key: "f", code: "KeyF" });
+    newFldInlineEl.hidden = true;
+    dispatchKey({ metaKey: true, shiftKey: true, key: "N", code: "KeyN" });
+    const shiftCmdNOk = newFldInlineEl.hidden === false;
+
+    test("UX-1 menus & shortcuts: [📁+] 3-item menu, §4.5 folder menus (Leave/Stop Sharing, never Delete Folder), stopSharingFolder, built-in guide, and §4.7 shortcuts (Cmd+F Split, Alt+Cmd+F, Shift+Cmd+N)",
+      plusMenuOk && ownerMenuOk && memberMenuOk && sharedDeleteBlockedOk && stopSharingOk && leaveNeverDeletesRepoOk && guideOk && findBarOpenedInSplit && searchFocused && shiftCmdNOk,
+      `plus=${plusActions.join(",")}, owner=${ownerMenuOk}, member=${memberMenuOk}, blockDel=${sharedDeleteBlockedOk}, stop=${stopSharingOk}, leave=${leaveNeverDeletesRepoOk}, guide=${guideOk}, cmdF=${findBarOpenedInSplit}, altCmdF=${searchFocused}, shiftCmdN=${shiftCmdNOk}`
     );
 
     console.log(`\n======================================================`);

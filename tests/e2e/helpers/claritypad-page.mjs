@@ -14,7 +14,10 @@ const SHORTCUT_MAP = {
   'Ctrl+Shift+O': { key: 'O', modifiers: 2 | 8 },
   'Ctrl+Shift+F': { key: 'F', modifiers: 2 | 8 },
   'Ctrl+F': { key: 'f', modifiers: 2 },
+  'Ctrl+Alt+F': { key: 'f', modifiers: 2 | 1 },
   'Ctrl+Shift+C': { key: 'C', modifiers: 2 | 8 },
+  'Ctrl+Shift+N': { key: 'N', modifiers: 2 | 8 },
+  'Ctrl+Alt+Shift+H': { key: 'H', modifiers: 2 | 1 | 8 },
   'Ctrl+D': { key: 'd', modifiers: 2 },
   'Ctrl+Alt+T': { key: 't', modifiers: 2 | 1 },
   'Ctrl+\\': { key: '\\', modifiers: 2 },
@@ -485,23 +488,51 @@ export class ClarityPadPage {
     });
   }
 
-  async createFolder(name) {
+  async openNewFolderInline() {
     await this.requireContract('#newFolderBtn', 'New Folder button');
     await this.page.clickSelector('#newFolderBtn');
 
-    const inputVisible = await this.page.waitFor(() => {
+    const outcome = await this.page.waitFor(() => {
+      const menu = document.getElementById('folderActionMenu');
+      if (menu && !menu.hidden && getComputedStyle(menu).display !== 'none') {
+        const rect = menu.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) return 'menu';
+      }
       const row = document.getElementById('newFolderInlineRow');
       const el = document.getElementById('newFolderInput');
-      if (!row || !el || row.hidden || row.hasAttribute('hidden')) return false;
-      const st = getComputedStyle(el);
-      if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && !el.closest('[aria-hidden="true"], [hidden]');
-    }, { timeoutMs: 3000, label: '#newFolderInput inside #newFolderInlineRow' }).catch(() => false);
+      if (row && el && !row.hidden && !row.hasAttribute('hidden')) {
+        const st = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0' && r.width > 0 && r.height > 0 && !el.closest('[aria-hidden="true"], [hidden]')) {
+          return 'input';
+        }
+      }
+      return false;
+    }, { timeoutMs: 3000, label: '#folderActionMenu or #newFolderInput after clicking #newFolderBtn' }).catch(() => false);
 
-    if (!inputVisible) {
-      throw new ContractMissingError('Clicking #newFolderBtn did not reveal #newFolderInput', '#newFolderInput');
+    if (outcome === 'menu') {
+      await this.page.clickSelector('#folderActionMenu [data-action="new-folder"]');
+      const inputVisible = await this.page.waitFor(() => {
+        const row = document.getElementById('newFolderInlineRow');
+        const el = document.getElementById('newFolderInput');
+        if (!row || !el || row.hidden || row.hasAttribute('hidden')) return false;
+        const st = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0' && r.width > 0 && r.height > 0 && !el.closest('[aria-hidden="true"], [hidden]');
+      }, { timeoutMs: 3000, label: '#newFolderInput inside #newFolderInlineRow' }).catch(() => false);
+      if (!inputVisible) {
+        throw new ContractMissingError('Clicking New Folder menu item did not reveal #newFolderInput', '#newFolderInput');
+      }
+      return;
     }
+
+    if (!outcome) {
+      throw new ContractMissingError('Clicking #newFolderBtn did not reveal #folderActionMenu or #newFolderInput', '#newFolderInput');
+    }
+  }
+
+  async createFolder(name) {
+    await this.openNewFolderInline();
 
     await this.page.evaluate(() => {
       const el = document.getElementById('newFolderInput');
