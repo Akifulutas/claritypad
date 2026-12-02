@@ -142,7 +142,7 @@ actor GitHubClient {
         guard tokenProvider() != nil else { throw SharedSpaceError.notSignedIn }
 
         let baseSlug = SpacePathValidator.slugifyRepoName(name)
-        var lastError: Error = SharedSpaceError.unexpectedResponse(422, "Could not create space.")
+        var lastError: Error = SharedSpaceError.unexpectedResponse(422, "Could not create shared folder.")
 
         for attempt in 1...10 {
             let candidate = attempt == 1 ? baseSlug : "\(baseSlug)-\(attempt)"

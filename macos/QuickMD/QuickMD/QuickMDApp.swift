@@ -33,8 +33,15 @@ struct QuickMDApp: App {
             CommandGroup(after: .newItem) {
                 NewLibraryNoteCommand()
                 NewLibraryFolderCommand()
-                ImportMarkdownCommand()
+                NewSharedFolderCommand()
+                OpenInviteLinkCommand()
                 Divider()
+                ShareFolderCommand()
+                SendCopyMenuCommand()
+                Divider()
+                VersionHistoryCommand()
+                Divider()
+                ImportMarkdownCommand()
                 OpenFolderCommand()
                 ShowLibraryWindowCommand()
             }
@@ -46,8 +53,10 @@ struct QuickMDApp: App {
                 Divider()
                 SourceEditCommands()
                 Divider()
-                ExportLaTeXCommand()
-                ExportPDFCommand()
+                Menu(ClarityAppMenuSpec.title(.exportMenu, language: l10n.language)) {
+                    ExportLaTeXCommand()
+                    ExportPDFCommand()
+                }
                 PrintCommand()
             }
             CommandGroup(replacing: .textEditing) {
@@ -56,17 +65,22 @@ struct QuickMDApp: App {
                 CopyMarkdownCommand()
             }
             CommandGroup(after: .toolbar) {
-                CommandPaletteCommand()
+                ReaderSplitCommand()
+                ToggleToCCommand()
                 ToggleLibrarySidebarCommand()
+                ShowChangesCommand()
+                Divider()
+                CommandPaletteCommand()
                 ReloadDocumentCommand()
                 Divider()
                 ZoomCommands()
-                ToggleToCCommand()
                 ToggleDocumentListCommand()
                 Divider()
                 ReadingModeCommand()
             }
             CommandGroup(replacing: .help) {
+                GettingStartedGuideCommand()
+                Divider()
                 Button(l10n[.menuHelp]) {
                     NSWorkspace.shared.open(AppURLs.github)
                 }
@@ -91,9 +105,9 @@ struct QuickMDApp: App {
 
 // MARK: - Open Folder (#62)
 
-/// File ▸ Open Folder… (⇧⌘O): choose a folder; the Documents sidebar lists
+/// File ▸ Open Folder… (⌥⇧⌘O): choose a folder; the Documents sidebar lists
 /// its Markdown files above the recent documents. App-level, enabled with no
-/// window open.
+/// window open. (`⇧⌘O` is reserved for View ▸ Contents per §4.6 / §4.7.)
 struct OpenFolderCommand: View {
     @ObservedObject private var l10n = ClarityL10n.shared
 
@@ -101,7 +115,7 @@ struct OpenFolderCommand: View {
         Button(l10n[.menuOpenFolder]) {
             OpenFolderFlow.run()
         }
-        .keyboardShortcut("o", modifiers: [.command, .shift])
+        .keyboardShortcut("o", modifiers: [.command, .option, .shift])
     }
 }
 
@@ -365,17 +379,19 @@ struct ReadingModeCommand: View {
 
 struct ToggleToCCommand: View {
     @FocusedValue(\.toggleToCAction) var toggleToCAction
+    @FocusedValue(\.newLibraryNoteAction) var newLibraryNoteAction
     @FocusedValue(\.isReadingMode) var isReadingMode
     @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
-        Button(l10n[.menuTableOfContents]) {
+        Button(ClarityAppMenuSpec.title(.contents, language: l10n.language)) {
             toggleToCAction?()
         }
-        .keyboardShortcut("t", modifiers: [.command, .shift])
-        // Reading mode hides both sidebars without touching their flags; a
-        // toggle now would only flip hidden state and surprise the reader later.
-        .disabled(isReadingMode == true)
+        .keyboardShortcut("o", modifiers: [.command, .shift])
+        // Standalone Reading mode hides both sidebars without touching their flags;
+        // in the Library workspace (`newLibraryNoteAction != nil`), Reader mode still
+        // supports toggling the Contents outline (`⇧⌘O`, §4.6 / §4.7).
+        .disabled(toggleToCAction == nil || (newLibraryNoteAction == nil && isReadingMode == true))
     }
 }
 
@@ -481,7 +497,7 @@ struct NewLibraryNoteCommand: View {
     @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
-        Button(l10n[.newNote]) {
+        Button(ClarityAppMenuSpec.title(.newNote, language: l10n.language)) {
             if let newLibraryNoteAction {
                 newLibraryNoteAction()
             } else {
@@ -501,11 +517,254 @@ struct NewLibraryFolderCommand: View {
     @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
-        Button(l10n[.newFolder]) {
+        Button(ClarityAppMenuSpec.title(.newFolder, language: l10n.language)) {
             newLibraryFolderAction?()
         }
         .keyboardShortcut("n", modifiers: [.command, .shift])
         .disabled(newLibraryFolderAction == nil)
+    }
+}
+
+struct NewSharedFolderCommand: View {
+    @FocusedValue(\.newSharedFolderAction) var newSharedFolderAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.newSharedFolder, language: l10n.language)) {
+            newSharedFolderAction?()
+        }
+        .disabled(newSharedFolderAction == nil)
+    }
+}
+
+struct OpenInviteLinkCommand: View {
+    @FocusedValue(\.openInviteLinkAction) var openInviteLinkAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.openInviteLink, language: l10n.language)) {
+            openInviteLinkAction?()
+        }
+        .disabled(openInviteLinkAction == nil)
+    }
+}
+
+struct ShareFolderCommand: View {
+    @FocusedValue(\.shareFolderAction) var shareFolderAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.share, language: l10n.language)) {
+            shareFolderAction?()
+        }
+        .disabled(shareFolderAction == nil)
+    }
+}
+
+struct SendCopyMenuCommand: View {
+    @FocusedValue(\.sendCopyMarkdownAction) var sendCopyMarkdownAction
+    @FocusedValue(\.sendCopyPDFAction) var sendCopyPDFAction
+    @FocusedValue(\.sendCopySuggestionFileAction) var sendCopySuggestionFileAction
+    @FocusedValue(\.documentText) var documentText
+    @FocusedValue(\.exportName) var exportName
+    @FocusedValue(\.exportDocumentLocation) var documentLocation
+    @FocusedValue(\.sourceEditState) var sourceEditState
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    private var canFallbackPDF: Bool {
+        !(documentText?.isEmpty ?? true) && sourceEditState?.allowsSavedTextCommands != false
+    }
+
+    var body: some View {
+        Menu(ClarityAppMenuSpec.title(.sendCopyMenu, language: l10n.language)) {
+            Button(ClarityAppMenuSpec.title(.sendCopyMarkdown, language: l10n.language)) {
+                sendCopyMarkdownAction?()
+            }
+            .disabled(sendCopyMarkdownAction == nil)
+
+            Button(ClarityAppMenuSpec.title(.sendCopyPDF, language: l10n.language)) {
+                if let sendCopyPDFAction {
+                    sendCopyPDFAction()
+                } else if let text = documentText {
+                    PDFExportManager.exportToPDF(
+                        documentText: text,
+                        suggestedName: exportName ?? "document",
+                        documentURL: documentLocation?.url
+                    )
+                }
+            }
+            .disabled(sendCopyPDFAction == nil && !canFallbackPDF)
+
+            Button(ClarityAppMenuSpec.title(.sendCopySuggestionFile, language: l10n.language)) {
+                sendCopySuggestionFileAction?()
+            }
+            .disabled(sendCopySuggestionFileAction == nil)
+        }
+    }
+}
+
+struct VersionHistoryCommand: View {
+    @FocusedValue(\.versionHistoryAction) var versionHistoryAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.versionHistory, language: l10n.language)) {
+            versionHistoryAction?()
+        }
+        .keyboardShortcut("h", modifiers: [.command, .option, .shift])
+        .disabled(versionHistoryAction == nil)
+    }
+}
+
+struct ReaderSplitCommand: View {
+    @FocusedValue(\.toggleReaderSplitAction) var toggleReaderSplitAction
+    @FocusedValue(\.toggleReadingModeAction) var toggleReadingModeAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.readerSplit, language: l10n.language)) {
+            if let toggleReaderSplitAction {
+                toggleReaderSplitAction()
+            } else {
+                toggleReadingModeAction?()
+            }
+        }
+        .keyboardShortcut("e", modifiers: .command)
+        .disabled(toggleReaderSplitAction == nil && toggleReadingModeAction == nil)
+    }
+}
+
+struct ShowChangesCommand: View {
+    @FocusedValue(\.showChangesAction) var showChangesAction
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.showChanges, language: l10n.language)) {
+            showChangesAction?()
+        }
+        .disabled(showChangesAction == nil)
+    }
+}
+
+struct GettingStartedGuideCommand: View {
+    @FocusedValue(\.openGettingStartedGuideAction) var openGettingStartedGuideAction
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(ClarityAppMenuSpec.title(.gettingStartedGuide, language: l10n.language)) {
+            if let openGettingStartedGuideAction {
+                openGettingStartedGuideAction()
+            } else {
+                openWindow(id: "library")
+                DispatchQueue.main.async {
+                    _ = LibraryStore.shared.openGettingStartedGuide()
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Shared Folders Menu FocusedValue Keys (§4.6)
+
+private struct FocusedNewSharedFolderKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedOpenInviteLinkKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedShareFolderKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedVersionHistoryKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedSearchAllNotesKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedShowChangesKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedOpenGettingStartedGuideKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedSendCopyMarkdownKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedSendCopyPDFKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedSendCopySuggestionFileKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+private struct FocusedToggleReaderSplitKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
+extension FocusedValues {
+    var newSharedFolderAction: (() -> Void)? {
+        get { self[FocusedNewSharedFolderKey.self] }
+        set { self[FocusedNewSharedFolderKey.self] = newValue }
+    }
+
+    var openInviteLinkAction: (() -> Void)? {
+        get { self[FocusedOpenInviteLinkKey.self] }
+        set { self[FocusedOpenInviteLinkKey.self] = newValue }
+    }
+
+    var shareFolderAction: (() -> Void)? {
+        get { self[FocusedShareFolderKey.self] }
+        set { self[FocusedShareFolderKey.self] = newValue }
+    }
+
+    var versionHistoryAction: (() -> Void)? {
+        get { self[FocusedVersionHistoryKey.self] }
+        set { self[FocusedVersionHistoryKey.self] = newValue }
+    }
+
+    var searchAllNotesAction: (() -> Void)? {
+        get { self[FocusedSearchAllNotesKey.self] }
+        set { self[FocusedSearchAllNotesKey.self] = newValue }
+    }
+
+    var showChangesAction: (() -> Void)? {
+        get { self[FocusedShowChangesKey.self] }
+        set { self[FocusedShowChangesKey.self] = newValue }
+    }
+
+    var openGettingStartedGuideAction: (() -> Void)? {
+        get { self[FocusedOpenGettingStartedGuideKey.self] }
+        set { self[FocusedOpenGettingStartedGuideKey.self] = newValue }
+    }
+
+    var sendCopyMarkdownAction: (() -> Void)? {
+        get { self[FocusedSendCopyMarkdownKey.self] }
+        set { self[FocusedSendCopyMarkdownKey.self] = newValue }
+    }
+
+    var sendCopyPDFAction: (() -> Void)? {
+        get { self[FocusedSendCopyPDFKey.self] }
+        set { self[FocusedSendCopyPDFKey.self] = newValue }
+    }
+
+    var sendCopySuggestionFileAction: (() -> Void)? {
+        get { self[FocusedSendCopySuggestionFileKey.self] }
+        set { self[FocusedSendCopySuggestionFileKey.self] = newValue }
+    }
+
+    var toggleReaderSplitAction: (() -> Void)? {
+        get { self[FocusedToggleReaderSplitKey.self] }
+        set { self[FocusedToggleReaderSplitKey.self] = newValue }
     }
 }
 
@@ -552,7 +811,7 @@ struct ToggleLibrarySidebarCommand: View {
     @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
-        Button(l10n[.menuToggleLibrarySidebar]) {
+        Button(ClarityAppMenuSpec.title(.showSidebar, language: l10n.language)) {
             toggleLibrarySidebarAction?()
         }
         .keyboardShortcut("\\", modifiers: .command)
@@ -572,17 +831,26 @@ struct ExportLaTeXCommand: View {
     }
 }
 
-/// ⌘F: the document search — or, while Source Edit is showing, the editor's
-/// own find bar (the focused view decides; `MarkdownView.findCommand`).
+/// Edit ▸ Find ▸ (Find in Note ⌘F, Search All Notes ⌥⌘F) per §4.6 / §4.7.
 struct FindMenuCommand: View {
     @FocusedValue(\.searchAction) var searchAction
+    @FocusedValue(\.searchAllNotesAction) var searchAllNotesAction
     @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
-        Button(l10n[.menuFind]) {
-            searchAction?()
+        Menu(ClarityAppMenuSpec.title(.findMenu, language: l10n.language)) {
+            Button(ClarityAppMenuSpec.title(.findInNote, language: l10n.language)) {
+                searchAction?()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .disabled(searchAction == nil)
+
+            Button(ClarityAppMenuSpec.title(.searchAllNotes, language: l10n.language)) {
+                searchAllNotesAction?()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .option])
+            .disabled(searchAllNotesAction == nil)
         }
-        .keyboardShortcut("f", modifiers: .command)
     }
 }
 

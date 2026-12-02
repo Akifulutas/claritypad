@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Localized Space Templates (EN / TR / DE)
+// MARK: - Localized Shared Folder Templates (EN / TR / DE)
 
 enum SpacePromptKind: String, CaseIterable, Identifiable, Sendable {
     case convertSourceToMd = "convert-source-to-md"
@@ -11,20 +11,51 @@ enum SpacePromptKind: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var filePath: String { ".claritypad/prompts/\(rawValue).md" }
 
+    /// Localized human-friendly prompt titles (§5.10, zero Git jargon, zero "Space"/"Alan"/"Bereich").
     func displayName(language: AppLanguage) -> String {
         switch (self, language) {
-        case (.convertSourceToMd, .english): return "Convert source to Markdown"
-        case (.convertSourceToMd, .turkish): return "Kaynağı Markdown'a dönüştür"
-        case (.convertSourceToMd, .german): return "Quelle in Markdown umwandeln"
-        case (.contribute, .english): return "Write a new note"
-        case (.contribute, .turkish): return "Yeni not katkısı yaz"
-        case (.contribute, .german): return "Neue Notiz beitragen"
-        case (.mergeIntoMain, .english): return "Combine into main note"
-        case (.mergeIntoMain, .turkish): return "Ana notta birleştir"
-        case (.mergeIntoMain, .german): return "In Hauptnotiz zusammenführen"
-        case (.lintSpace, .english): return "Check space for gaps & conflicts"
-        case (.lintSpace, .turkish): return "Alanın tutarlılığını kontrol et"
-        case (.lintSpace, .german): return "Bereich auf Lücken & Widersprüche prüfen"
+        case (.convertSourceToMd, .english): return "Turn an old exam into notes"
+        case (.convertSourceToMd, .turkish): return "Eski sınavı notlara dönüştür"
+        case (.convertSourceToMd, .german): return "Altklausur in Notizen umwandeln"
+        case (.contribute, .english): return "Write a new note for this folder"
+        case (.contribute, .turkish): return "Bu klasör için yeni not yaz"
+        case (.contribute, .german): return "Neue Notiz für diesen Ordner schreiben"
+        case (.mergeIntoMain, .english): return "Combine several versions into one"
+        case (.mergeIntoMain, .turkish): return "Birkaç sürümü tek notta birleştir"
+        case (.mergeIntoMain, .german): return "Mehrere Versionen zusammenführen"
+        case (.lintSpace, .english): return "Find mistakes and gaps"
+        case (.lintSpace, .turkish): return "Hataları ve eksikleri bul"
+        case (.lintSpace, .german): return "Fehler und Lücken finden"
+        }
+    }
+
+    /// One-sentence explanation shown in the Ready-made prompt sheet (§5.10).
+    func summary(language: AppLanguage) -> String {
+        switch (self, language) {
+        case (.convertSourceToMd, .english):
+            return "Turns lecture slides, PDFs, transcripts, or past exams into structured Markdown notes with sources."
+        case (.convertSourceToMd, .turkish):
+            return "Ders slaytlarını, PDF'leri, dökümleri veya eski sınavları kaynaklı düzenli Markdown notlarına çevirir."
+        case (.convertSourceToMd, .german):
+            return "Wandelt Folien, PDFs, Transkripte oder Altklausuren in strukturierte Markdown-Notizen mit Quellen um."
+        case (.contribute, .english):
+            return "Drafts one focused note that fits the structure and conventions of this shared folder."
+        case (.contribute, .turkish):
+            return "Bu paylaşılan klasörün düzenine ve kurallarına uyan odaklı bir not hazırlar."
+        case (.contribute, .german):
+            return "Erstellt eine fokussierte Notiz, die zur Struktur und den Regeln dieses geteilten Ordners passt."
+        case (.mergeIntoMain, .english):
+            return "Combines a main note with extra contributions or two AI answers without losing details."
+        case (.mergeIntoMain, .turkish):
+            return "Ana notu ek katkılarla veya iki farklı yapay zekâ cevabıyla ayrıntı kaybetmeden birleştirir."
+        case (.mergeIntoMain, .german):
+            return "Führt eine Hauptnotiz mit weiteren Beiträgen oder zwei KI-Antworten verlustfrei zusammen."
+        case (.lintSpace, .english):
+            return "Scans the folder's notes to report contradictions, missing sources, duplicates, and topic gaps."
+        case (.lintSpace, .turkish):
+            return "Klasördeki notları tarayarak çelişkileri, eksik kaynakları, tekrarları ve konu eksiklerini raporlar."
+        case (.lintSpace, .german):
+            return "Prüft die Notizen im Ordner auf Widersprüche, fehlende Quellen, Duplikate und Themenlücken."
         }
     }
 }
@@ -73,16 +104,16 @@ enum SpaceTemplates {
             return """
             # \(name)
 
-            Shared Markdown knowledge space created with **ClarityPad**.
+            Shared Markdown folder created with **ClarityPad**.
 
-            ## Open this Space
+            ## Open this Shared Folder
             - **Web:** \(webURL)
             - **ClarityPad for Mac:** `\(macURL)`
 
             ## Structure
             - `INDEX.md` — Automatically updated table of contents with summaries.
             - `AGENTS.md` — Conventions and safety rules for AI assistants working on these notes.
-            - `.claritypad/prompts/` — Reusable prompts for turning raw materials into structured Markdown notes.
+            - `.claritypad/prompts/` — Ready-made prompts for turning raw materials into structured Markdown notes.
             - `sources/` — Optional faithful Markdown conversions of lecture transcripts, workbooks, or past exams (never raw PDFs).
             - `*.md` — Synthesized topic notes with optional YAML frontmatter.
 
@@ -96,16 +127,16 @@ enum SpaceTemplates {
             return """
             # \(name)
 
-            **ClarityPad** ile oluşturulan paylaşılan Markdown bilgi alanı.
+            **ClarityPad** ile oluşturulan paylaşılan Markdown klasörü.
 
-            ## Bu Ortak Alanı Aç
+            ## Bu Paylaşılan Klasörü Aç
             - **Web:** \(webURL)
             - **Mac için ClarityPad:** `\(macURL)`
 
             ## Yapı
             - `INDEX.md` — Özetlerle birlikte otomatik güncellenen içindekiler tablosu.
-            - `AGENTS.md` — Bu notlarla çalışan yapay zeka asistanları için kurallar ve güvenlik ilkeleri.
-            - `.claritypad/prompts/` — Ham kaynakları düzenli Markdown notlarına çevirmek için hazır istemler.
+            - `AGENTS.md` — Bu notlarla çalışan yapay zekâ asistanları için kurallar ve güvenlik ilkeleri.
+            - `.claritypad/prompts/` — Ham kaynakları düzenli Markdown notlarına çevirmek için hazır komutlar.
             - `sources/` — Ders dökümleri, çalışma kitapları veya eski sınavların sadık Markdown dönüşümleri (ham PDF yüklemeyin).
             - `*.md` — İsteğe bağlı YAML üst bilgili sentezlenmiş konu notları.
 
@@ -119,16 +150,16 @@ enum SpaceTemplates {
             return """
             # \(name)
 
-            Geteilter Markdown-Wissensbereich, erstellt mit **ClarityPad**.
+            Geteilter Markdown-Ordner, erstellt mit **ClarityPad**.
 
-            ## Diesen Bereich öffnen
+            ## Diesen geteilten Ordner öffnen
             - **Web:** \(webURL)
             - **ClarityPad für Mac:** `\(macURL)`
 
             ## Struktur
             - `INDEX.md` — Automatisch aktualisiertes Inhaltsverzeichnis mit Kurzzusammenfassungen.
             - `AGENTS.md` — Konventionen und Sicherheitsregeln für KI-Assistenten.
-            - `.claritypad/prompts/` — Wiederverwendbare Prompts zur Aufbereitung von Quellen und Notizen.
+            - `.claritypad/prompts/` — Fertige Prompts zur Aufbereitung von Quellen und Notizen.
             - `sources/` — Optionale originalgetreue Markdown-Umwandlungen von Transkripten, Übungsblättern oder Altklausuren (keine rohen PDFs).
             - `*.md` — Synthetisierte Themennotizen mit optionalem YAML-Frontmatter.
 
@@ -148,14 +179,14 @@ enum SpaceTemplates {
             return """
             # AGENTS.md — Instructions for AI Assistants
 
-            ## Space Purpose & Language
-            - Space: **\(name)**
+            ## Folder Purpose & Language
+            - Shared folder: **\(name)**
             - Primary language: **English (`en`)** — write prose in English unless a source quote requires the original language.
             - Keep YAML frontmatter **keys** and `type` / `status` values strictly in English.
 
             ## File & Frontmatter Conventions
             - **One topic per file**, named in lowercase `kebab-case.md` (subdirectories like `sources/` are allowed).
-            - Keep raw PDFs and binary files out of this space; store faithful Markdown conversions under `sources/` with `type: source-transcript`.
+            - Keep raw PDFs and binary files out of this folder; store faithful Markdown conversions under `sources/` with `type: source-transcript`.
             - Images must be external links only; every Markdown file must stay under 1 MB.
             - Do **not** manually edit `INDEX.md` — ClarityPad regenerates it automatically.
             - Optional YAML frontmatter schema:
@@ -190,16 +221,16 @@ enum SpaceTemplates {
 
         case .turkish:
             return """
-            # AGENTS.md — Yapay Zeka Asistanları İçin Yönergeler
+            # AGENTS.md — Yapay Zekâ Asistanları İçin Yönergeler
 
-            ## Alan Amacı ve Dil
-            - Ortak Alan: **\(name)**
+            ## Klasör Amacı ve Dil
+            - Paylaşılan klasör: **\(name)**
             - Ana dil: **Türkçe (`tr`)** — alıntılar hariç tüm içerikleri Türkçe yazın.
             - YAML üst bilgi **anahtarlarını** ve `type` / `status` değerlerini her zaman İngilizce bırakın.
 
             ## Dosya ve Üst Bilgi Kuralları
             - **Dosya başına tek konu**, dosya adları küçük harf `kebab-case.md` olmalıdır (`sources/` gibi alt klasörler kullanılabilir).
-            - Ham PDF ve ikili dosyaları eklemeyin; ham kaynakların sadık Markdown dönüşümlerini `sources/` altına `type: source-transcript` ile kaydedin.
+            - Ham PDF ve ikili dosyaları bu klasöre eklemeyin; ham kaynakların sadık Markdown dönüşümlerini `sources/` altına `type: source-transcript` ile kaydedin.
             - Görseller yalnızca bağlantı olarak eklenmelidir; her Markdown dosyası 1 MB sınırının altında kalmalıdır.
             - `INDEX.md` dosyasını elle güncellemeyin — ClarityPad otomatik olarak yeniden oluşturur.
             - İsteğe bağlı YAML üst bilgi şeması:
@@ -237,7 +268,7 @@ enum SpaceTemplates {
             # AGENTS.md — Anweisungen für KI-Assistenten
 
             ## Zweck & Sprache
-            - Bereich: **\(name)**
+            - Geteilter Ordner: **\(name)**
             - Hauptsprache: **Deutsch (`de`)** — Fließtext auf Deutsch verfassen (Originalzitate ausgenommen).
             - YAML-Frontmatter-**Schlüssel** sowie `type`- und `status`-Werte bleiben immer auf Englisch.
 
@@ -297,7 +328,7 @@ enum SpaceTemplates {
         case .english:
             heading = "# \(spaceName) — Index"
             subtitle = "_Automatically updated by ClarityPad._"
-            emptyNote = "_No notes in this space yet._"
+            emptyNote = "_No notes in this shared folder yet._"
             colNote = "Note"
             colType = "Type"
             colStatus = "Status"
@@ -305,7 +336,7 @@ enum SpaceTemplates {
         case .turkish:
             heading = "# \(spaceName) — İçindekiler"
             subtitle = "_ClarityPad tarafından otomatik güncellenir._"
-            emptyNote = "_Bu ortak alanda henüz not yok._"
+            emptyNote = "_Bu paylaşılan klasörde henüz not yok._"
             colNote = "Not"
             colType = "Tür"
             colStatus = "Durum"
@@ -313,7 +344,7 @@ enum SpaceTemplates {
         case .german:
             heading = "# \(spaceName) — Übersicht"
             subtitle = "_Automatisch von ClarityPad aktualisiert._"
-            emptyNote = "_Noch keine Notizen in diesem Bereich._"
+            emptyNote = "_Noch keine Notizen in diesem geteilten Ordner._"
             colNote = "Notiz"
             colType = "Typ"
             colStatus = "Status"
@@ -366,7 +397,7 @@ enum SpaceTemplates {
         switch (kind, language) {
         case (.convertSourceToMd, .english):
             return """
-            # Prompt: Convert Source Material to Markdown (\(spaceName))
+            # Prompt: Turn an Old Exam or Source into Notes (\(spaceName))
 
             Convert the attached lecture slides, transcript, workbook, or past exam into a clean Markdown note for ClarityPad.
 
@@ -384,7 +415,7 @@ enum SpaceTemplates {
 
         case (.convertSourceToMd, .turkish):
             return """
-            # İstem: Kaynağı Markdown Notuna Dönüştür (\(spaceName))
+            # Komut: Eski Sınavı veya Kaynağı Notlara Dönüştür (\(spaceName))
 
             Ekli ders slaytlarını, dökümü, çalışma kitabını veya eski sınavı ClarityPad için düzenli bir Markdown notuna dönüştür.
 
@@ -402,7 +433,7 @@ enum SpaceTemplates {
 
         case (.convertSourceToMd, .german):
             return """
-            # Prompt: Quelle in Markdown umwandeln (\(spaceName))
+            # Prompt: Altklausur oder Quelle in Notizen umwandeln (\(spaceName))
 
             Wandle die beigefügten Vorlesungsfolien, Transkripte, Übungsblätter oder Altklausuren in eine saubere Markdown-Notiz für ClarityPad um.
 
@@ -420,9 +451,9 @@ enum SpaceTemplates {
 
         case (.contribute, .english):
             return """
-            # Prompt: Write a New Note (\(spaceName))
+            # Prompt: Write a New Note for This Folder (\(spaceName))
 
-            Draft one focused Markdown note to add to the **\(spaceName)** space.
+            Draft one focused Markdown note to add to the **\(spaceName)** shared folder.
 
             ## Requirements
             1. Include YAML frontmatter (`title`, `type`, `course: \(spaceName)`, `topic`, `sources`, `generated_with`, `status: needs-review`).
@@ -434,9 +465,9 @@ enum SpaceTemplates {
 
         case (.contribute, .turkish):
             return """
-            # İstem: Yeni Not Katkısı Yaz (\(spaceName))
+            # Komut: Bu Klasör İçin Yeni Not Yaz (\(spaceName))
 
-            **\(spaceName)** ortak alanı için tek bir konuya odaklanan düzenli bir Markdown notu hazırla.
+            **\(spaceName)** paylaşılan klasörü için tek bir konuya odaklanan düzenli bir Markdown notu hazırla.
 
             ## Gereksinimler
             1. YAML üst bilgisi ekle (`title`, `type`, `course: \(spaceName)`, `topic`, `sources`, `generated_with`, `status: needs-review`).
@@ -448,9 +479,9 @@ enum SpaceTemplates {
 
         case (.contribute, .german):
             return """
-            # Prompt: Neue Notiz beitragen (\(spaceName))
+            # Prompt: Neue Notiz für diesen Ordner schreiben (\(spaceName))
 
-            Erstelle eine fokussierte Markdown-Notiz für den Bereich **\(spaceName)**.
+            Erstelle eine fokussierte Markdown-Notiz für den geteilten Ordner **\(spaceName)**.
 
             ## Anforderungen
             1. YAML-Frontmatter einfügen (`title`, `type`, `course: \(spaceName)`, `topic`, `sources`, `generated_with`, `status: needs-review`).
@@ -462,9 +493,9 @@ enum SpaceTemplates {
 
         case (.mergeIntoMain, .english):
             return """
-            # Prompt: Combine Contributions into Main Note (\(spaceName))
+            # Prompt: Combine Several Versions into One (\(spaceName))
 
-            Merge the provided main note and additional contributions (or outputs from two different AIs) into one clean, authoritative main note.
+            Combine the provided main note and additional contributions (or outputs from two different AIs) into one clean, authoritative main note.
 
             ## Requirements
             1. Preserve every verified detail and citation from all inputs — do not silently drop content.
@@ -475,9 +506,9 @@ enum SpaceTemplates {
 
         case (.mergeIntoMain, .turkish):
             return """
-            # İstem: Katkıları Ana Notta Birleştir (\(spaceName))
+            # Komut: Birkaç Sürümü Tek Notta Birleştir (\(spaceName))
 
-            Verilen ana notu ve ek katkıları (veya iki farklı yapay zekanın çıktılarını) tek, temiz ve kapsamlı bir ana notta birleştir.
+            Verilen ana notu ve ek katkıları (veya iki farklı yapay zekânın cevaplarını) tek, temiz ve kapsamlı bir ana notta birleştir.
 
             ## Gereksinimler
             1. Tüm girdilerdeki doğrulanmış detayları ve kaynakları koru — sessizce içerik silme.
@@ -488,9 +519,9 @@ enum SpaceTemplates {
 
         case (.mergeIntoMain, .german):
             return """
-            # Prompt: Beiträge in Hauptnotiz zusammenführen (\(spaceName))
+            # Prompt: Mehrere Versionen zusammenführen (\(spaceName))
 
-            Führe die Hauptnotiz und die zusätzlichen Beiträge (oder Ausgaben zweier KIs) zu einer sauberen Hauptnotiz zusammen.
+            Führe die Hauptnotiz und die zusätzlichen Beiträge (oder Antworten zweier KIs) zu einer sauberen Hauptnotiz zusammen.
 
             ## Anforderungen
             1. Alle belegten Details und Quellen aus allen Eingaben bewahren — nichts stillschweigend streichen.
@@ -501,9 +532,9 @@ enum SpaceTemplates {
 
         case (.lintSpace, .english):
             return """
-            # Prompt: Check Space for Gaps & Contradictions (\(spaceName))
+            # Prompt: Find Mistakes and Gaps (\(spaceName))
 
-            Audit the notes in **\(spaceName)** and produce a concise quality report (do not rewrite notes yet).
+            Audit the notes in the **\(spaceName)** shared folder and produce a concise quality report (do not rewrite notes yet).
 
             ## Check For
             1. **Contradictions** between notes (quote file path + conflicting statements).
@@ -515,9 +546,9 @@ enum SpaceTemplates {
 
         case (.lintSpace, .turkish):
             return """
-            # İstem: Alanı Eksikler ve Çelişkiler İçin Kontrol Et (\(spaceName))
+            # Komut: Hataları ve Eksikleri Bul (\(spaceName))
 
-            **\(spaceName)** alanındaki notları incele ve kısa bir kalite raporu hazırla (notları şimdilik yeniden yazma).
+            **\(spaceName)** paylaşılan klasöründeki notları incele ve kısa bir kalite raporu hazırla (notları şimdilik yeniden yazma).
 
             ## Kontrol Listesi
             1. Notlar arasındaki **çelişkiler** (dosya yolu + çelişen ifadeler).
@@ -529,9 +560,9 @@ enum SpaceTemplates {
 
         case (.lintSpace, .german):
             return """
-            # Prompt: Bereich auf Lücken & Widersprüche prüfen (\(spaceName))
+            # Prompt: Fehler und Lücken finden (\(spaceName))
 
-            Prüfe die Notizen in **\(spaceName)** und erstelle einen knappen Qualitätsbericht (Notizen noch nicht umschreiben).
+            Prüfe die Notizen im geteilten Ordner **\(spaceName)** und erstelle einen knappen Qualitätsbericht (Notizen noch nicht umschreiben).
 
             ## Prüfpunkte
             1. **Widersprüche** zwischen Notizen (Dateipfad + widersprüchliche Aussagen).
@@ -543,7 +574,7 @@ enum SpaceTemplates {
         }
     }
 
-    // MARK: - Complete Initial Space Scaffold
+    // MARK: - Complete Initial Shared Folder Scaffold
 
     static func initialSpaceFiles(
         name: String,
@@ -561,5 +592,116 @@ enum SpaceTemplates {
             files[kind.filePath] = promptMarkdown(kind: kind, spaceName: name, language: language)
         }
         return files
+    }
+
+    // MARK: - Built-in Getting Started Guide Note (§4.6, §7.4)
+
+    static func gettingStartedGuideMarkdown(language: AppLanguage) -> (title: String, content: String) {
+        switch language {
+        case .english:
+            return (
+                title: "Getting started with shared folders",
+                content: """
+                # Getting started with shared folders
+
+                ClarityPad lets you share any folder of Markdown notes with friends or a whole course — free, private in your own GitHub account, and ready for AI tools.
+
+                ## 1. Share a folder
+                Open any note or right-click a folder and choose **Share…** (or click the **Share** button in the top-right toolbar). Your notes stay private by default so only people you add can open them.
+
+                ```text
+                [ Share "Physiology" ]
+                ├── Add people (GitHub username or e-mail)
+                ├── General access: Only people added / Anyone with the link
+                └── Copy link  ·  Share via…
+                ```
+
+                ## 2. Invite people
+                Add friends by GitHub username or send the invite link via Messages, WhatsApp, or Mail. Everyone invited to a private folder can edit directly; switch General access to **Anyone with the link can view** so anyone can read without an account.
+
+                ## 3. Open an invite link
+                Paste any invite link under **File ▸ Open Invite Link…** (or the **[📁+]** menu). Public folders open immediately for reading — click **Add to my notes** to keep them synced.
+
+                ## 4. Suggest changes
+                When you open a public shared folder while signed in, ClarityPad switches to **Suggesting** mode. Your edits stay safe locally until you click **Send suggestion** for the folder's editors to **Accept** or **Reject**.
+
+                ## 5. Version History
+                Every synced change is saved automatically. Press **⌥⇧⌘H** (or **File ▸ Version History…**) to browse earlier versions and click **Restore this version** without losing newer edits.
+
+                ## 6. Use with AI
+                Right-click any shared folder or note and choose **Use with AI** to copy a ready-to-paste context pack for ChatGPT, Claude, or Gemini, copy ready-made prompts, paste an AI answer as a new note, or copy the local folder path for desktop AI coding apps.
+                """
+            )
+
+        case .turkish:
+            return (
+                title: "Paylaşılan klasörlere başlarken",
+                content: """
+                # Paylaşılan klasörlere başlarken
+
+                ClarityPad ile herhangi bir Markdown not klasörünü arkadaşlarınla veya tüm ders grubunla paylaşabilirsin — kendi GitHub hesabında ücretsiz, gizli ve yapay zekâ araçlarıyla uyumlu.
+
+                ## 1. Bir klasörü paylaş
+                Herhangi bir notu açıp sağ üstteki **Paylaş** düğmesine tıkla veya klasöre sağ tıklayıp **Klasörü Paylaş…** seç. Notların varsayılan olarak gizlidir; yalnızca eklediğin kişiler erişebilir.
+
+                ```text
+                [ "Fizyoloji" klasörünü paylaş ]
+                ├── Kişi ekle (GitHub kullanıcı adı veya e-posta)
+                ├── Genel erişim: Yalnızca eklenen kişiler / Bağlantıya sahip herkes
+                └── Bağlantıyı kopyala  ·  Şununla paylaş…
+                ```
+
+                ## 2. Kişi davet et
+                Arkadaşlarını GitHub kullanıcı adıyla ekle veya davet bağlantısını WhatsApp, Mesajlar ya da e-posta ile gönder. Gizli klasöre eklenen herkes düzenleyebilir; hesapsız okuma için genel erişimi **Bağlantıya sahip herkes görüntüleyebilir** yapabilirsin.
+
+                ## 3. Davet bağlantısını aç
+                Bir davet bağlantısını **Dosya ▸ Davet Bağlantısını Aç…** (veya **[📁+]** menüsü) üzerinden yapıştır. Herkese açık klasörler hesap gerekmeden hemen açılır; eşitli tutmak için **Notlarıma ekle** düğmesine tıkla.
+
+                ## 4. Değişiklik öner
+                Giriş yapmışken herkese açık bir klasörü açtığında ClarityPad **Öneride bulunma** moduna geçer. Düzenlemelerin cihazında güvenle kalır; hazır olduğunda **Öneriyi gönder** ile düzenleyicilerin onayına sunabilirsin.
+
+                ## 5. Sürüm Geçmişi
+                Eşitlenen her değişiklik otomatik olarak saklanır. **⌥⇧⌘H** (veya **Dosya ▸ Sürüm Geçmişi…**) ile önceki sürümlere göz atabilir ve **Bu sürümü geri yükle** diyebilirsin.
+
+                ## 6. Yapay zekâ ile kullan
+                Herhangi bir paylaşılan klasöre veya nota sağ tıklayıp **Yapay zekâ ile kullan** alt menüsünden ChatGPT, Claude veya Gemini için hazır bağlam kopyalayabilir, hazır komutları kullanabilir, yapay zekâ cevabını yeni not olarak yapıştırabilir veya masaüstü yapay zekâ uygulamaları için klasör yolunu kopyalayabilirsin.
+                """
+            )
+
+        case .german:
+            return (
+                title: "Erste Schritte mit geteilten Ordnern",
+                content: """
+                # Erste Schritte mit geteilten Ordnern
+
+                Mit ClarityPad kannst du jeden Markdown-Notizordner mit Freunden oder einem ganzen Kurs teilen — kostenlos, privat in deinem eigenen GitHub-Konto und optimal vorbereitet für KI-Tools.
+
+                ## 1. Ordner teilen
+                Öffne eine Notiz und klicke rechts oben auf **Teilen** (oder Rechtsklick auf den Ordner → **Ordner teilen…**). Standardmäßig bleibt alles privat, sodass nur hinzugefügte Personen Zugriff haben.
+
+                ```text
+                [ „Physiologie“ teilen ]
+                ├── Personen hinzufügen (GitHub-Name oder E-Mail)
+                ├── Allgemeiner Zugriff: Nur hinzugefügte Personen / Jeder mit dem Link
+                └── Link kopieren  ·  Teilen über…
+                ```
+
+                ## 2. Personen einladen
+                Lade Freunde per GitHub-Benutzernamen ein oder sende den Link über Nachrichten, WhatsApp oder Mail. In privaten Ordnern können alle Eingeladenen bearbeiten; stelle den allgemeinen Zugriff auf **Jeder mit dem Link kann ansehen**, damit alle ohne Konto lesen können.
+
+                ## 3. Einladungslink öffnen
+                Füge einen Einladungslink unter **Ablage ▸ Einladungslink öffnen…** (oder im **[📁+]**-Menü) ein. Öffentliche Ordner lassen sich sofort ohne Konto lesen — mit **Zu meinen Notizen** bleiben sie synchronisiert.
+
+                ## 4. Änderungen vorschlagen
+                Wenn du angemeldet einen öffentlichen geteilten Ordner öffnest, wechselt ClarityPad in den Modus **Vorschlagen**. Deine Änderungen bleiben sicher auf diesem Gerät, bis du **Vorschlag senden** wählst.
+
+                ## 5. Versionsverlauf
+                Jede synchronisierte Änderung wird automatisch gesichert. Mit **⌥⇧⌘H** (oder **Ablage ▸ Versionsverlauf…**) kannst du ältere Versionen ansehen und mit **Diese Version wiederherstellen** zurückholen.
+
+                ## 6. Mit KI verwenden
+                Klicke mit rechts auf einen geteilten Ordner oder eine Notiz und wähle **Mit KI verwenden**, um Kontext für ChatGPT, Claude oder Gemini zu kopieren, fertige Prompts zu nutzen, eine KI-Antwort als neue Notiz einzufügen oder den lokalen Ordnerpfad für KI-Apps zu kopieren.
+                """
+            )
+        }
     }
 }

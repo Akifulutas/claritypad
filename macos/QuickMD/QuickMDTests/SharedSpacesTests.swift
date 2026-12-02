@@ -2659,10 +2659,15 @@ final class SharedSpacesTests: XCTestCase {
         // Forbidden Git jargon regex (whole-word, case-insensitive).
         // Note: "GitHub" (as in allowed sign-in "GitHub account" / "GitHub hesabı" / "GitHub-Konto")
         // does NOT match `\bgit\b` because `h` follows `t`.
-        let forbiddenPattern = #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|fork|forks|forked|repo|repos|repository|repositories|sha|sha1)\b"#
-        let regex = try NSRegularExpression(pattern: forbiddenPattern, options: [.caseInsensitive])
+        let forbiddenGitPattern = #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|fork|forks|forked|repo|repos|repository|repositories|sha|sha1)\b"#
+        let gitRegex = try NSRegularExpression(pattern: forbiddenGitPattern, options: [.caseInsensitive])
 
-        func assertNoGitJargon(_ text: String, context: String) {
+        // §3 rule: "token" must not appear in primary UI ("access token" / "Zugriffstoken" allowed ONLY
+        // inside "Other sign-in options", i.e. `.tokenPlaceholder`).
+        let forbiddenTokenPattern = #"\b(tokens?|zugriffstoken)\b"#
+        let tokenRegex = try NSRegularExpression(pattern: forbiddenTokenPattern, options: [.caseInsensitive])
+
+        func assertNoGitJargon(_ text: String, context: String, allowAccessToken: Bool = false) {
             // Strip explicitly permitted GitHub account / device URL phrases before auditing
             let scrubbed = text
                 .replacingOccurrences(of: "github.com/login/device", with: "", options: .caseInsensitive)
@@ -2671,34 +2676,47 @@ final class SharedSpacesTests: XCTestCase {
                 .replacingOccurrences(of: "GitHub hesabıyla", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "GitHub hesabınıza", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "GitHub hesabınızı", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabında", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "GitHub hesabınızda", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "GitHub-Konto", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "GitHub-Kontos", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "GitHub", with: "", options: .caseInsensitive)
 
             let range = NSRange(scrubbed.startIndex..<scrubbed.endIndex, in: scrubbed)
-            if let match = regex.firstMatch(in: scrubbed, options: [], range: range),
+            if let match = gitRegex.firstMatch(in: scrubbed, options: [], range: range),
                let swiftRange = Range(match.range, in: scrubbed) {
                 XCTFail("Forbidden Git jargon '\(scrubbed[swiftRange])' found in \(context): \"\(text)\"")
             }
+
+            if !allowAccessToken {
+                if let match = tokenRegex.firstMatch(in: scrubbed, options: [], range: range),
+                   let swiftRange = Range(match.range, in: scrubbed) {
+                    XCTFail("Forbidden primary-UI token wording '\(scrubbed[swiftRange])' found in \(context): \"\(text)\"")
+                }
+            }
         }
 
-        // 1. Audit EVERY key in ClarityL10n.Key across EN, TR, DE (including all new Shared Spaces keys)
+        // 1. Audit EVERY key in ClarityL10n.Key from `.sharedHeader` onward across EN, TR, DE
         let sharedStartIdx = try XCTUnwrap(ClarityL10n.Key.allCases.firstIndex(of: .sharedHeader))
         let sharedKeys = Array(ClarityL10n.Key.allCases[sharedStartIdx...])
-        XCTAssertGreaterThanOrEqual(sharedKeys.count, 100, "Expected full Shared Spaces localization catalog")
+        XCTAssertGreaterThanOrEqual(sharedKeys.count, 130, "Expected full Shared Folders + UX-1 localization catalog")
 
         for key in sharedKeys {
             for language in AppLanguage.allCases {
                 let value = ClarityL10n.string(for: key, language: language)
                 XCTAssertFalse(
                     value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    "Empty translation for Shared Spaces key '\(key.rawValue)' in \(language.rawValue)"
+                    "Empty translation for key '\(key.rawValue)' in \(language.rawValue)"
                 )
-                assertNoGitJargon(value, context: "ClarityL10n.Key.\(key.rawValue) [\(language.rawValue)]")
+                assertNoGitJargon(
+                    value,
+                    context: "ClarityL10n.Key.\(key.rawValue) [\(language.rawValue)]",
+                    allowAccessToken: key == .tokenPlaceholder
+                )
             }
         }
 
-        // 2. Audit parameterized Shared Spaces localization helpers across EN, TR, DE
+        // 2. Audit parameterized Shared Folder localization helpers, Menu Bar spec, prompts & guide across EN, TR, DE
         let suite = try TemporaryDefaults("JargonAudit")
         defer { suite.remove() }
         let l10n = ClarityL10n(defaults: suite.defaults)
@@ -2710,7 +2728,7 @@ final class SharedSpacesTests: XCTestCase {
             for status in SpaceNoteStatus.allCases {
                 assertNoGitJargon(l10n.spaceNoteStatusLabel(rawKey: status.rawValue), context: "spaceNoteStatusLabel(\(status.rawValue)) [\(language.rawValue)]")
             }
-            for role in ["reader", "contributor", "editor", "owner"] {
+            for role in ["reader", "contributor", "editor", "owner", "invited", "no_access"] {
                 assertNoGitJargon(l10n.spaceRoleLabel(rawKey: role), context: "spaceRoleLabel(\(role)) [\(language.rawValue)]")
             }
             for syncStatus in ["synced", "syncing", "offline", "attention"] {
@@ -2721,12 +2739,32 @@ final class SharedSpacesTests: XCTestCase {
             assertNoGitJargon(l10n.externalChangesBanner(1), context: "externalChangesBanner(1) [\(language.rawValue)]")
             assertNoGitJargon(l10n.externalChangesBanner(5), context: "externalChangesBanner(5) [\(language.rawValue)]")
             assertNoGitJargon(l10n.approxTokens(42_000), context: "approxTokens [\(language.rawValue)]")
+            assertNoGitJargon(l10n.approxWordsOfContext(12_000), context: "approxWordsOfContext [\(language.rawValue)]")
             assertNoGitJargon(l10n.promptCopied("Write a note"), context: "promptCopied [\(language.rawValue)]")
             assertNoGitJargon(l10n.pastedAIOutputCreated("Cardiac Cycle"), context: "pastedAIOutputCreated [\(language.rawValue)]")
+            assertNoGitJargon(l10n.invitedBy("ali"), context: "invitedBy [\(language.rawValue)]")
+            assertNoGitJargon(l10n.selectedChangesCount(2, total: 5), context: "selectedChangesCount [\(language.rawValue)]")
+            assertNoGitJargon(l10n.shareDialogTitle(for: "Physiology"), context: "shareDialogTitle [\(language.rawValue)]")
+            assertNoGitJargon(l10n.lastEditedBy(name: "Ali", time: "5 min ago"), context: "lastEditedBy [\(language.rawValue)]")
+            assertNoGitJargon(l10n.notesChangedSinceLastVisit(3), context: "notesChangedSinceLastVisit [\(language.rawValue)]")
+            assertNoGitJargon(l10n.bothVersionsKept(by: "Ali"), context: "bothVersionsKept [\(language.rawValue)]")
+            assertNoGitJargon(l10n.keepOthersVersion("Ali"), context: "keepOthersVersion [\(language.rawValue)]")
+            assertNoGitJargon(l10n.conflictCopyTitle(title: "Cardiac", author: "Ali", date: "2026-12-02"), context: "conflictCopyTitle [\(language.rawValue)]")
+            assertNoGitJargon(l10n.reviewSuggestionsMenuTitle(2), context: "reviewSuggestionsMenuTitle [\(language.rawValue)]")
+            assertNoGitJargon(l10n.leaveFolderConfirmMessage("Physiology"), context: "leaveFolderConfirmMessage [\(language.rawValue)]")
+            assertNoGitJargon(l10n.stopSharingConfirmMessage("Physiology"), context: "stopSharingConfirmMessage [\(language.rawValue)]")
+
             for kind in SpacePromptKind.allCases {
-                assertNoGitJargon(kind.displayName(language: language), context: "SpacePromptKind.\(kind.rawValue) [\(language.rawValue)]")
+                assertNoGitJargon(kind.displayName(language: language), context: "SpacePromptKind.displayName(\(kind.rawValue)) [\(language.rawValue)]")
+                assertNoGitJargon(kind.summary(language: language), context: "SpacePromptKind.summary(\(kind.rawValue)) [\(language.rawValue)]")
                 assertNoGitJargon(l10n.spacePromptDisplayName(fileName: "\(kind.rawValue).md"), context: "spacePromptDisplayName(\(kind.rawValue)) [\(language.rawValue)]")
             }
+            for item in ClarityAppMenuItem.allCases {
+                assertNoGitJargon(ClarityAppMenuSpec.title(item, language: language), context: "ClarityAppMenuSpec.\(item.rawValue) [\(language.rawValue)]")
+            }
+            let guide = SpaceTemplates.gettingStartedGuideMarkdown(language: language)
+            assertNoGitJargon(guide.title, context: "gettingStartedGuide.title [\(language.rawValue)]")
+            assertNoGitJargon(guide.content, context: "gettingStartedGuide.content [\(language.rawValue)]")
         }
 
         // 3. Audit all SharedSpaceError user-facing descriptions & raw API jargon scrubbing
@@ -2755,6 +2793,432 @@ final class SharedSpacesTests: XCTestCase {
             let description = try XCTUnwrap(err.errorDescription)
             assertNoGitJargon(description, context: "SharedSpaceError.\(err)")
         }
+    }
+
+    // =========================================================================
+    // MARK: - 7. UX-1 Vocabulary (§3), No Legacy "Space" Noun, Safe Leave/Stop & Menus (§4.5–§4.7)
+    // =========================================================================
+
+    func testUX1VocabularyCompletenessAndNoLegacySpaceNounInUIStringsAndTemplates() throws {
+        // 1. Exact §3 Vocabulary Table verification across EN / TR / DE
+        let expectedSection3Table: [(ClarityL10n.Key, en: String, tr: String, de: String)] = [
+            (.share, "Share", "Paylaş", "Teilen"),
+            (.sharedHeader, "Shared", "Paylaşılanlar", "Geteilt"),
+            (.space, "Shared folder", "Paylaşılan klasör", "Geteilter Ordner"),
+            (.newSharedFolder, "New Shared Folder…", "Yeni Paylaşılan Klasör…", "Neuer geteilter Ordner…"),
+            (.joinASpace, "Open Invite Link…", "Davet Bağlantısını Aç…", "Einladungslink öffnen…"),
+            (.invitePersonPlaceholder, "Add people (GitHub username or e-mail)", "Kişi ekle (GitHub kullanıcı adı veya e-posta)", "Personen hinzufügen (GitHub-Name oder E-Mail)"),
+            (.peopleWithAccess, "People with access", "Erişimi olan kişiler", "Personen mit Zugriff"),
+            (.roleOwner, "Owner", "Sahibi", "Eigentümer"),
+            (.roleEditor, "Can edit", "Düzenleyebilir", "Kann bearbeiten"),
+            (.roleInvited, "Invited", "Davet edildi", "Eingeladen"),
+            (.generalAccess, "General access", "Genel erişim", "Allgemeiner Zugriff"),
+            (.onlyInvited, "Only people added", "Yalnızca eklenen kişiler", "Nur hinzugefügte Personen"),
+            (.anyoneWithLink, "Anyone with the link can view", "Bağlantıya sahip herkes görüntüleyebilir", "Jeder mit dem Link kann ansehen"),
+            (.anyoneHint, "Signed-in visitors can suggest changes", "Giriş yapanlar değişiklik önerebilir", "Angemeldete können Änderungen vorschlagen"),
+            (.copyLink, "Copy link", "Bağlantıyı kopyala", "Link kopieren"),
+            (.done, "Done", "Bitti", "Fertig"),
+            (.linkCopied, "Link copied", "Bağlantı kopyalandı", "Link kopiert"),
+            (.shareVia, "Share via…", "Şununla paylaş…", "Teilen über…"),
+            (.requestAccess, "Request access", "Erişim iste", "Zugriff anfordern"),
+            (.addToMyLibrary, "Add to my notes", "Notlarıma ekle", "Zu meinen Notizen"),
+            (.joinFolder, "Join folder", "Klasöre katıl", "Ordner beitreten"),
+            (.openSpace, "Open", "Aç", "Öffnen"),
+            (.modeEditing, "Editing", "Düzenleme", "Bearbeiten"),
+            (.modeSuggesting, "Suggesting", "Öneride bulunma", "Vorschlagen"),
+            (.modeViewing, "Viewing", "Görüntüleme", "Ansehen"),
+            (.tabSuggestions, "Suggestions", "Öneriler", "Vorschläge"),
+            (.reviewSuggestion, "Review", "İncele", "Prüfen"),
+            (.acceptSuggestion, "Accept", "Kabul et", "Annehmen"),
+            (.declineSuggestion, "Reject", "Reddet", "Ablehnen"),
+            (.sendSuggestion, "Send suggestion", "Öneriyi gönder", "Vorschlag senden"),
+            (.versionHistory, "Version History", "Sürüm Geçmişi", "Versionsverlauf"),
+            (.restoreThisVersion, "Restore this version", "Bu sürümü geri yükle", "Diese Version wiederherstellen"),
+            (.syncStatusSaved, "Saved", "Kaydedildi", "Gespeichert"),
+            (.syncStatusSynced, "Synced", "Eşitlendi", "Synchronisiert"),
+            (.syncStatusSyncing, "Syncing…", "Eşitleniyor…", "Wird synchronisiert…"),
+            (.syncStatusOffline, "Offline — saved on this device", "Çevrimdışı — bu cihaza kaydedildi", "Offline — auf diesem Gerät gespeichert"),
+            (.syncStatusAttention, "Check needed", "Kontrol gerekiyor", "Bitte prüfen"),
+            (.showChanges, "Show changes", "Değişiklikleri göster", "Änderungen anzeigen"),
+            (.leaveFolder, "Leave Folder…", "Klasörden Ayrıl…", "Ordner verlassen…"),
+            (.stopSharing, "Stop Sharing…", "Paylaşımı Durdur…", "Freigabe beenden…"),
+            (.useWithAI, "Use with AI", "Yapay zekâ ile kullan", "Mit KI verwenden"),
+            (.copyForAI, "Copy for ChatGPT, Claude, Gemini…", "ChatGPT, Claude, Gemini… için kopyala", "Für ChatGPT, Claude, Gemini… kopieren"),
+            (.promptsMenu, "Ready-made prompts", "Hazır komutlar", "Fertige Prompts"),
+            (.pasteAIOutputAsNote, "Paste AI answer as new note", "Yapay zekâ cevabını yeni not olarak yapıştır", "KI-Antwort als neue Notiz einfügen"),
+            (.copyFolderPath, "Copy folder path (for AI apps)", "Klasör yolunu kopyala (yapay zekâ uygulamaları için)", "Ordnerpfad kopieren (für KI-Apps)"),
+            (.sendCopy, "Send a Copy", "Kopya Gönder", "Kopie senden"),
+            (.continueGitHub, "Continue with GitHub", "GitHub ile devam et", "Mit GitHub fortfahren"),
+            (.noAccount, "No GitHub account? Create one free (1 min)", "GitHub hesabın yok mu? Ücretsiz oluştur (1 dk)", "Kein GitHub-Konto? Kostenlos erstellen (1 Min.)"),
+            (.whyGitHub, "Why GitHub?", "Neden GitHub?", "Warum GitHub?"),
+            (.whyGitHubBody, "Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.", "Paylaşılan notların kendi GitHub hesabında ücretsiz ve gizli saklanır. ClarityPad'in sunucusu yoktur, notlarını görmez.", "Deine geteilten Notizen liegen kostenlos und privat in deinem eigenen GitHub-Konto. ClarityPad hat keine Server und sieht deine Notizen nie."),
+            (.codeCopied, "Code copied — paste it on the GitHub page", "Kod kopyalandı — GitHub sayfasına yapıştır", "Code kopiert — auf der GitHub-Seite einfügen"),
+            (.waitingForAuthorization, "Waiting for GitHub…", "GitHub bekleniyor…", "Warte auf GitHub…"),
+            (.otherSignIn, "Other sign-in options", "Diğer giriş seçenekleri", "Weitere Anmeldeoptionen"),
+        ]
+
+        for row in expectedSection3Table {
+            XCTAssertEqual(ClarityL10n.string(for: row.0, language: .english), row.en, "EN §3 mismatch for \(row.0.rawValue)")
+            XCTAssertEqual(ClarityL10n.string(for: row.0, language: .turkish), row.tr, "TR §3 mismatch for \(row.0.rawValue)")
+            XCTAssertEqual(ClarityL10n.string(for: row.0, language: .german), row.de, "DE §3 mismatch for \(row.0.rawValue)")
+        }
+
+        // Verify parameterized §3 templates across EN / TR / DE
+        let suite = try TemporaryDefaults("UX1Vocab")
+        defer { suite.remove() }
+        let l10n = ClarityL10n(defaults: suite.defaults)
+
+        l10n.language = .english
+        XCTAssertEqual(l10n.shareDialogTitle(for: "Physiology"), "Share \"Physiology\"")
+        XCTAssertEqual(l10n.lastEditedBy(name: "Ali", time: "5 min ago"), "Last edited by Ali · 5 min ago")
+        XCTAssertEqual(l10n.notesChangedSinceLastVisit(3), "3 notes changed since your last visit")
+        XCTAssertEqual(l10n.bothVersionsKept(by: "Ali"), "Ali edited this at the same time. Both versions were kept.")
+        XCTAssertEqual(l10n.keepOthersVersion("Ali"), "Keep Ali's")
+        XCTAssertEqual(l10n.conflictCopyTitle(title: "Cardiac", author: "Ali", date: "2026-12-02"), "Cardiac (Ali's copy, 2026-12-02)")
+        XCTAssertEqual(l10n.signedInAs("levent"), "Signed in as @levent")
+
+        l10n.language = .turkish
+        XCTAssertEqual(l10n.shareDialogTitle(for: "Fizyoloji"), "\"Fizyoloji\" klasörünü paylaş")
+        XCTAssertEqual(l10n.lastEditedBy(name: "Ali", time: "5 dk önce"), "Son düzenleyen: Ali · 5 dk önce")
+        XCTAssertEqual(l10n.notesChangedSinceLastVisit(3), "Son ziyaretinden beri 3 not değişti")
+        XCTAssertEqual(l10n.bothVersionsKept(by: "Ali"), "Ali bu notu aynı anda düzenledi. İki sürüm de saklandı.")
+        XCTAssertEqual(l10n.keepOthersVersion("Ali"), "Ali sürümünü tut")
+        XCTAssertEqual(l10n.conflictCopyTitle(title: "Kalp", author: "Ali", date: "2026-12-02"), "Kalp (Ali kopyası, 2026-12-02)")
+        XCTAssertEqual(l10n.signedInAs("levent"), "@levent olarak giriş yapıldı")
+
+        l10n.language = .german
+        XCTAssertEqual(l10n.shareDialogTitle(for: "Physiologie"), "\u{201E}Physiologie\u{201C} teilen")
+        XCTAssertEqual(l10n.lastEditedBy(name: "Ali", time: "vor 5 Min."), "Zuletzt bearbeitet von Ali · vor 5 Min.")
+        XCTAssertEqual(l10n.notesChangedSinceLastVisit(3), "3 Notizen seit deinem letzten Besuch geändert")
+        XCTAssertEqual(l10n.bothVersionsKept(by: "Ali"), "Ali hat gleichzeitig bearbeitet. Beide Versionen wurden behalten.")
+        XCTAssertEqual(l10n.keepOthersVersion("Ali"), "Version von Ali behalten")
+        XCTAssertEqual(l10n.conflictCopyTitle(title: "Herz", author: "Ali", date: "2026-12-02"), "Herz (Kopie von Ali, 2026-12-02)")
+        XCTAssertEqual(l10n.signedInAs("levent"), "Angemeldet als @levent")
+
+        // 2. Assert ZERO legacy "Space" / "Ortak Alan" / "Alan" / "Geteilter Bereich" / "Bereich" in ALL UI strings
+        let forbiddenLegacyNounPattern = #"\b(spaces?|ortak\s+alan\w*|alan(ı|ın|ına|ında|ından|lar|ları|ların|lara|larda|lardan)?|geteilte[rn]?\s+bereich\w*|bereich\w*)\b"#
+        let legacyRegex = try NSRegularExpression(pattern: forbiddenLegacyNounPattern, options: [.caseInsensitive])
+
+        func assertNoLegacySpaceNoun(_ text: String, context: String) {
+            // Strip machine URLs / filenames if inspecting generated Markdown templates
+            let scrubbed = text
+                .replacingOccurrences(of: "claritypad://space/gh/", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "#space=gh:", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: ".claritypad/space.json", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "lint-space.md", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "claritypad-space", with: "", options: .caseInsensitive)
+            let range = NSRange(scrubbed.startIndex..<scrubbed.endIndex, in: scrubbed)
+            if let match = legacyRegex.firstMatch(in: scrubbed, options: [], range: range),
+               let swiftRange = Range(match.range, in: scrubbed) {
+                XCTFail("Legacy noun '\(scrubbed[swiftRange])' found in \(context): \"\(text)\"")
+            }
+        }
+
+        let sharedStartIdx = try XCTUnwrap(ClarityL10n.Key.allCases.firstIndex(of: .sharedHeader))
+        for key in ClarityL10n.Key.allCases[sharedStartIdx...] {
+            for lang in AppLanguage.allCases {
+                assertNoLegacySpaceNoun(
+                    ClarityL10n.string(for: key, language: lang),
+                    context: "ClarityL10n.Key.\(key.rawValue) [\(lang.rawValue)]"
+                )
+            }
+        }
+
+        for lang in AppLanguage.allCases {
+            l10n.language = lang
+            assertNoLegacySpaceNoun(l10n.askOwnerToAdd("ali"), context: "askOwnerToAdd [\(lang.rawValue)]")
+            assertNoLegacySpaceNoun(l10n.leaveFolderConfirmMessage("Physiology"), context: "leaveFolderConfirmMessage [\(lang.rawValue)]")
+            assertNoLegacySpaceNoun(l10n.stopSharingConfirmMessage("Physiology"), context: "stopSharingConfirmMessage [\(lang.rawValue)]")
+            assertNoLegacySpaceNoun(l10n.approxWordsOfContext(12_000), context: "approxWordsOfContext [\(lang.rawValue)]")
+            for item in ClarityAppMenuItem.allCases {
+                assertNoLegacySpaceNoun(ClarityAppMenuSpec.title(item, language: lang), context: "ClarityAppMenuSpec.\(item.rawValue) [\(lang.rawValue)]")
+            }
+            for kind in SpacePromptKind.allCases {
+                assertNoLegacySpaceNoun(kind.displayName(language: lang), context: "SpacePromptKind.displayName(\(kind.rawValue)) [\(lang.rawValue)]")
+                assertNoLegacySpaceNoun(kind.summary(language: lang), context: "SpacePromptKind.summary(\(kind.rawValue)) [\(lang.rawValue)]")
+            }
+
+            // Human-facing sentences in generated README.md, AGENTS.md, INDEX.md, prompts & guide
+            let files = SpaceTemplates.initialSpaceFiles(
+                name: "Physiology",
+                owner: "Akifulutas",
+                repo: "physiology",
+                language: lang,
+                notes: []
+            )
+            for (path, content) in files where path != ".claritypad/space.json" {
+                assertNoLegacySpaceNoun(content, context: "SpaceTemplates[\(path)] [\(lang.rawValue)]")
+            }
+            let guide = SpaceTemplates.gettingStartedGuideMarkdown(language: lang)
+            assertNoLegacySpaceNoun(guide.title, context: "gettingStartedGuide.title [\(lang.rawValue)]")
+            assertNoLegacySpaceNoun(guide.content, context: "gettingStartedGuide.content [\(lang.rawValue)]")
+        }
+
+        let errors: [SharedSpaceError] = [
+            .featureDisabled, .notConfigured, .notSignedIn, .unauthorized,
+            .forbidden("Forbidden"), .notFound("Missing"), .rateLimited(resetAt: nil),
+            .invitationLimitReached, .nonFastForward, .fileTooLarge(path: "a.md", bytes: 2_000_000),
+            .invalidPath("a"), .invalidJoinLink, .deviceFlowExpired, .deviceFlowDenied,
+            .cancelled, .offline, .noMaterializedParentDirectory,
+            .networkError("Connection failed"), .unexpectedResponse(500, "Server error"),
+        ]
+        for err in errors {
+            assertNoLegacySpaceNoun(try XCTUnwrap(err.errorDescription), context: "SharedSpaceError.\(err)")
+        }
+    }
+
+    @MainActor
+    func testSharedFolderCannotBeDeletedAndLeaveStopSharingNeverDeleteRepository() async throws {
+        // 1. Source-level UI guard: shared folder context menu & hover button NEVER show Delete Folder
+        let viewsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD/Views")
+        let foldersViewSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(
+            foldersViewSource.contains("if !isSharedVisible && canDelete"),
+            "Trash hover delete button must be disabled for shared folders"
+        )
+        XCTAssertTrue(
+            foldersViewSource.contains("return shared.role == .owner ? .stopSharing : .leaveFolder"),
+            "LibraryFolderDestructiveAction must resolve shared folders strictly to .stopSharing (owner) or .leaveFolder (member)"
+        )
+        if let ctxRange = foldersViewSource.range(of: "if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {"),
+           let elseRange = foldersViewSource.range(of: "} else {", range: ctxRange.upperBound..<foldersViewSource.endIndex) {
+            let sharedMenuBlock = String(foldersViewSource[ctxRange.upperBound..<elseRange.lowerBound])
+            XCTAssertFalse(
+                sharedMenuBlock.contains("l10n[.deleteFolder]"),
+                "Shared folder context menu MUST NEVER render Delete Folder button"
+            )
+            XCTAssertTrue(sharedMenuBlock.contains("case .stopSharing:"), "Owner shared folder menu must handle .stopSharing")
+            XCTAssertTrue(sharedMenuBlock.contains("case .leaveFolder:"), "Member shared folder menu must handle .leaveFolder")
+            XCTAssertTrue(sharedMenuBlock.contains("case .deleteFolder:\n                        EmptyView()"), "Shared folder menu must render EmptyView for .deleteFolder")
+            XCTAssertTrue(sharedMenuBlock.contains("l10n[.useWithAI]"), "Shared folder menu must group AI actions under Use with AI")
+        } else {
+            XCTFail("Could not inspect shared folder contextMenu branch in LibraryFoldersColumnView.swift")
+        }
+
+        let notesViewSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("LibraryNotesColumnView.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(notesViewSource.contains("l10n[.useWithAI]"), "Note context menu must include Use with AI submenu (§4.5)")
+        XCTAssertTrue(notesViewSource.contains("l10n[.sendCopy]"), "Note context menu must include Send a Copy submenu (§4.5)")
+
+        // 2. Store-level protection + member Leave Folder (best-effort self-removal, NEVER calls DELETE /repos/{o}/{r})
+        let memberRemovedSelf = LockedBox(false)
+        let repoDeleteAttempted = LockedBox(false)
+        let (initialMemberStore, _, memberSessionID, _) = try makeMockStore(
+            subDirectory: "ux1-leave-folder",
+            account: GitHubAccountSession(login: "medstudent", name: "Student", avatarURL: nil, scopes: ["repo"], isPublicOnly: false)
+        ) { req in
+            if req.method == "DELETE" && req.url.path == "/repos/Akifulutas/phys" {
+                repoDeleteAttempted.withLock { $0 = true }
+                XCTFail("Leave Folder MUST NEVER delete a repository on GitHub")
+            }
+            switch (req.method, req.url.path) {
+            case ("GET", "/user"):
+                return mockJSONResponse(url: req.url, json: ["login": "medstudent", "name": "Student"])
+            case ("DELETE", "/repos/Akifulutas/phys/collaborators/medstudent"):
+                memberRemovedSelf.withLock { $0 = true }
+                return mockEmptyResponse(url: req.url, status: 204)
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(memberSessionID) }
+
+        var memberStore = initialMemberStore
+        _ = memberStore.createFolder(name: "Notes")
+        let shared = memberStore.createFolder(name: "Physiology")
+        _ = memberStore.createNote(in: shared.id, title: "Cardiac Cycle", content: "# Cardiac Cycle\nNotes")
+        memberStore = try attachSharedSpaceMetadata(
+            store: memberStore,
+            folderId: shared.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "phys", role: .editor, visibility: .private)
+        )
+
+        // Delete protection MUST refuse deleting shared folders
+        XCTAssertFalse(memberStore.canDeleteFolder(shared.id), "Shared folders must never be deletable via deleteFolder")
+        XCTAssertFalse(memberStore.deleteFolder(shared.id))
+        XCTAssertTrue(memberStore.index.folders.contains(where: { $0.id == shared.id }))
+
+        // Leave Folder succeeds cleanly, removes local copy, never deletes remote repo
+        let didLeave = try await memberStore.leaveSharedFolder(folderId: shared.id)
+        XCTAssertTrue(didLeave)
+        XCTAssertTrue(memberRemovedSelf.current)
+        XCTAssertFalse(repoDeleteAttempted.current)
+        XCTAssertFalse(memberStore.index.folders.contains(where: { $0.id == shared.id }))
+        XCTAssertTrue(memberStore.index.folders.contains(where: { $0.name == "Notes" }))
+
+        // 3. Owner Stop Sharing (sets private, removes collaborators & invites, keeps owner & local notes, NEVER deletes repo)
+        let patchedPrivate = LockedBox(false)
+        let removedCollab = LockedBox<[String]>([])
+        let cancelledInvites = LockedBox<[Int]>([])
+        let ownerRepoDeleteAttempted = LockedBox(false)
+        let (initialOwnerStore, _, ownerSessionID, _) = try makeMockStore(subDirectory: "ux1-stop-sharing") { req in
+            if req.method == "DELETE" && req.url.path == "/repos/Akifulutas/phys" {
+                ownerRepoDeleteAttempted.withLock { $0 = true }
+                XCTFail("Stop Sharing MUST NEVER delete a repository on GitHub")
+            }
+            switch (req.method, req.url.path) {
+            case ("PATCH", "/repos/Akifulutas/phys"):
+                if req.jsonObject()?["private"] as? Bool == true {
+                    patchedPrivate.withLock { $0 = true }
+                }
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 100,
+                    "name": "phys",
+                    "full_name": "Akifulutas/phys",
+                    "owner": ["login": "Akifulutas"],
+                    "private": true,
+                    "default_branch": "main",
+                    "permissions": ["admin": true, "maintain": true, "push": true, "pull": true],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/collaborators"):
+                return mockJSONResponse(url: req.url, json: [
+                    ["id": 1, "login": "Akifulutas", "permissions": ["admin": true, "push": true, "pull": true]],
+                    ["id": 2, "login": "ali", "permissions": ["admin": false, "push": true, "pull": true]],
+                ])
+            case ("GET", "/repos/Akifulutas/phys/invitations"):
+                return mockJSONResponse(url: req.url, json: [
+                    ["id": 808, "invitee": ["id": 3, "login": "zeynep"], "created_at": "2026-12-02T05:00:00Z"],
+                ])
+            case ("DELETE", "/repos/Akifulutas/phys/collaborators/ali"):
+                removedCollab.withLock { $0.append("ali") }
+                return mockEmptyResponse(url: req.url, status: 204)
+            case ("DELETE", "/repos/Akifulutas/phys/invitations/808"):
+                cancelledInvites.withLock { $0.append(808) }
+                return mockEmptyResponse(url: req.url, status: 204)
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(ownerSessionID) }
+
+        var ownerStore = initialOwnerStore
+        let ownerFolder = ownerStore.createFolder(name: "Physiology")
+        let ownerNote = ownerStore.createNote(in: ownerFolder.id, title: "Cardiac Cycle", content: "# Cardiac\nKeep safe.")
+        ownerStore = try attachSharedSpaceMetadata(
+            store: ownerStore,
+            folderId: ownerFolder.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "phys", role: .owner, visibility: .public),
+            noteId: ownerNote.id,
+            remote: SharedNoteRemote(path: "cardiac.md", baseBlobSha: "abc123")
+        )
+
+        let stopped = try await ownerStore.stopSharingFolder(folderId: ownerFolder.id)
+        XCTAssertTrue(stopped)
+        XCTAssertTrue(patchedPrivate.current)
+        XCTAssertEqual(removedCollab.current, ["ali"])
+        XCTAssertEqual(cancelledInvites.current, [808])
+        XCTAssertFalse(ownerRepoDeleteAttempted.current)
+        XCTAssertEqual(ownerStore.sharedSpace(forFolderId: ownerFolder.id)?.visibility, .private)
+        XCTAssertEqual(ownerStore.contentForNote(id: ownerNote.id), "# Cardiac\nKeep safe.")
+
+        // 4. Keep as local copy makes zero network calls and detaches metadata cleanly
+        let countBeforeDetach = MockSharedSpacesURLProtocol.recordedRequests(for: ownerSessionID).count
+        XCTAssertTrue(ownerStore.keepSharedFolderAsLocalCopy(folderId: ownerFolder.id))
+        XCTAssertEqual(MockSharedSpacesURLProtocol.recordedRequests(for: ownerSessionID).count, countBeforeDetach)
+        XCTAssertNil(ownerStore.sharedSpace(forFolderId: ownerFolder.id))
+        XCTAssertNil(ownerStore.index.notes.first(where: { $0.id == ownerNote.id })?.remote)
+        XCTAssertEqual(ownerStore.contentForNote(id: ownerNote.id), "# Cardiac\nKeep safe.")
+    }
+
+    @MainActor
+    func testUX1MenuBarSpecShortcutsAndGettingStartedGuide() throws {
+        // 1. All 19 macOS menu bar items (§4.6) present and localized across EN / TR / DE
+        XCTAssertEqual(ClarityAppMenuItem.allCases.count, 19)
+        for item in ClarityAppMenuItem.allCases {
+            for lang in AppLanguage.allCases {
+                let title = ClarityAppMenuSpec.title(item, language: lang)
+                XCTAssertFalse(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        XCTAssertEqual(ClarityAppMenuSpec.title(.newSharedFolder, language: .english), "New Shared Folder…")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.openInviteLink, language: .english), "Open Invite Link…")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.sendCopyMenu, language: .english), "Send a Copy")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.versionHistory, language: .english), "Version History…")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.findInNote, language: .english), "Find in Note")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.searchAllNotes, language: .english), "Search All Notes")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.showChanges, language: .english), "Show Changes")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.gettingStartedGuide, language: .english), "Getting started with shared folders")
+
+        // 2. Canonical shortcuts (§4.7) aligned with Apple Notes
+        let byItem = Dictionary(uniqueKeysWithValues: ClarityAppMenuSpec.shortcuts.map { ($0.item, $0) })
+        XCTAssertEqual(byItem[.newNote]?.primary, "⌘N")
+        XCTAssertEqual(byItem[.newFolder]?.primary, "⇧⌘N")
+        XCTAssertEqual(byItem[.findInNote]?.primary, "⌘F")
+        XCTAssertEqual(byItem[.findInNote]?.aliases, ["⇧⌘F"])
+        XCTAssertEqual(byItem[.searchAllNotes]?.primary, "⌥⌘F")
+        XCTAssertEqual(byItem[.readerSplit]?.primary, "⌘E")
+        XCTAssertEqual(byItem[.contents]?.primary, "⇧⌘O")
+        XCTAssertEqual(byItem[.versionHistory]?.primary, "⌥⇧⌘H")
+        XCTAssertEqual(byItem[.showSidebar]?.primary, "⌘\\")
+
+        // 3. Verify QuickMDApp.swift wires all new UX-1 menu commands, FocusedValues & shortcuts
+        let appFileURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD/QuickMDApp.swift")
+        let appSource = try String(contentsOf: appFileURL, encoding: .utf8)
+        for symbol in [
+            "newSharedFolderAction",
+            "openInviteLinkAction",
+            "shareFolderAction",
+            "versionHistoryAction",
+            "searchAllNotesAction",
+            "showChangesAction",
+            "openGettingStartedGuideAction",
+            "sendCopyMarkdownAction",
+            "sendCopyPDFAction",
+            "sendCopySuggestionFileAction",
+            "toggleReaderSplitAction",
+        ] {
+            XCTAssertTrue(appSource.contains(symbol), "QuickMDApp.swift must expose FocusedValue '\(symbol)'")
+        }
+        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"f\", modifiers: .command)"), "⌘F Find in Note binding required")
+        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"f\", modifiers: [.command, .option])"), "⌥⌘F Search All Notes binding required")
+        XCTAssertTrue(
+            appSource.contains(".keyboardShortcut(\"h\", modifiers: [.command, .option, .shift])")
+                || appSource.contains(".keyboardShortcut(\"h\", modifiers: [.command, .shift, .option])"),
+            "⌥⇧⌘H Version History binding required"
+        )
+        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"n\", modifiers: [.command, .shift])"), "⇧⌘N New Folder binding required")
+        XCTAssertTrue(appSource.contains(".keyboardShortcut(\"o\", modifiers: [.command, .shift])"), "⇧⌘O Contents binding required")
+
+        // 4. Built-in Getting Started guide note (§4.6, §7.4): created on demand in Reader mode, deduplicated & localized
+        let store = LibraryStore(rootURL: tempRoot.appendingPathComponent("ux1-guide", isDirectory: true))
+        defer { store.flushPendingSaves() }
+        XCTAssertTrue(store.isEmptyWorkspace, "Guide note must NEVER be auto-inserted on boot")
+
+        let enGuide = store.openGettingStartedGuide(language: .english)
+        XCTAssertEqual(enGuide.title, "Getting started with shared folders")
+        XCTAssertEqual(store.index.ui.editorLayout, .readerOnly)
+        XCTAssertEqual(store.index.notes.count, 1)
+
+        // Calling again in Turkish updates/reuses the same note instead of creating duplicates
+        let trGuide = store.openGettingStartedGuide(language: .turkish)
+        XCTAssertEqual(trGuide.id, enGuide.id)
+        XCTAssertEqual(trGuide.title, "Paylaşılan klasörlere başlarken")
+        XCTAssertEqual(store.index.notes.count, 1)
+
+        let deGuide = store.openGettingStartedGuide(language: .german)
+        XCTAssertEqual(deGuide.id, enGuide.id)
+        XCTAssertEqual(deGuide.title, "Erste Schritte mit geteilten Ordnern")
+        XCTAssertEqual(store.index.notes.count, 1)
+
+        // 5. SpaceAIPack.estimatedWords helper (§5.10)
+        let pack = SpaceSyncEngine.buildCopyForAIPack(
+            spaceName: "Physiology",
+            agentsMd: "# AGENTS",
+            indexMd: "# INDEX",
+            notes: [("a.md", "One two three four five six seven eight.")]
+        )
+        XCTAssertGreaterThan(pack.estimatedWords, 0)
     }
 
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)

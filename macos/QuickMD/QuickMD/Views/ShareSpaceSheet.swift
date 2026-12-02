@@ -106,7 +106,7 @@ struct ShareSpaceSheet: View {
                     Image(systemName: "person.2")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(palette.folderBlue)
-                    Text(l10n[.shareSpaceTitle])
+                    Text(l10n.shareDialogTitle(for: folder.name))
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                 }
@@ -1723,7 +1723,7 @@ struct CopyForAISheet: View {
                         Text("·")
                             .foregroundStyle(palette.textMuted)
 
-                        Text(l10n.approxTokens(pack.estimatedTokens))
+                        Text(l10n.approxWordsOfContext(pack.estimatedWords))
                             .font(.system(size: 12, weight: .semibold).monospacedDigit())
                             .foregroundStyle(pack.exceedsRecommendedLimit ? Color.orange : palette.accentText)
                             .padding(.horizontal, 8)
@@ -1809,7 +1809,7 @@ struct CopyForAISheet: View {
     private func savePackToDisk(_ markdown: String) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        let stem = NoteTextUtilities.sanitizeFileNameComponent(folder?.name ?? "space", fallback: "space")
+        let stem = NoteTextUtilities.sanitizeFileNameComponent(folder?.name ?? "folder", fallback: "folder")
         panel.nameFieldStringValue = "\(stem)-ai-context.md"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }

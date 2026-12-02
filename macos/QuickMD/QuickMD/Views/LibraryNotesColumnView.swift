@@ -23,9 +23,15 @@ struct LibraryNotesColumnView: View {
     let onMoveNoteStep: (String, Int) -> Void
     let onDeleteNote: (String) -> Void
     let onRevealNoteInFinder: (LibraryNote) -> Void
+    var focusSearchTrigger: Int = 0
     var onOpenVersionHistory: ((LibraryNote) -> Void)? = nil
     var onCopyLinkToNote: ((LibraryNote) -> Void)? = nil
     var onCopyNoteForAI: ((LibraryNote) -> Void)? = nil
+    var onPromptsForFolder: ((String) -> [SpacePromptTemplate])? = nil
+    var onCopyPrompt: ((SpacePromptTemplate) -> Void)? = nil
+    var onPasteAIOutputInFolder: ((String) -> Void)? = nil
+    var onSendCopyMarkdown: ((LibraryNote) -> Void)? = nil
+    var onSendCopyPDF: ((LibraryNote) -> Void)? = nil
     var onExportSuggestionFile: ((LibraryNote) -> Void)? = nil
     var onCompareConflict: ((LibraryNote) -> Void)? = nil
 
@@ -123,9 +129,16 @@ struct LibraryNotesColumnView: View {
                                             onDeleteNote(note.id)
                                         },
                                         isInSharedSpace: SharedSpacesFeatureGate.isActive && (foldersById[note.folderId]?.isSharedSpace == true),
+                                        prompts: (SharedSpacesFeatureGate.isActive && foldersById[note.folderId]?.isSharedSpace == true)
+                                            ? (onPromptsForFolder?(note.folderId) ?? [])
+                                            : [],
                                         onOpenVersionHistory: onOpenVersionHistory.map { cb in { cb(note) } },
                                         onCopyLinkToNote: onCopyLinkToNote.map { cb in { cb(note) } },
                                         onCopyNoteForAI: onCopyNoteForAI.map { cb in { cb(note) } },
+                                        onCopyPrompt: onCopyPrompt,
+                                        onPasteAIOutput: onPasteAIOutputInFolder.map { cb in { cb(note.folderId) } },
+                                        onSendCopyMarkdown: onSendCopyMarkdown.map { cb in { cb(note) } },
+                                        onSendCopyPDF: onSendCopyPDF.map { cb in { cb(note) } },
                                         onExportSuggestionFile: onExportSuggestionFile.map { cb in { cb(note) } },
                                         onCompareConflict: onCompareConflict.map { cb in { cb(note) } }
                                     )
@@ -155,6 +168,12 @@ struct LibraryNotesColumnView: View {
         .onChange(of: isListSearchFocused) { focused in
             if focused {
                 renamingNoteId = nil
+            }
+        }
+        .onChange(of: focusSearchTrigger) { _ in
+            renamingNoteId = nil
+            DispatchQueue.main.async {
+                isListSearchFocused = true
             }
         }
         .onChange(of: searchQuery) { _ in
@@ -250,9 +269,14 @@ private struct NoteCardRowView: View {
     let onRevealInFinder: () -> Void
     let onDelete: () -> Void
     let isInSharedSpace: Bool
+    let prompts: [SpacePromptTemplate]
     let onOpenVersionHistory: (() -> Void)?
     let onCopyLinkToNote: (() -> Void)?
     let onCopyNoteForAI: (() -> Void)?
+    let onCopyPrompt: ((SpacePromptTemplate) -> Void)?
+    let onPasteAIOutput: (() -> Void)?
+    let onSendCopyMarkdown: (() -> Void)?
+    let onSendCopyPDF: (() -> Void)?
     let onExportSuggestionFile: (() -> Void)?
     let onCompareConflict: (() -> Void)?
 
@@ -459,34 +483,82 @@ private struct NoteCardRowView: View {
             )
         )
         .contextMenu {
-            Button(l10n[.rename], action: onBeginRename)
-            Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
-            if allowReorder {
-                Button(l10n[.moveUp]) { onMoveStep(-1) }
-                Button(l10n[.moveDown]) { onMoveStep(1) }
-            }
             if isInSharedSpace {
-                Divider()
+                // §4.5 Note in shared folder: frequent first, destructive last
                 if note.isConflictNote, let onCompareConflict {
                     Button(l10n[.twoVersionsCompare], action: onCompareConflict)
-                }
-                if let onOpenVersionHistory {
-                    Button(l10n[.versionHistory], action: onOpenVersionHistory)
                 }
                 if let onCopyLinkToNote {
                     Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
                 }
-                if let onCopyNoteForAI {
-                    Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                if let onOpenVersionHistory {
+                    Button(l10n[.versionHistory], action: onOpenVersionHistory)
                 }
-                if let onExportSuggestionFile {
-                    Button(l10n[.exportSuggestionFile], action: onExportSuggestionFile)
+
+                Menu(l10n[.useWithAI]) {
+                    if let onCopyNoteForAI {
+                        Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                    }
+                    if !prompts.isEmpty, let onCopyPrompt {
+                        Menu(l10n[.promptsMenu]) {
+                            ForEach(prompts) { prompt in
+                                Button(l10n.spacePromptDisplayName(fileName: prompt.name)) {
+                                    onCopyPrompt(prompt)
+                                }
+                            }
+                        }
+                    }
+                    if let onPasteAIOutput {
+                        Button(l10n[.pasteAIOutputAsNote], action: onPasteAIOutput)
+                    }
                 }
+
+                Menu(l10n[.sendCopy]) {
+                    if let onSendCopyMarkdown {
+                        Button(l10n[.markdownFile], action: onSendCopyMarkdown)
+                    }
+                    if let onSendCopyPDF {
+                        Button(l10n[.pdfFile], action: onSendCopyPDF)
+                    }
+                    if let onExportSuggestionFile {
+                        Button(l10n[.suggestionFileForNoAccount], action: onExportSuggestionFile)
+                    }
+                }
+
+                Divider()
+                Button(l10n[.rename], action: onBeginRename)
+                Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
+                if allowReorder {
+                    Button(l10n[.moveUp]) { onMoveStep(-1) }
+                    Button(l10n[.moveDown]) { onMoveStep(1) }
+                }
+                Button(l10n[.revealInFinder], action: onRevealInFinder)
+                Divider()
+                Button(note.isExternalFile ? l10n[.unlinkFromLibrary] : l10n[.deleteNote], role: .destructive, action: onDelete)
+            } else {
+                // §4.5 Note in local folder: existing items + Send a Copy ▸, destructive last
+                Button(l10n[.rename], action: onBeginRename)
+                Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
+                if allowReorder {
+                    Button(l10n[.moveUp]) { onMoveStep(-1) }
+                    Button(l10n[.moveDown]) { onMoveStep(1) }
+                }
+                if onSendCopyMarkdown != nil || onSendCopyPDF != nil {
+                    Divider()
+                    Menu(l10n[.sendCopy]) {
+                        if let onSendCopyMarkdown {
+                            Button(l10n[.markdownFile], action: onSendCopyMarkdown)
+                        }
+                        if let onSendCopyPDF {
+                            Button(l10n[.pdfFile], action: onSendCopyPDF)
+                        }
+                    }
+                }
+                Divider()
+                Button(l10n[.revealInFinder], action: onRevealInFinder)
+                Divider()
+                Button(note.isExternalFile ? l10n[.unlinkFromLibrary] : l10n[.deleteNote], role: .destructive, action: onDelete)
             }
-            Divider()
-            Button(l10n[.revealInFinder], action: onRevealInFinder)
-            Divider()
-            Button(note.isExternalFile ? l10n[.unlinkFromLibrary] : l10n[.deleteNote], role: .destructive, action: onDelete)
         }
     }
 

@@ -595,6 +595,11 @@ struct SpaceAIPack: Equatable, Sendable {
     let estimatedTokens: Int
     let exceedsRecommendedLimit: Bool
     let includedNoteCount: Int
+
+    /// Plain-language word estimate for UI display (§5.10: "≈ 12,000 words of context").
+    var estimatedWords: Int {
+        max(1, markdown.split { $0.isWhitespace || $0.isNewline }.count)
+    }
 }
 
 struct ParsedAINoteDraft: Equatable, Sendable {
@@ -1406,13 +1411,13 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
         let lower = trimmed.lowercased()
 
         if lower.contains("merge") || lower.contains("pull request") || lower.contains("not mergeable") {
-            return "This suggestion is out of date with the latest version of the space."
+            return "This suggestion is out of date with the latest version of the folder."
         }
         if lower.contains("reference") || lower.contains("fast forward") || lower.contains("fast-forward") || lower.contains("conflict") {
-            return "Someone else updated this space at the same time. Please sync and try again."
+            return "Someone else updated this folder at the same time. Please sync and try again."
         }
         if lower.contains("already exists") {
-            return "A space with that name already exists."
+            return "A shared folder with that name already exists."
         }
 
         let forbiddenJargonPattern = #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|branch|branches|merge|merges|merged|pr|prs|fork|forks|forked|repo|repos|repository|repositories|sha|sha1|ref|refs|blob|tree)\b"#
@@ -1425,7 +1430,7 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .featureDisabled:
-            return "Shared Spaces is not enabled."
+            return "Shared folders are not enabled."
         case .notConfigured:
             return "GitHub sign-in is not configured in this build."
         case .notSignedIn:
@@ -1435,44 +1440,183 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
         case .forbidden(let detail):
             return Self.sanitizeUserFacingDetail(
                 detail,
-                fallback: "You do not have permission to perform this action in this space."
+                fallback: "You do not have permission to perform this action in this folder."
             )
         case .notFound(let detail):
             return Self.sanitizeUserFacingDetail(
                 detail,
-                fallback: "This space could not be found or is private."
+                fallback: "This shared folder could not be found or is private."
             )
         case .rateLimited(let resetAt):
             if let resetAt {
                 let mins = max(1, Int(ceil(resetAt.timeIntervalSinceNow / 60)))
-                return "Sync is temporarily slowed down. Try again in about \(mins) min."
+                return "GitHub is busy. Sign in to load faster, or try again in about \(mins) min."
             }
-            return "Sync is temporarily slowed down. Sign in or try again in a few minutes."
+            return "GitHub is busy. Sign in to load faster, or try again in a few minutes."
         case .invitationLimitReached:
-            return "GitHub allows up to 50 invitations per day for a personal space. Please try again tomorrow."
+            return "You've invited many people today. GitHub allows 50 a day — try again tomorrow, or share the link and let people request access."
         case .nonFastForward:
-            return "Someone else updated this space at the same time. Syncing changes before retrying."
+            return "Someone else updated this folder at the same time. Syncing changes before retrying."
         case .fileTooLarge(let path, let bytes):
             let mb = String(format: "%.2f", Double(bytes) / 1_048_576.0)
             return "\(path) (\(mb) MB) exceeds the 1 MB per-note sync limit."
         case .invalidPath(let path):
             return "Unsupported note path: \(path)"
         case .invalidJoinLink:
-            return "Enter a valid ClarityPad space link or owner/name."
+            return "Enter a valid ClarityPad invite link or owner/name."
         case .deviceFlowExpired:
-            return "The sign-in code expired. Please request a new code."
+            return "The code expired. Please get a new code."
         case .deviceFlowDenied:
             return "Sign-in was cancelled on GitHub."
         case .cancelled:
             return "Operation cancelled."
         case .offline:
-            return "You appear to be offline. Changes are saved locally and will sync when you reconnect."
+            return "You're offline. Your changes are saved on this device and will sync later."
         case .noMaterializedParentDirectory:
-            return "Choose a folder where ClarityPad keeps your shared spaces."
+            return "ClarityPad needs to know where to keep shared folders on this Mac."
         case .networkError(let msg):
             return Self.sanitizeUserFacingDetail(msg, fallback: "Connection error. Please try again.")
         case .unexpectedResponse(let status, let msg):
             return Self.sanitizeUserFacingDetail(msg, fallback: "Sync request failed (status \(status)).")
         }
     }
+}
+
+// MARK: - macOS Menu Bar & Keyboard Shortcut Specification (§4.6, §4.7)
+
+/// Single source of truth for ClarityPad's macOS menu bar items (§4.6) and keyboard shortcuts (§4.7),
+/// shared between `QuickMDApp.swift` and `QuickMDTests` so EN/TR/DE copy and shortcut alignment stay
+/// verified without Git jargon or legacy "Space"/"Alan"/"Bereich" wording.
+enum ClarityAppMenuItem: String, CaseIterable, Sendable {
+    // File menu
+    case newNote
+    case newFolder
+    case newSharedFolder
+    case openInviteLink
+    case share
+    case sendCopyMenu
+    case sendCopyMarkdown
+    case sendCopyPDF
+    case sendCopySuggestionFile
+    case versionHistory
+    case exportMenu
+
+    // Edit menu
+    case findMenu
+    case findInNote
+    case searchAllNotes
+
+    // View menu
+    case readerSplit
+    case contents
+    case showSidebar
+    case showChanges
+
+    // Help menu
+    case gettingStartedGuide
+}
+
+struct ClarityAppShortcutSpec: Equatable, Sendable {
+    let item: ClarityAppMenuItem
+    let primary: String
+    let aliases: [String]
+}
+
+enum ClarityAppMenuSpec {
+
+    static func title(_ item: ClarityAppMenuItem, language: AppLanguage) -> String {
+        switch (item, language) {
+        // File
+        case (.newNote, .english): return "New Note"
+        case (.newNote, .turkish): return "Yeni Not"
+        case (.newNote, .german): return "Neue Notiz"
+
+        case (.newFolder, .english): return "New Folder"
+        case (.newFolder, .turkish): return "Yeni Klasör"
+        case (.newFolder, .german): return "Neuer Ordner"
+
+        case (.newSharedFolder, .english): return "New Shared Folder…"
+        case (.newSharedFolder, .turkish): return "Yeni Paylaşılan Klasör…"
+        case (.newSharedFolder, .german): return "Neuer geteilter Ordner…"
+
+        case (.openInviteLink, .english): return "Open Invite Link…"
+        case (.openInviteLink, .turkish): return "Davet Bağlantısını Aç…"
+        case (.openInviteLink, .german): return "Einladungslink öffnen…"
+
+        case (.share, .english): return "Share…"
+        case (.share, .turkish): return "Paylaş…"
+        case (.share, .german): return "Teilen…"
+
+        case (.sendCopyMenu, .english): return "Send a Copy"
+        case (.sendCopyMenu, .turkish): return "Kopya Gönder"
+        case (.sendCopyMenu, .german): return "Kopie senden"
+
+        case (.sendCopyMarkdown, .english): return "Markdown File…"
+        case (.sendCopyMarkdown, .turkish): return "Markdown Dosyası…"
+        case (.sendCopyMarkdown, .german): return "Markdown-Datei…"
+
+        case (.sendCopyPDF, .english): return "PDF…"
+        case (.sendCopyPDF, .turkish): return "PDF…"
+        case (.sendCopyPDF, .german): return "PDF…"
+
+        case (.sendCopySuggestionFile, .english): return "Suggestion File for Someone Without an Account…"
+        case (.sendCopySuggestionFile, .turkish): return "Hesabı Olmayan Biri İçin Öneri Dosyası…"
+        case (.sendCopySuggestionFile, .german): return "Vorschlagsdatei für jemanden ohne Konto…"
+
+        case (.versionHistory, .english): return "Version History…"
+        case (.versionHistory, .turkish): return "Sürüm Geçmişi…"
+        case (.versionHistory, .german): return "Versionsverlauf…"
+
+        case (.exportMenu, .english): return "Export"
+        case (.exportMenu, .turkish): return "Dışa Aktar"
+        case (.exportMenu, .german): return "Exportieren"
+
+        // Edit
+        case (.findMenu, .english): return "Find"
+        case (.findMenu, .turkish): return "Bul"
+        case (.findMenu, .german): return "Suchen"
+
+        case (.findInNote, .english): return "Find in Note"
+        case (.findInNote, .turkish): return "Notta Bul"
+        case (.findInNote, .german): return "In Notiz suchen"
+
+        case (.searchAllNotes, .english): return "Search All Notes"
+        case (.searchAllNotes, .turkish): return "Tüm Notlarda Ara"
+        case (.searchAllNotes, .german): return "Alle Notizen durchsuchen"
+
+        // View
+        case (.readerSplit, .english): return "Reader / Split"
+        case (.readerSplit, .turkish): return "Okuyucu / Bölünmüş"
+        case (.readerSplit, .german): return "Lesemodus / Geteilt"
+
+        case (.contents, .english): return "Contents"
+        case (.contents, .turkish): return "İçindekiler"
+        case (.contents, .german): return "Inhalt"
+
+        case (.showSidebar, .english): return "Show Sidebar"
+        case (.showSidebar, .turkish): return "Kenar Çubuğunu Göster"
+        case (.showSidebar, .german): return "Seitenleiste einblenden"
+
+        case (.showChanges, .english): return "Show Changes"
+        case (.showChanges, .turkish): return "Değişiklikleri Göster"
+        case (.showChanges, .german): return "Änderungen anzeigen"
+
+        // Help
+        case (.gettingStartedGuide, .english): return "Getting started with shared folders"
+        case (.gettingStartedGuide, .turkish): return "Paylaşılan klasörlere başlarken"
+        case (.gettingStartedGuide, .german): return "Erste Schritte mit geteilten Ordnern"
+        }
+    }
+
+    /// Canonical macOS keyboard shortcuts per §4.7 (aligned with Apple Notes where they collide).
+    static let shortcuts: [ClarityAppShortcutSpec] = [
+        ClarityAppShortcutSpec(item: .newNote, primary: "⌘N", aliases: []),
+        ClarityAppShortcutSpec(item: .newFolder, primary: "⇧⌘N", aliases: []),
+        ClarityAppShortcutSpec(item: .findInNote, primary: "⌘F", aliases: ["⇧⌘F"]),
+        ClarityAppShortcutSpec(item: .searchAllNotes, primary: "⌥⌘F", aliases: []),
+        ClarityAppShortcutSpec(item: .readerSplit, primary: "⌘E", aliases: []),
+        ClarityAppShortcutSpec(item: .contents, primary: "⇧⌘O", aliases: []),
+        ClarityAppShortcutSpec(item: .versionHistory, primary: "⌥⇧⌘H", aliases: []),
+        ClarityAppShortcutSpec(item: .showSidebar, primary: "⌘\\", aliases: []),
+    ]
 }

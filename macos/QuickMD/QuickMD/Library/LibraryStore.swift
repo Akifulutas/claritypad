@@ -1037,12 +1037,13 @@ final class LibraryStore: ObservableObject {
         return folder
     }
 
-    /// Protected default `"Notes"` folder and the sole remaining folder can never be deleted.
+    /// Protected default `"Notes"` folder, shared folders (§4.5 / §5.9), and the sole remaining folder can never be deleted.
     func canDeleteFolder(_ folderId: String) -> Bool {
         guard index.folders.count > 1,
               let folder = index.folders.first(where: { $0.id == folderId }) else {
             return false
         }
+        guard !folder.isSharedSpace else { return false }
         return folder.name != Self.defaultProtectedFolderName
     }
 
@@ -3057,7 +3058,7 @@ final class LibraryStore: ObservableObject {
             return
         }
         guard space.role == .owner else {
-            throw SharedSpaceError.forbidden("Only the space owner can change visibility.")
+            throw SharedSpaceError.forbidden("Only the owner can change folder access.")
         }
         let updated = try await spaceSyncEngine.client.updateRepositoryVisibility(
             owner: space.owner,
@@ -3066,6 +3067,239 @@ final class LibraryStore: ObservableObject {
         )
         index.folders[idx].sharedSpace?.visibility = updated.isPrivate ? .private : .public
         saveIndexAtomically()
+    }
+
+    // MARK: Shared Spaces — Leave, Stop Sharing & Local Copy (§4.5, §5.9, §8)
+
+    /// Removes a shared folder from this device without deleting anything remotely on GitHub (§5.9).
+    /// For non-owner members, optionally attempts best-effort self-removal from collaborators when signed in.
+    /// Never calls a repository delete endpoint.
+    @discardableResult
+    func leaveSharedFolder(folderId: String, removeSelfFromCollaborators: Bool = true) async throws -> Bool {
+        guard let initialIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[initialIdx].sharedSpace else {
+            return false
+        }
+
+        // Best-effort self-removal from collaborators (never for the owner, never deletes the repo).
+        if removeSelfFromCollaborators,
+           SharedSpacesFeatureGate.isActive,
+           spaceSyncEngine.auth.isSignedIn,
+           space.role != .owner {
+            var login = githubAccount?.login
+            if login == nil {
+                login = try? await spaceSyncEngine.client.fetchAuthenticatedUser().login
+            }
+            if let login,
+               !login.isEmpty,
+               login.caseInsensitiveCompare(space.owner) != .orderedSame,
+               (space.role == .editor || space.role == .reader) {
+                try? await spaceSyncEngine.client.removeCollaborator(
+                    owner: space.owner,
+                    repo: space.repo,
+                    username: login
+                )
+            }
+        }
+
+        // Re-lookup folder index after the await in case workspace mutated concurrently.
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              index.folders[folderIdx].isSharedSpace else {
+            return false
+        }
+
+        flushPendingSaves()
+
+        // Ensure at least one local folder remains even in a synthetic workspace.
+        if index.folders.count <= 1 {
+            _ = createFolder(name: Self.defaultProtectedFolderName)
+        }
+        guard let resolvedIdx = index.folders.firstIndex(where: { $0.id == folderId }) else {
+            return false
+        }
+
+        let folder = index.folders[resolvedIdx]
+        let removedNotes = index.notes.filter { $0.folderId == folderId }
+        for note in removedNotes {
+            evictCache(for: note.id)
+            dirtyContents.removeValue(forKey: note.id)
+            pendingContributorNoteIds.remove(note.id)
+            if !note.isExternalFile && !note.needsSaveLocation {
+                try? FileManager.default.removeItem(at: noteFileURL(for: note))
+            }
+        }
+        let dirURL = folderDirectoryURL(for: folder)
+        if let leftovers = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path), leftovers.isEmpty {
+            try? FileManager.default.removeItem(at: dirURL)
+        }
+
+        let wasActiveFolder = (index.activeFolderId == folderId)
+        let wasActiveNoteRemoved = index.activeNoteId.map { activeId in
+            removedNotes.contains(where: { $0.id == activeId })
+        } ?? false
+
+        index.notes.removeAll { $0.folderId == folderId }
+        index.folders.remove(at: resolvedIdx)
+        reindexFolders()
+
+        if wasActiveFolder {
+            let nextFolder = index.folders[min(resolvedIdx, max(0, index.folders.count - 1))]
+            index.activeFolderId = nextFolder.id
+            if let nextNote = index.notes
+                .filter({ $0.folderId == nextFolder.id })
+                .sorted(by: { $0.order < $1.order })
+                .first {
+                selectionSequence += 1
+                index.activeNoteId = nextNote.id
+                let loaded = readNoteContentSynchronously(id: nextNote.id)
+                activeContent = loaded
+                cacheContent(loaded, for: nextNote.id)
+            } else if wasActiveNoteRemoved || activeNote == nil {
+                selectMostRecentlyUpdatedNote(preservingSelectedFolder: true)
+            }
+        } else if wasActiveNoteRemoved || activeNote == nil {
+            selectMostRecentlyUpdatedNote(preservingSelectedFolder: index.ui.sidebarView == .folder)
+        }
+
+        stopWatcher(forFolderId: folderId)
+        spacePushTasks.removeValue(forKey: folderId)?.cancel()
+        pendingDeletedRemotePaths.removeValue(forKey: folderId)
+        spaceExternalChanges.removeValue(forKey: folderId)
+        spaceSuggestions.removeValue(forKey: folderId)
+        spaceCollaborators.removeValue(forKey: folderId)
+        cachedSpaceSystemFiles.removeValue(forKey: folderId)
+        pruneUnusedBaseCacheEntries()
+        saveState = .idle
+        saveIndexAtomically()
+        return true
+    }
+
+    /// Owner action (§5.9): sets the folder private, removes all collaborators, and cancels all
+    /// pending invitations. Notes stay in the owner's GitHub account and on this device.
+    /// Never calls a repository delete endpoint.
+    @discardableResult
+    func stopSharingFolder(folderId: String, detachLocalCopy: Bool = false) async throws -> Bool {
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[idx].sharedSpace else {
+            return false
+        }
+        guard space.role == .owner else {
+            throw SharedSpaceError.forbidden("Only the owner can stop sharing this folder.")
+        }
+
+        if space.visibility != .private {
+            let updated = try await spaceSyncEngine.client.updateRepositoryVisibility(
+                owner: space.owner,
+                repo: space.repo,
+                isPrivate: true
+            )
+            if let curIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
+                index.folders[curIdx].sharedSpace?.visibility = updated.isPrivate ? .private : .public
+            }
+        }
+
+        let people = try await spaceSyncEngine.listPeople(config: space)
+        for person in people {
+            let isOwner = person.role == .owner
+                || (!person.isPendingInvitation && person.login.caseInsensitiveCompare(space.owner) == .orderedSame)
+            guard !isOwner else { continue }
+            try await spaceSyncEngine.removePerson(config: space, collaborator: person)
+        }
+
+        let remainingOwners = people.filter {
+            !$0.isPendingInvitation && ($0.role == .owner || $0.login.caseInsensitiveCompare(space.owner) == .orderedSame)
+        }
+        spaceCollaborators[folderId] = remainingOwners
+
+        if detachLocalCopy {
+            _ = keepSharedFolderAsLocalCopy(folderId: folderId)
+        } else {
+            if let curIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
+                index.folders[curIdx].sharedSpace?.visibility = .private
+                index.folders[curIdx].sharedSpace?.lastErrorMessage = nil
+            }
+            saveIndexAtomically()
+        }
+        return true
+    }
+
+    /// Converts a shared folder into a normal local folder on this device (§8 "Keep as my folder").
+    /// Keeps all notes intact locally and performs zero network calls.
+    @discardableResult
+    func keepSharedFolderAsLocalCopy(folderId: String) -> Bool {
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              index.folders[folderIdx].sharedSpace != nil else {
+            return false
+        }
+
+        flushPendingSaves()
+        stopWatcher(forFolderId: folderId)
+        spacePushTasks.removeValue(forKey: folderId)?.cancel()
+        pendingDeletedRemotePaths.removeValue(forKey: folderId)
+        spaceExternalChanges.removeValue(forKey: folderId)
+        spaceSuggestions.removeValue(forKey: folderId)
+        spaceCollaborators.removeValue(forKey: folderId)
+        cachedSpaceSystemFiles.removeValue(forKey: folderId)
+
+        index.folders[folderIdx].sharedSpace = nil
+        index.folders[folderIdx].updatedAt = Date()
+
+        for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folderId {
+            index.notes[noteIdx].remote = nil
+            pendingContributorNoteIds.remove(index.notes[noteIdx].id)
+        }
+
+        pruneUnusedBaseCacheEntries()
+        saveIndexAtomically()
+        return true
+    }
+
+    /// Creates (or re-opens) the built-in Getting Started guide note (§4.6, §7.4) in a local folder
+    /// and opens it in Reader mode. Never auto-inserted on boot; created strictly on demand.
+    @discardableResult
+    func openGettingStartedGuide(language: AppLanguage? = nil) -> LibraryNote {
+        let lang = language ?? ClarityL10n.shared.language
+        let guide = SpaceTemplates.gettingStartedGuideMarkdown(language: lang)
+        let allGuideTitles = Set(AppLanguage.allCases.map {
+            SpaceTemplates.gettingStartedGuideMarkdown(language: $0).title.lowercased()
+        })
+        let localFolderIds = Set(localFolders.map(\.id))
+
+        if let existing = index.notes.first(where: {
+            localFolderIds.contains($0.folderId) && allGuideTitles.contains($0.title.lowercased())
+        }) {
+            if existing.title != guide.title {
+                _ = renameNote(existing.id, to: guide.title)
+            }
+            if contentForNote(id: existing.id) != guide.content {
+                replaceNoteContentThroughStore(noteId: existing.id, newContent: guide.content)
+            }
+            index.ui.sidebarView = .folder
+            index.activeFolderId = existing.folderId
+            selectNote(existing.id)
+            setEditorLayout(.readerOnly)
+            saveIndexAtomically()
+            return index.notes.first(where: { $0.id == existing.id }) ?? existing
+        }
+
+        let targetFolderId = index.folders.first(where: { $0.name == Self.defaultProtectedFolderName && !$0.isSharedSpace })?.id
+            ?? localFolders.first?.id
+            ?? createFolder(name: Self.defaultProtectedFolderName).id
+
+        let created = createNote(
+            in: targetFolderId,
+            title: guide.title,
+            content: guide.content,
+            kind: .markdownFile,
+            titleManual: true,
+            select: true,
+            promptForSaveOnLeave: false
+        )
+        index.ui.sidebarView = .folder
+        index.activeFolderId = targetFolderId
+        setEditorLayout(.readerOnly)
+        saveIndexAtomically()
+        return created
     }
 
     // MARK: Shared Spaces — Conflict Resolution (§6.4)
@@ -3289,7 +3523,7 @@ final class LibraryStore: ObservableObject {
         guard let note = index.notes.first(where: { $0.id == noteId }),
               let path = note.remote?.path,
               let space = sharedSpace(forFolderId: note.folderId) else {
-            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+            throw SharedSpaceError.notFound("Note is not part of a shared folder.")
         }
         return try await spaceSyncEngine.fetchVersionContent(config: space, path: path, commitSha: commitSha)
     }
@@ -3297,7 +3531,7 @@ final class LibraryStore: ObservableObject {
     func restoreNoteVersion(noteId: String, commitSha: String) async throws {
         guard let note = index.notes.first(where: { $0.id == noteId }),
               let space = sharedSpace(forFolderId: note.folderId) else {
-            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+            throw SharedSpaceError.notFound("Note is not part of a shared folder.")
         }
         let restoredText = try await fetchNoteVersion(noteId: noteId, commitSha: commitSha)
         suppressSpacePushScheduling = true
@@ -3346,7 +3580,7 @@ final class LibraryStore: ObservableObject {
         guard let note = index.notes.first(where: { $0.id == noteId }),
               let path = note.remote?.path,
               let space = sharedSpace(forFolderId: note.folderId) else {
-            throw SharedSpaceError.notFound("Note is not part of a shared space.")
+            throw SharedSpaceError.notFound("Note is not part of a shared folder.")
         }
         if githubAccount == nil {
             await refreshGitHubAccountIfSignedIn()

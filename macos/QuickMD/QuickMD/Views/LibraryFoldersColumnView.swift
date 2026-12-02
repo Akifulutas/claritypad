@@ -4,6 +4,29 @@ import UniformTypeIdentifiers
 
 // MARK: - Column 1: Apple Notes Folders Rail
 
+/// Pure policy helper describing §4.5 folder context menu destructive actions
+/// so UI and tests share a single source of truth (shared folders NEVER offer "Delete Folder").
+enum LibraryFolderDestructiveAction: Equatable, Sendable {
+    case deleteFolder
+    case leaveFolder
+    case stopSharing
+
+    static func resolve(for folder: LibraryFolder, canDeleteLocal: Bool) -> LibraryFolderDestructiveAction? {
+        if let shared = folder.sharedSpace {
+            return shared.role == .owner ? .stopSharing : .leaveFolder
+        }
+        return canDeleteLocal ? .deleteFolder : nil
+    }
+
+    func title(using l10n: ClarityL10n) -> String {
+        switch self {
+        case .deleteFolder: return l10n[.deleteFolder]
+        case .leaveFolder: return l10n[.leaveFolder]
+        case .stopSharing: return l10n[.stopSharing]
+        }
+    }
+}
+
 struct LibraryFoldersColumnView: View {
     let folders: [LibraryFolder]
     let folderCounts: [String: Int]
@@ -19,14 +42,21 @@ struct LibraryFoldersColumnView: View {
     let onDeleteFolder: (String) -> Void
     let onMoveNoteToFolder: (String, String) -> Void
     var syncingFolderIds: Set<String> = []
+    var openSuggestionCounts: [String: Int] = [:]
+    var onCreateNoteInFolder: ((String) -> Void)? = nil
     var onShareFolderAsSpace: ((String) -> Void)? = nil
     var onManageSpace: ((String) -> Void)? = nil
+    var onReviewSuggestions: ((String) -> Void)? = nil
     var onSyncSpace: ((String) -> Void)? = nil
     var onCopySpaceLink: ((String) -> Void)? = nil
     var onCopySpaceForAI: ((String) -> Void)? = nil
     var onCopySpaceFolderPath: ((String) -> Void)? = nil
+    var onPasteAIOutputInFolder: ((String) -> Void)? = nil
+    var onRevealSpaceInFinder: ((String) -> Void)? = nil
     var onPromptsForSpace: ((String) -> [SpacePromptTemplate])? = nil
     var onCopyPrompt: ((SpacePromptTemplate) -> Void)? = nil
+    var onLeaveSharedFolder: ((String) -> Void)? = nil
+    var onStopSharingFolder: ((String) -> Void)? = nil
     var onJoinSpace: (() -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
@@ -40,7 +70,9 @@ struct LibraryFoldersColumnView: View {
 
     private var sharedFolders: [LibraryFolder] {
         guard SharedSpacesFeatureGate.isActive else { return [] }
-        return folders.filter { $0.isSharedSpace }
+        return folders
+            .filter { $0.isSharedSpace }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     var body: some View {
@@ -71,7 +103,7 @@ struct LibraryFoldersColumnView: View {
 
                     if SharedSpacesFeatureGate.isActive && !sharedFolders.isEmpty {
                         HStack {
-                            Text(l10n[.sharedHeader])
+                            Text(l10n.uppercased(l10n[.sharedHeader]))
                                 .font(.system(size: 10, weight: .semibold))
                                 .tracking(0.6)
                                 .foregroundStyle(palette.textMuted)
@@ -121,6 +153,7 @@ struct LibraryFoldersColumnView: View {
         FolderRowView(
             folder: folder,
             count: folderCounts[folder.id, default: 0],
+            openSuggestionsCount: openSuggestionCounts[folder.id, default: 0],
             isSelected: !isAllView && activeFolderId == folder.id,
             canDelete: canDeleteFolder(folder.id),
             isRenaming: renamingFolderId == folder.id,
@@ -146,16 +179,22 @@ struct LibraryFoldersColumnView: View {
             onDropNoteId: { noteId in
                 onMoveNoteToFolder(noteId, folder.id)
             },
+            onCreateNote: onCreateNoteInFolder.map { cb in { cb(folder.id) } },
             onShareAsSpace: onShareFolderAsSpace.map { cb in { cb(folder.id) } },
             onManageSpace: onManageSpace.map { cb in { cb(folder.id) } },
+            onReviewSuggestions: onReviewSuggestions.map { cb in { cb(folder.id) } },
             onSyncSpace: onSyncSpace.map { cb in { cb(folder.id) } },
             onCopySpaceLink: onCopySpaceLink.map { cb in { cb(folder.id) } },
             onCopySpaceForAI: onCopySpaceForAI.map { cb in { cb(folder.id) } },
             onCopySpaceFolderPath: onCopySpaceFolderPath.map { cb in { cb(folder.id) } },
+            onPasteAIOutput: onPasteAIOutputInFolder.map { cb in { cb(folder.id) } },
+            onRevealInFinder: onRevealSpaceInFinder.map { cb in { cb(folder.id) } },
             prompts: (SharedSpacesFeatureGate.isActive && folder.isSharedSpace)
                 ? (onPromptsForSpace?(folder.id) ?? [])
                 : [],
-            onCopyPrompt: onCopyPrompt
+            onCopyPrompt: onCopyPrompt,
+            onLeaveSharedFolder: onLeaveSharedFolder.map { cb in { cb(folder.id) } },
+            onStopSharingFolder: onStopSharingFolder.map { cb in { cb(folder.id) } }
         )
     }
 }
@@ -208,6 +247,7 @@ private struct AllNotesRowView: View {
 private struct FolderRowView: View {
     let folder: LibraryFolder
     let count: Int
+    let openSuggestionsCount: Int
     let isSelected: Bool
     let canDelete: Bool
     let isRenaming: Bool
@@ -220,14 +260,20 @@ private struct FolderRowView: View {
     let onCancelRename: () -> Void
     let onDelete: () -> Void
     let onDropNoteId: (String) -> Void
+    let onCreateNote: (() -> Void)?
     let onShareAsSpace: (() -> Void)?
     let onManageSpace: (() -> Void)?
+    let onReviewSuggestions: (() -> Void)?
     let onSyncSpace: (() -> Void)?
     let onCopySpaceLink: (() -> Void)?
     let onCopySpaceForAI: (() -> Void)?
     let onCopySpaceFolderPath: (() -> Void)?
+    let onPasteAIOutput: (() -> Void)?
+    let onRevealInFinder: (() -> Void)?
     let prompts: [SpacePromptTemplate]
     let onCopyPrompt: ((SpacePromptTemplate) -> Void)?
+    let onLeaveSharedFolder: (() -> Void)?
+    let onStopSharingFolder: (() -> Void)?
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
@@ -279,9 +325,19 @@ private struct FolderRowView: View {
                         size: 6
                     )
                 }
+                if space.role.canAcceptSuggestions && openSuggestionsCount > 0 {
+                    Text("\(openSuggestionsCount)")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(palette.accent, in: Capsule())
+                        .help(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount))
+                }
             }
 
-            if canDelete && isHovered && !isRenaming {
+            // §4.5: Shared folders NEVER show Delete Folder (trash hover icon is local-only)
+            if !isSharedVisible && canDelete && isHovered && !isRenaming {
                 Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(.system(size: 11))
@@ -315,23 +371,26 @@ private struct FolderRowView: View {
         }
         .onHover { isHovered = $0 }
         .contextMenu {
-            if SharedSpacesFeatureGate.isActive {
-                if folder.isSharedSpace {
-                    if let onManageSpace {
-                        Button(l10n[.manageSpace], action: onManageSpace)
-                    }
-                    if let onSyncSpace {
-                        Button(l10n[.syncNow], action: onSyncSpace)
-                    }
-                    if let onCopySpaceLink {
-                        Button(l10n[.copyLink], action: onCopySpaceLink)
-                    }
-                    Divider()
+            if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {
+                // §4.5 Shared folder context menu (frequent first, destructive last, NEVER "Delete Folder")
+                if let onCreateNote {
+                    Button(l10n[.newNote], action: onCreateNote)
+                }
+                if let onManageSpace {
+                    Button(l10n[.shareEllipsis], action: onManageSpace)
+                }
+                if let onCopySpaceLink {
+                    Button(l10n[.copyLink], action: onCopySpaceLink)
+                }
+                if openSuggestionsCount > 0, let onReviewSuggestions {
+                    Button(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), action: onReviewSuggestions)
+                }
+
+                Divider()
+
+                Menu(l10n[.useWithAI]) {
                     if let onCopySpaceForAI {
                         Button(l10n[.copyForAI], action: onCopySpaceForAI)
-                    }
-                    if let onCopySpaceFolderPath {
-                        Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
                     }
                     if !prompts.isEmpty, let onCopyPrompt {
                         Menu(l10n[.promptsMenu]) {
@@ -342,17 +401,54 @@ private struct FolderRowView: View {
                             }
                         }
                     }
-                    Divider()
-                } else if let onShareAsSpace {
-                    Button(l10n[.shareAsSpace], action: onShareAsSpace)
-                    Divider()
+                    if let onPasteAIOutput {
+                        Button(l10n[.pasteAIOutputAsNote], action: onPasteAIOutput)
+                    }
+                    if let onCopySpaceFolderPath {
+                        Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
+                    }
                 }
-            }
 
-            Button(l10n[.rename], action: onBeginRename)
-            if canDelete {
+                if let onRevealInFinder {
+                    Button(l10n[.openSpaceFolderInFinder], action: onRevealInFinder)
+                }
+                if let onSyncSpace {
+                    Button(l10n[.syncNow], action: onSyncSpace)
+                }
+
                 Divider()
-                Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
+
+                Button(l10n[.renameOnThisDevice], action: onBeginRename)
+
+                if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
+                    Divider()
+                    switch destructive {
+                    case .stopSharing:
+                        if let onStopSharingFolder {
+                            Button(destructive.title(using: l10n), role: .destructive, action: onStopSharingFolder)
+                        }
+                    case .leaveFolder:
+                        if let onLeaveSharedFolder {
+                            Button(destructive.title(using: l10n), role: .destructive, action: onLeaveSharedFolder)
+                        }
+                    case .deleteFolder:
+                        EmptyView()
+                    }
+                }
+            } else {
+                // §4.5 Local folder context menu: New Note · Share Folder… · ─ · Rename · ─ · Delete Folder
+                if let onCreateNote {
+                    Button(l10n[.newNote], action: onCreateNote)
+                }
+                if SharedSpacesFeatureGate.isActive, let onShareAsSpace {
+                    Button(l10n[.shareAsSpace], action: onShareAsSpace)
+                }
+                Divider()
+                Button(l10n[.rename], action: onBeginRename)
+                if canDelete {
+                    Divider()
+                    Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
+                }
             }
         }
         .onDrop(

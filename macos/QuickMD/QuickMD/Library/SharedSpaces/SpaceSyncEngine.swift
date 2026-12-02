@@ -227,7 +227,7 @@ final class SpaceDiskManager {
             panel.allowsMultipleSelection = false
             panel.canCreateDirectories = true
             panel.prompt = "Choose Folder"
-            panel.message = "Choose where ClarityPad keeps shared spaces (recommended: Documents/\(Self.suggestedFolderName))."
+            panel.message = "Choose where ClarityPad keeps shared folders (recommended: Documents/\(Self.suggestedFolderName))."
             let docsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
             let suggested = docsURL.appendingPathComponent(Self.suggestedFolderName, isDirectory: true)
             panel.directoryURL = FileManager.default.fileExists(atPath: suggested.path) ? suggested : docsURL
@@ -257,7 +257,7 @@ final class SpaceDiskManager {
     }
 
     func spaceDirectoryURL(forSpaceName spaceName: String, under parentURL: URL) -> URL {
-        let safeDirName = NoteTextUtilities.sanitizeFileNameComponent(spaceName, fallback: "Shared Space")
+        let safeDirName = NoteTextUtilities.sanitizeFileNameComponent(spaceName, fallback: "Shared Folder")
         return parentURL.appendingPathComponent(safeDirName, isDirectory: true)
     }
 
@@ -585,7 +585,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
         let isPrivate = (visibility == .private)
         let repo = try await client.createRepository(
             name: name,
-            description: "ClarityPad Shared Space: \(name)",
+            description: "ClarityPad Shared Folder: \(name)",
             isPrivate: isPrivate
         )
 
@@ -988,7 +988,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
         commitMessageOverride: String? = nil
     ) async throws -> SpacePushOutcome {
         guard config.role.canEditDirectly else {
-            throw SharedSpaceError.forbidden("Only editors can sync changes directly to this space.")
+            throw SharedSpaceError.forbidden("Only editors can sync changes directly to this folder.")
         }
 
         var changedFiles: [String: String] = [:]
@@ -1318,7 +1318,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
         notes: [(path: String, content: String)]
     ) -> SpaceAIPack {
         var sections: [String] = [
-            "# ClarityPad Space Context Pack — \(spaceName)",
+            "# ClarityPad Shared Folder Context Pack — \(spaceName)",
             "",
             "---",
             "## FILE: AGENTS.md",

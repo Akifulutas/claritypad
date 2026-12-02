@@ -474,6 +474,46 @@ final class ClarityL10n: ObservableObject {
         case loadingPeople
         case saveAsSeparateNote
         case noPreviewNotes
+
+        // UX-1 §3 / §4.5 / §4.6 / §5.9 / §5.10 — Familiar Shared Folder Vocabulary
+        case share
+        case shareEllipsis
+        case newSharedFolder
+        case peopleWithAccess
+        case generalAccess
+        case onlyInvited
+        case anyoneWithLink
+        case anyoneHint
+        case shareVia
+        case requestAccess
+        case joinFolder
+        case modeEditing
+        case modeSuggesting
+        case modeViewing
+        case syncStatusSaved
+        case showChanges
+        case leaveFolder
+        case stopSharing
+        case useWithAI
+        case sendCopy
+        case continueGitHub
+        case noAccount
+        case whyGitHub
+        case whyGitHubBody
+        case otherSignIn
+        case renameOnThisDevice
+        case markdownFile
+        case pdfFile
+        case suggestionFileForNoAccount
+        case menuFindInNote
+        case menuSearchAllNotes
+        case menuGettingStartedSharedFolders
+        case menuExport
+        case leaveFolderConfirmButton
+        case stopSharingConfirmButton
+        case stopSharingDeleteHint
+        case leftSharedFolderToast
+        case stoppedSharingToast
     }
 
     private struct Translations {
@@ -902,16 +942,16 @@ final class ClarityL10n: ObservableObject {
         }
     }
 
-    /// Private-space non-invited prompt with the user's handle.
+    /// Private-folder non-invited prompt with the user's handle.
     func askOwnerToAdd(_ username: String) -> String {
         switch language {
         case .english: return "Ask the owner to add @\(username)"
-        case .turkish: return "Alan sahibinden @\(username) hesabını eklemesini isteyin"
+        case .turkish: return "Klasör sahibinden @\(username) hesabını eklemesini isteyin"
         case .german: return "Bitten Sie den Eigentümer, @\(username) hinzuzufügen"
         }
     }
 
-    /// Banner text when files in a space folder are edited outside ClarityPad.
+    /// Banner text when files in a shared folder are edited outside ClarityPad.
     func externalChangesBanner(_ count: Int) -> String {
         switch language {
         case .english:
@@ -927,16 +967,22 @@ final class ClarityL10n: ObservableObject {
         }
     }
 
-    /// Approximate token count label for Copy for AI (`≈ chars / 4`).
+    /// Approximate context size label for Copy for AI (words are more approachable than tokens).
     func approxTokens(_ count: Int, locale: Locale? = nil) -> String {
+        let approxWordCount = max(1, Int((Double(count) * 0.75).rounded()))
+        return approxWordsOfContext(approxWordCount, locale: locale)
+    }
+
+    /// Approximate word count label for Copy for AI (`"≈ 12,000 words of context"`).
+    func approxWordsOfContext(_ wordCount: Int, locale: Locale? = nil) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.locale = locale ?? language.locale
-        let formatted = formatter.string(from: NSNumber(value: count)) ?? String(count)
+        let formatted = formatter.string(from: NSNumber(value: wordCount)) ?? String(wordCount)
         switch language {
-        case .english: return "≈ \(formatted) tokens"
-        case .turkish: return "≈ \(formatted) token"
-        case .german: return "≈ \(formatted) Tokens"
+        case .english: return "≈ \(formatted) words of context"
+        case .turkish: return "≈ \(formatted) kelime bağlam"
+        case .german: return "≈ \(formatted) Wörter Kontext"
         }
     }
 
@@ -944,7 +990,7 @@ final class ClarityL10n: ObservableObject {
     func promptCopied(_ name: String) -> String {
         switch language {
         case .english: return "Copied prompt \u{201C}\(name)\u{201D}"
-        case .turkish: return "\u{201C}\(name)\u{201D} istemi kopyalandı"
+        case .turkish: return "\u{201C}\(name)\u{201D} komutu kopyalandı"
         case .german: return "Prompt \u{201E}\(name)\u{201C} kopiert"
         }
     }
@@ -993,6 +1039,100 @@ final class ClarityL10n: ObservableObject {
         case .english: return "\(selected) of \(total) selected"
         case .turkish: return "\(total) değişiklikten \(selected) seçili"
         case .german: return "\(selected) von \(total) ausgewählt"
+        }
+    }
+
+    /// §3 `shareDialogTitle`: Share "{folder}"
+    func shareDialogTitle(for folderName: String) -> String {
+        switch language {
+        case .english: return "Share \"\(folderName)\""
+        case .turkish: return "\"\(folderName)\" klasörünü paylaş"
+        case .german: return "\u{201E}\(folderName)\u{201C} teilen"
+        }
+    }
+
+    /// §3 `lastEdited`: Last edited by {name} · {time}
+    func lastEditedBy(name: String, time: String) -> String {
+        switch language {
+        case .english: return "Last edited by \(name) · \(time)"
+        case .turkish: return "Son düzenleyen: \(name) · \(time)"
+        case .german: return "Zuletzt bearbeitet von \(name) · \(time)"
+        }
+    }
+
+    /// §3 `changedSince`: {n} notes changed since your last visit
+    func notesChangedSinceLastVisit(_ count: Int) -> String {
+        switch language {
+        case .english:
+            return count == 1
+                ? "1 note changed since your last visit"
+                : "\(count) notes changed since your last visit"
+        case .turkish:
+            return "Son ziyaretinden beri \(count) not değişti"
+        case .german:
+            return count == 1
+                ? "1 Notiz seit deinem letzten Besuch geändert"
+                : "\(count) Notizen seit deinem letzten Besuch geändert"
+        }
+    }
+
+    /// §3 `bothKept`: {name} edited this at the same time. Both versions were kept.
+    func bothVersionsKept(by name: String) -> String {
+        switch language {
+        case .english: return "\(name) edited this at the same time. Both versions were kept."
+        case .turkish: return "\(name) bu notu aynı anda düzenledi. İki sürüm de saklandı."
+        case .german: return "\(name) hat gleichzeitig bearbeitet. Beide Versionen wurden behalten."
+        }
+    }
+
+    /// §3 `keepTheirs` with author name: Keep {name}'s
+    func keepOthersVersion(_ name: String) -> String {
+        switch language {
+        case .english: return "Keep \(name)'s"
+        case .turkish: return "\(name) sürümünü tut"
+        case .german: return "Version von \(name) behalten"
+        }
+    }
+
+    /// §3 `conflictCopyTitle`: {title} ({name}'s copy, {date})
+    func conflictCopyTitle(title: String, author: String, date: String) -> String {
+        switch language {
+        case .english: return "\(title) (\(author)'s copy, \(date))"
+        case .turkish: return "\(title) (\(author) kopyası, \(date))"
+        case .german: return "\(title) (Kopie von \(author), \(date))"
+        }
+    }
+
+    /// §4.5 Shared folder context menu item: Review Suggestions (N)
+    func reviewSuggestionsMenuTitle(_ count: Int) -> String {
+        switch language {
+        case .english: return "Review Suggestions (\(count))"
+        case .turkish: return "Önerileri İncele (\(count))"
+        case .german: return "Vorschläge prüfen (\(count))"
+        }
+    }
+
+    /// §5.9 Leave Folder confirmation message
+    func leaveFolderConfirmMessage(_ folderName: String) -> String {
+        switch language {
+        case .english:
+            return "Remove \"\(folderName)\" from this device? Others keep everything. You can rejoin with the link."
+        case .turkish:
+            return "\"\(folderName)\" bu cihazdan kaldırılsın mı? Diğer kişilerde her şey kalır. Bağlantıyla yeniden katılabilirsiniz."
+        case .german:
+            return "\u{201E}\(folderName)\u{201C} von diesem Gerät entfernen? Alle anderen behalten alles. Du kannst mit dem Link wieder beitreten."
+        }
+    }
+
+    /// §5.9 Stop Sharing confirmation message
+    func stopSharingConfirmMessage(_ folderName: String) -> String {
+        switch language {
+        case .english:
+            return "Make \"\(folderName)\" private and remove everyone else? Your notes stay in your GitHub account and on this device."
+        case .turkish:
+            return "\"\(folderName)\" klasörü özel yapılıp diğer herkes kaldırılsın mı? Notlarınız GitHub hesabınızda ve bu cihazda kalır."
+        case .german:
+            return "\u{201E}\(folderName)\u{201C} privat machen und alle anderen entfernen? Deine Notizen bleiben in deinem GitHub-Konto und auf diesem Gerät."
         }
     }
 
@@ -1240,7 +1380,7 @@ final class ClarityL10n: ObservableObject {
         case .toggleOutline:
             return Translations(en: "Toggle Outline", tr: "İçindekileri Aç/Kapat", de: "Gliederung ein-/ausblenden")
         case .contentsOutlineHelp:
-            return Translations(en: "Contents Outline (⇧⌘T)", tr: "İçindekiler Taslağı (⇧⌘T)", de: "Inhaltsgliederung (⇧⌘T)")
+            return Translations(en: "Contents Outline (⇧⌘O)", tr: "İçindekiler Taslağı (⇧⌘O)", de: "Inhaltsgliederung (⇧⌘O)")
         case .allHeadings:
             return Translations(en: "All Headings", tr: "Tüm Başlıklar", de: "Alle Überschriften")
         case .showAllHeadings:
@@ -1514,49 +1654,65 @@ final class ClarityL10n: ObservableObject {
         case .reloadFromDiskHelp:
             return Translations(en: "Reload from disk (⌘R)", tr: "Diskten yeniden yükle (⌘R)", de: "Von Festplatte neu laden (⌘R)")
 
-        // Shared Spaces — Core Vocabulary, Roles & Note Types
+        // Shared Folders — Core Vocabulary, Roles & Note Types (UX-1 §3, zero Space/Alan/Bereich/Git jargon)
         case .sharedHeader:
-            return Translations(en: "SHARED", tr: "ORTAK ALANLAR", de: "GETEILT")
+            return Translations(en: "Shared", tr: "Paylaşılanlar", de: "Geteilt")
         case .space:
-            return Translations(en: "Space", tr: "Ortak Alan", de: "Geteilter Bereich")
+            return Translations(en: "Shared folder", tr: "Paylaşılan klasör", de: "Geteilter Ordner")
         case .sync:
             return Translations(en: "Sync", tr: "Eşitle", de: "Synchronisieren")
         case .syncNow:
             return Translations(en: "Sync Now", tr: "Şimdi Eşitle", de: "Jetzt synchronisieren")
         case .shareAsSpace:
-            return Translations(en: "Share as Space…", tr: "Ortak Alan Olarak Paylaş…", de: "Als geteilten Bereich freigeben…")
+            return Translations(en: "Share Folder…", tr: "Klasörü Paylaş…", de: "Ordner teilen…")
         case .manageSpace:
-            return Translations(en: "Manage Space…", tr: "Ortak Alanı Yönet…", de: "Bereich verwalten…")
+            return Translations(en: "Share…", tr: "Paylaş…", de: "Teilen…")
         case .joinASpace:
-            return Translations(en: "Join a Space…", tr: "Bir Ortak Alana Katıl…", de: "Geteiltem Bereich beitreten…")
+            return Translations(en: "Open Invite Link…", tr: "Davet Bağlantısını Aç…", de: "Einladungslink öffnen…")
         case .copyLink:
-            return Translations(en: "Copy Link", tr: "Bağlantıyı Kopyala", de: "Link kopieren")
+            return Translations(en: "Copy link", tr: "Bağlantıyı kopyala", de: "Link kopieren")
         case .copyLinkToNote:
-            return Translations(en: "Copy Link to Note", tr: "Not Bağlantısını Kopyala", de: "Link zur Notiz kopieren")
+            return Translations(en: "Copy Link", tr: "Bağlantıyı Kopyala", de: "Link kopieren")
         case .copyForAI:
-            return Translations(en: "Copy for AI", tr: "AI için Kopyala", de: "Für KI kopieren")
+            return Translations(
+                en: "Copy for ChatGPT, Claude, Gemini…",
+                tr: "ChatGPT, Claude, Gemini… için kopyala",
+                de: "Für ChatGPT, Claude, Gemini… kopieren"
+            )
         case .copyFolderPath:
-            return Translations(en: "Copy Folder Path", tr: "Klasör Yolunu Kopyala", de: "Ordnerpfad kopieren")
+            return Translations(
+                en: "Copy folder path (for AI apps)",
+                tr: "Klasör yolunu kopyala (yapay zekâ uygulamaları için)",
+                de: "Ordnerpfad kopieren (für KI-Apps)"
+            )
         case .promptsMenu:
-            return Translations(en: "Prompts", tr: "İstemler", de: "Prompts")
+            return Translations(en: "Ready-made prompts", tr: "Hazır komutlar", de: "Fertige Prompts")
         case .pasteAIOutputAsNote:
-            return Translations(en: "Paste AI Output as Note", tr: "AI Çıktısını Not Olarak Yapıştır", de: "KI-Ausgabe als Notiz einfügen")
+            return Translations(
+                en: "Paste AI answer as new note",
+                tr: "Yapay zekâ cevabını yeni not olarak yapıştır",
+                de: "KI-Antwort als neue Notiz einfügen"
+            )
         case .openSpaceFolderInFinder:
-            return Translations(en: "Reveal Space Folder in Finder", tr: "Ortak Alan Klasörünü Finder’da Göster", de: "Bereichsordner im Finder zeigen")
+            return Translations(en: "Show in Finder", tr: "Finder’da Göster", de: "Im Finder zeigen")
         case .versionHistory:
-            return Translations(en: "Version history", tr: "Sürüm geçmişi", de: "Versionsverlauf")
+            return Translations(en: "Version History", tr: "Sürüm Geçmişi", de: "Versionsverlauf")
         case .restoreThisVersion:
-            return Translations(en: "Restore this version", tr: "Bu sürüme dön", de: "Diese Version wiederherstellen")
+            return Translations(
+                en: "Restore this version",
+                tr: "Bu sürümü geri yükle",
+                de: "Diese Version wiederherstellen"
+            )
         case .restoringVersion:
             return Translations(en: "Restoring…", tr: "Geri yükleniyor…", de: "Wird wiederhergestellt…")
         case .suggestAChange:
             return Translations(en: "Suggest a change", tr: "Öneri gönder", de: "Änderung vorschlagen")
         case .sendSuggestion:
-            return Translations(en: "Send suggestion", tr: "Öneri gönder", de: "Vorschlag senden")
+            return Translations(en: "Send suggestion", tr: "Öneriyi gönder", de: "Vorschlag senden")
         case .acceptSuggestion:
-            return Translations(en: "Accept", tr: "Kabul Et", de: "Akzeptieren")
+            return Translations(en: "Accept", tr: "Kabul et", de: "Annehmen")
         case .declineSuggestion:
-            return Translations(en: "Decline", tr: "Reddet", de: "Ablehnen")
+            return Translations(en: "Reject", tr: "Reddet", de: "Ablehnen")
         case .inviteButton:
             return Translations(en: "Invite", tr: "Davet et", de: "Einladen")
         case .twoVersionsCompare:
@@ -1566,7 +1722,7 @@ final class ClarityL10n: ObservableObject {
                 de: "Zwei Versionen — vergleichen"
             )
 
-        // Shared Spaces — Note Types (D7)
+        // Shared Folders — Note Types (D7)
         case .noteTypeLectureNotes:
             return Translations(en: "Lecture notes", tr: "Ders notları", de: "Vorlesungsnotizen")
         case .noteTypeExamAnalysis:
@@ -1586,7 +1742,7 @@ final class ClarityL10n: ObservableObject {
         case .noteTypeOther:
             return Translations(en: "Other", tr: "Diğer", de: "Sonstiges")
 
-        // Shared Spaces — Note Status, Roles & Sync Status
+        // Shared Folders — Note Status, Roles & Sync Status
         case .noteStatusDraft:
             return Translations(en: "Draft", tr: "Taslak", de: "Entwurf")
         case .noteStatusNeedsReview:
@@ -1594,35 +1750,39 @@ final class ClarityL10n: ObservableObject {
         case .noteStatusReviewed:
             return Translations(en: "Reviewed", tr: "İncelendi", de: "Geprüft")
         case .roleReader:
-            return Translations(en: "Reader", tr: "Okuyucu", de: "Leser")
+            return Translations(en: "Viewing", tr: "Görüntüleme", de: "Ansehen")
         case .roleContributor:
-            return Translations(en: "Contributor", tr: "Katkıcı", de: "Beitragender")
+            return Translations(en: "Suggesting", tr: "Öneride bulunma", de: "Vorschlagen")
         case .roleEditor:
-            return Translations(en: "Editor", tr: "Editör", de: "Bearbeiter")
+            return Translations(en: "Can edit", tr: "Düzenleyebilir", de: "Kann bearbeiten")
         case .roleOwner:
-            return Translations(en: "Owner", tr: "Sahip", de: "Eigentümer")
+            return Translations(en: "Owner", tr: "Sahibi", de: "Eigentümer")
         case .syncStatusSynced:
             return Translations(en: "Synced", tr: "Eşitlendi", de: "Synchronisiert")
         case .syncStatusSyncing:
-            return Translations(en: "Syncing…", tr: "Eşitleniyor…", de: "Synchronisiert…")
+            return Translations(en: "Syncing…", tr: "Eşitleniyor…", de: "Wird synchronisiert…")
         case .syncStatusOffline:
-            return Translations(en: "Offline", tr: "Çevrimdışı", de: "Offline")
+            return Translations(
+                en: "Offline — saved on this device",
+                tr: "Çevrimdışı — bu cihaza kaydedildi",
+                de: "Offline — auf diesem Gerät gespeichert"
+            )
         case .syncStatusAttention:
-            return Translations(en: "Needs attention", tr: "Dikkat gerekiyor", de: "Aufmerksamkeit erforderlich")
+            return Translations(en: "Check needed", tr: "Kontrol gerekiyor", de: "Bitte prüfen")
 
-        // Shared Spaces — Settings & Device-Flow Sign-In
+        // Shared Folders — Settings & Device-Flow Sign-In
         case .githubAccount:
             return Translations(en: "GitHub Account", tr: "GitHub Hesabı", de: "GitHub-Konto")
         case .signInWithGitHub:
             return Translations(
-                en: "Sign in with GitHub account",
-                tr: "GitHub hesabıyla giriş yap",
-                de: "Mit GitHub-Konto anmelden"
+                en: "Continue with GitHub",
+                tr: "GitHub ile devam et",
+                de: "Mit GitHub fortfahren"
             )
         case .signIn:
-            return Translations(en: "Sign In", tr: "Giriş Yap", de: "Anmelden")
+            return Translations(en: "Sign in", tr: "Giriş yap", de: "Anmelden")
         case .signOut:
-            return Translations(en: "Sign Out", tr: "Çıkış Yap", de: "Abmelden")
+            return Translations(en: "Sign out", tr: "Çıkış yap", de: "Abmelden")
         case .notSignedIn:
             return Translations(en: "Not signed in", tr: "Giriş yapılmadı", de: "Nicht angemeldet")
         case .manageAccessOnGitHub:
@@ -1633,15 +1793,15 @@ final class ClarityL10n: ObservableObject {
             )
         case .signOutRevokeNote:
             return Translations(
-                en: "Signing out removes the local token. To revoke access completely, visit your GitHub account settings.",
-                tr: "Çıkış yapmak yerel anahtarı kaldırır. Erişimi tamamen iptal etmek için GitHub hesabı ayarlarını ziyaret edin.",
-                de: "Durch das Abmelden wird das lokale Token entfernt. Um den Zugriff vollständig zu widerrufen, öffnen Sie die Einstellungen Ihres GitHub-Kontos."
+                en: "Signing out disconnects this device. To revoke access completely, visit your GitHub account settings.",
+                tr: "Çıkış yapmak bu cihazın bağlantısını keser. Erişimi tamamen iptal etmek için GitHub hesabı ayarlarını ziyaret edin.",
+                de: "Durch das Abmelden wird dieses Gerät getrennt. Um den Zugriff vollständig zu widerrufen, öffnen Sie die Einstellungen Ihres GitHub-Kontos."
             )
         case .deviceFlowTitle:
             return Translations(
-                en: "Sign in to your GitHub account",
-                tr: "GitHub hesabınıza giriş yapın",
-                de: "Bei Ihrem GitHub-Konto anmelden"
+                en: "Sign in to share and edit together",
+                tr: "Birlikte paylaşmak ve düzenlemek için giriş yapın",
+                de: "Anmelden, um gemeinsam zu teilen und zu bearbeiten"
             )
         case .deviceFlowInstructions:
             return Translations(
@@ -1650,50 +1810,66 @@ final class ClarityL10n: ObservableObject {
                 de: "Öffnen Sie github.com/login/device und geben Sie diesen Code ein:"
             )
         case .copyCode:
-            return Translations(en: "Copy Code", tr: "Kodu Kopyala", de: "Code kopieren")
+            return Translations(en: "Copy code", tr: "Kodu kopyala", de: "Code kopieren")
         case .codeCopied:
-            return Translations(en: "Code copied", tr: "Kod kopyalandı", de: "Code kopiert")
+            return Translations(
+                en: "Code copied — paste it on the GitHub page",
+                tr: "Kod kopyalandı — GitHub sayfasına yapıştır",
+                de: "Code kopiert — auf der GitHub-Seite einfügen"
+            )
         case .openBrowser:
-            return Translations(en: "Open Browser", tr: "Tarayıcıyı Aç", de: "Browser öffnen")
+            return Translations(en: "Open browser", tr: "Tarayıcıyı aç", de: "Browser öffnen")
         case .waitingForAuthorization:
-            return Translations(en: "Waiting for authorization…", tr: "Onay bekleniyor…", de: "Warte auf Bestätigung…")
+            return Translations(en: "Waiting for GitHub…", tr: "GitHub bekleniyor…", de: "Warte auf GitHub…")
         case .publicSpacesOnly:
-            return Translations(en: "Public spaces only", tr: "Yalnızca herkese açık alanlar", de: "Nur öffentliche Bereiche")
+            return Translations(en: "Public folders only", tr: "Yalnızca herkese açık klasörler", de: "Nur öffentliche Ordner")
         case .signInPermissionNote:
             return Translations(
-                en: "ClarityPad uses your GitHub account to store and sync Shared Spaces. It only touches the spaces you create or join.",
-                tr: "ClarityPad, Ortak Alanları depolamak ve eşitlemek için GitHub hesabınızı kullanır. Yalnızca oluşturduğunuz veya katıldığınız alanlara erişir.",
-                de: "ClarityPad nutzt Ihr GitHub-Konto, um geteilte Bereiche zu speichern und zu synchronisieren. Es greift nur auf Bereiche zu, die Sie erstellen oder denen Sie beitreten."
+                en: "Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.",
+                tr: "Paylaşılan notların kendi GitHub hesabında ücretsiz ve gizli saklanır. ClarityPad'in sunucusu yoktur, notlarını görmez.",
+                de: "Deine geteilten Notizen liegen kostenlos und privat in deinem eigenen GitHub-Konto. ClarityPad hat keine Server und sieht deine Notizen nie."
             )
         case .advancedTokenOption:
             return Translations(
-                en: "Advanced: Paste personal access token",
-                tr: "Gelişmiş: Kişisel erişim anahtarı yapıştır",
-                de: "Erweitert: Persönliches Zugriffstoken einfügen"
+                en: "Other sign-in options",
+                tr: "Diğer giriş seçenekleri",
+                de: "Weitere Anmeldeoptionen"
             )
         case .tokenPlaceholder:
-            return Translations(en: "Paste token…", tr: "Anahtarı yapıştırın…", de: "Token einfügen…")
+            return Translations(
+                en: "Paste access token…",
+                tr: "Erişim anahtarını yapıştırın…",
+                de: "Zugriffstoken einfügen…"
+            )
         case .useToken:
-            return Translations(en: "Use Token", tr: "Anahtarı Kullan", de: "Token verwenden")
+            return Translations(en: "Sign in", tr: "Giriş yap", de: "Anmelden")
         case .startSignIn:
-            return Translations(en: "Get Sign-In Code", tr: "Giriş Kodu Al", de: "Anmeldecode anfordern")
+            return Translations(
+                en: "Continue with GitHub",
+                tr: "GitHub ile devam et",
+                de: "Mit GitHub fortfahren"
+            )
 
-        // Shared Spaces — Share Wizard & Post-Share Tabs
+        // Shared Folders — Share Dialog & Access
         case .shareSpaceTitle:
-            return Translations(en: "Share as Space", tr: "Ortak Alan Olarak Paylaş", de: "Als geteilten Bereich freigeben")
+            return Translations(en: "Share folder", tr: "Klasörü paylaş", de: "Ordner teilen")
         case .spaceNameLabel:
-            return Translations(en: "Space name", tr: "Ortak Alan adı", de: "Name des Bereichs")
+            return Translations(en: "Folder name", tr: "Klasör adı", de: "Ordnername")
         case .spaceVisibilityLabel:
-            return Translations(en: "Visibility", tr: "Görünürlük", de: "Sichtbarkeit")
+            return Translations(en: "General access", tr: "Genel erişim", de: "Allgemeiner Zugriff")
         case .visibilityPrivate:
-            return Translations(en: "Private", tr: "Özel", de: "Privat")
+            return Translations(en: "Only people added", tr: "Yalnızca eklenen kişiler", de: "Nur hinzugefügte Personen")
         case .visibilityPublic:
-            return Translations(en: "Public", tr: "Herkese Açık", de: "Öffentlich")
+            return Translations(
+                en: "Anyone with the link can view",
+                tr: "Bağlantıya sahip herkes görüntüleyebilir",
+                de: "Jeder mit dem Link kann ansehen"
+            )
         case .privateVisibilityHint:
             return Translations(
-                en: "Everyone you invite to a private space can edit. To let people only read, make the space public.",
-                tr: "Özel bir ortak alana davet ettiğiniz herkes düzenleyebilir. Kişilerin yalnızca okumasını sağlamak için alanı herkese açık yapın.",
-                de: "Alle Eingeladenen in einem privaten Bereich können bearbeiten. Damit Personen nur lesen können, machen Sie den Bereich öffentlich."
+                en: "Everyone you add can edit. To let people only read, choose \"Anyone with the link can view\".",
+                tr: "Eklediğiniz herkes düzenleyebilir. Kişilerin yalnızca okumasını sağlamak için \"Bağlantıya sahip herkes görüntüleyebilir\" seçeneğini kullanın.",
+                de: "Alle hinzugefügten Personen können bearbeiten. Damit Personen nur lesen können, wählen Sie „Jeder mit dem Link kann ansehen“."
             )
         case .publicVisibilityWarning:
             return Translations(
@@ -1708,11 +1884,11 @@ final class ClarityL10n: ObservableObject {
                 de: "Gelöschte Notizen bleiben im Versionsverlauf sowie in bereits synchronisierten Kopien anderer erhalten. Speichern Sie hier keine personenbezogenen oder sensiblen Daten."
             )
         case .spaceLanguageLabel:
-            return Translations(en: "Template language", tr: "Şablon dili", de: "Vorlagensprache")
+            return Translations(en: "Folder language", tr: "Klasör dili", de: "Ordnersprache")
         case .createSpace:
-            return Translations(en: "Create Space", tr: "Ortak Alan Oluştur", de: "Bereich erstellen")
+            return Translations(en: "Share", tr: "Paylaş", de: "Teilen")
         case .creatingSpace:
-            return Translations(en: "Creating space…", tr: "Ortak alan oluşturuluyor…", de: "Bereich wird erstellt…")
+            return Translations(en: "Sharing folder…", tr: "Klasör paylaşılıyor…", de: "Ordner wird geteilt…")
         case .tabLink:
             return Translations(en: "Link", tr: "Bağlantı", de: "Link")
         case .tabPeople:
@@ -1726,26 +1902,30 @@ final class ClarityL10n: ObservableObject {
         case .linkCopied:
             return Translations(en: "Link copied", tr: "Bağlantı kopyalandı", de: "Link kopiert")
         case .copyMacLink:
-            return Translations(en: "Copy Mac Link", tr: "Mac Bağlantısını Kopyala", de: "Mac-Link kopieren")
+            return Translations(en: "Copy Mac link", tr: "Mac bağlantısını kopyala", de: "Mac-Link kopieren")
         case .copyWebLink:
-            return Translations(en: "Copy Web Link", tr: "Web Bağlantısını Kopyala", de: "Web-Link kopieren")
+            return Translations(en: "Copy web link", tr: "Web bağlantısını kopyala", de: "Web-Link kopieren")
         case .openWebLink:
-            return Translations(en: "Open Web Link", tr: "Web Bağlantısını Aç", de: "Web-Link öffnen")
+            return Translations(en: "Open web link", tr: "Web bağlantısını aç", de: "Web-Link öffnen")
         case .invitePersonPlaceholder:
-            return Translations(en: "Username or email", tr: "Kullanıcı adı veya e-posta", de: "Benutzername oder E-Mail")
+            return Translations(
+                en: "Add people (GitHub username or e-mail)",
+                tr: "Kişi ekle (GitHub kullanıcı adı veya e-posta)",
+                de: "Personen hinzufügen (GitHub-Name oder E-Mail)"
+            )
         case .activeMembers:
-            return Translations(en: "Active", tr: "Aktif", de: "Aktiv")
+            return Translations(en: "People with access", tr: "Erişimi olan kişiler", de: "Personen mit Zugriff")
         case .pendingInvitations:
             return Translations(en: "Pending invitations", tr: "Bekleyen davetler", de: "Ausstehende Einladungen")
         case .removePerson:
-            return Translations(en: "Remove", tr: "Kaldır", de: "Entfernen")
+            return Translations(en: "Remove access", tr: "Erişimi kaldır", de: "Zugriff entfernen")
         case .cancelInvitation:
-            return Translations(en: "Cancel invite", tr: "Daveti iptal et", de: "Einladung widerrufen")
+            return Translations(en: "Cancel invitation", tr: "Daveti iptal et", de: "Einladung widerrufen")
         case .inviteLimitReached:
             return Translations(
-                en: "Daily invite limit reached (50 per 24 hours). Make the space public so people can read and send suggestions without an invitation.",
-                tr: "Günlük davet sınırına ulaşıldı (24 saatte 50). Kişilerin davetsiz okuyup öneri gönderebilmesi için alanı herkese açık yapın.",
-                de: "Tägliches Einladungslimit erreicht (50 pro 24 Stunden). Machen Sie den Bereich öffentlich, damit Personen ohne Einladung lesen und Vorschläge senden können."
+                en: "You've invited many people today. GitHub allows 50 a day — try again tomorrow, or share the link and let people request access.",
+                tr: "Bugün çok sayıda kişi davet ettiniz. GitHub günde 50 davete izin verir — yarın tekrar deneyin veya bağlantıyı paylaşıp kişilerin erişim istemesini sağlayın.",
+                de: "Du hast heute viele Personen eingeladen. GitHub erlaubt 50 pro Tag — versuche es morgen erneut oder teile den Link, damit Personen Zugriff anfordern können."
             )
         case .noMembersYet:
             return Translations(
@@ -1755,8 +1935,8 @@ final class ClarityL10n: ObservableObject {
             )
         case .editorsOnlyPeopleNote:
             return Translations(
-                en: "Only editors and the space owner can manage people.",
-                tr: "Kişileri yalnızca editörler ve alan sahibi yönetebilir.",
+                en: "Only editors and the folder owner can manage people.",
+                tr: "Kişileri yalnızca düzenleyenler ve klasör sahibi yönetebilir.",
                 de: "Nur Bearbeiter und der Eigentümer können Personen verwalten."
             )
         case .noOpenSuggestions:
@@ -1768,53 +1948,57 @@ final class ClarityL10n: ObservableObject {
         case .reviewSuggestion:
             return Translations(en: "Review", tr: "İncele", de: "Prüfen")
 
-        // Shared Spaces — Join Space View
+        // Shared Folders — Open Invite Link / Join View
         case .joinSpaceTitle:
-            return Translations(en: "Join a Space", tr: "Bir Ortak Alana Katıl", de: "Geteiltem Bereich beitreten")
+            return Translations(en: "Open Invite Link", tr: "Davet Bağlantısını Aç", de: "Einladungslink öffnen")
         case .joinSpacePlaceholder:
             return Translations(
-                en: "Paste a ClarityPad link or owner/name…",
-                tr: "ClarityPad bağlantısı veya sahip/ad yapıştırın…",
-                de: "ClarityPad-Link oder Eigentümer/Name einfügen…"
+                en: "Paste a ClarityPad invite link or owner/name…",
+                tr: "ClarityPad davet bağlantısı veya sahip/ad yapıştırın…",
+                de: "ClarityPad-Einladungslink oder Eigentümer/Name einfügen…"
             )
         case .joinSpaceInspect:
-            return Translations(en: "Preview Space", tr: "Alanı Önizle", de: "Bereich ansehen")
+            return Translations(en: "Open", tr: "Aç", de: "Öffnen")
         case .addToMyLibrary:
-            return Translations(en: "Add to my library", tr: "Kitaplığıma ekle", de: "Zu meiner Bibliothek hinzufügen")
+            return Translations(en: "Add to my notes", tr: "Notlarıma ekle", de: "Zu meinen Notizen")
         case .acceptInvitation:
-            return Translations(en: "Accept invitation", tr: "Daveti kabul et", de: "Einladung annehmen")
+            return Translations(en: "Join folder", tr: "Klasöre katıl", de: "Ordner beitreten")
         case .publicReadOnlyBadge:
-            return Translations(en: "Public · Read-only", tr: "Herkese açık · Salt okunur", de: "Öffentlich · Nur Lesen")
+            return Translations(
+                en: "Anyone with the link can view",
+                tr: "Bağlantıya sahip herkes görüntüleyebilir",
+                de: "Jeder mit dem Link kann ansehen"
+            )
         case .invitationFoundBanner:
             return Translations(
-                en: "You have a pending invitation to edit this space.",
-                tr: "Bu ortak alanı düzenlemek için bekleyen bir davetiniz var.",
-                de: "Sie haben eine ausstehende Einladung zum Bearbeiten dieses Bereichs."
+                en: "You have a pending invitation to edit this folder.",
+                tr: "Bu klasörü düzenlemek için bekleyen bir davetiniz var.",
+                de: "Sie haben eine ausstehende Einladung zum Bearbeiten dieses Ordners."
             )
         case .privateAccessRequired:
-            return Translations(en: "This space is private.", tr: "Bu ortak alan özeldir.", de: "Dieser Bereich ist privat.")
+            return Translations(en: "This folder is private.", tr: "Bu klasör özeldir.", de: "Dieser Ordner ist privat.")
         case .copyUsername:
             return Translations(en: "Copy username", tr: "Kullanıcı adını kopyala", de: "Benutzernamen kopieren")
         case .signInToCheckAccess:
             return Translations(
-                en: "Sign in to check access or accept an invitation.",
-                tr: "Erişimi kontrol etmek veya daveti kabul etmek için giriş yapın.",
-                de: "Melden Sie sich an, um Zugriff zu prüfen oder eine Einladung anzunehmen."
+                en: "Sign in to check access or join this folder.",
+                tr: "Erişimi kontrol etmek veya bu klasöre katılmak için giriş yapın.",
+                de: "Melden Sie sich an, um Zugriff zu prüfen oder diesem Ordner beizutreten."
             )
         case .loadingSpacePreview:
-            return Translations(en: "Loading space preview…", tr: "Ortak alan önizlemesi yükleniyor…", de: "Bereichsvorschau wird geladen…")
+            return Translations(en: "Loading folder preview…", tr: "Klasör önizlemesi yükleniyor…", de: "Ordnervorschau wird geladen…")
         case .closePreview:
             return Translations(en: "Close", tr: "Kapat", de: "Schließen")
         case .notesPreviewHeader:
-            return Translations(en: "Notes in this space", tr: "Bu alandaki notlar", de: "Notizen in diesem Bereich")
+            return Translations(en: "Notes in this folder", tr: "Bu klasördeki notlar", de: "Notizen in diesem Ordner")
         case .signInForFasterSync:
             return Translations(
-                en: "Sign in for faster sync",
-                tr: "Daha hızlı eşitleme için giriş yapın",
-                de: "Für schnellere Synchronisierung anmelden"
+                en: "GitHub is busy. Sign in to load faster, or try again in a few minutes.",
+                tr: "GitHub yoğun. Daha hızlı yüklemek için giriş yapın veya birkaç dakika sonra tekrar deneyin.",
+                de: "GitHub ist ausgelastet. Melde dich für schnelleres Laden an oder versuche es in einigen Minuten erneut."
             )
 
-        // Shared Spaces — Version History & Conflict Compare
+        // Shared Folders — Version History & Conflict Compare
         case .noVersionHistory:
             return Translations(en: "No earlier versions yet.", tr: "Henüz daha eski sürüm yok.", de: "Noch keine früheren Versionen.")
         case .loadingVersionHistory:
@@ -1842,7 +2026,7 @@ final class ClarityL10n: ObservableObject {
                 de: "Beide Versionen wurden gesichert, damit nichts verloren geht. Wählen Sie, welche Version Sie behalten möchten."
             )
 
-        // Shared Spaces — External Changes Review
+        // Shared Folders — External Changes Review
         case .externalChangesTitle:
             return Translations(
                 en: "Changes from outside ClarityPad",
@@ -1851,9 +2035,9 @@ final class ClarityL10n: ObservableObject {
             )
         case .externalChangesSubtitle:
             return Translations(
-                en: "Review files edited by external tools or AI agents before syncing them to the space.",
-                tr: "Harici araçlar veya AI ajanları tarafından düzenlenen dosyaları ortak alana eşitlemeden önce inceleyin.",
-                de: "Prüfen Sie Dateien, die von externen Tools oder KI-Agenten bearbeitet wurden, bevor Sie sie synchronisieren."
+                en: "Review files edited by external tools or AI apps before syncing them to this folder.",
+                tr: "Harici araçlar veya yapay zekâ uygulamaları tarafından düzenlenen dosyaları bu klasöre eşitlemeden önce inceleyin.",
+                de: "Prüfen Sie Dateien, die von externen Tools oder KI-Apps bearbeitet wurden, bevor Sie sie mit diesem Ordner synchronisieren."
             )
         case .reviewAndSend:
             return Translations(en: "Review & send", tr: "İncele ve gönder", de: "Prüfen & senden")
@@ -1870,27 +2054,27 @@ final class ClarityL10n: ObservableObject {
         case .afterLabel:
             return Translations(en: "After", tr: "Sonra", de: "Nachher")
 
-        // Shared Spaces — Contributor / Reader / Suggestions Review (Phase 3)
+        // Shared Folders — Contributor / Reader / Suggestions Review
         case .contributorEditBarText:
             return Translations(
                 en: "Your change will be sent as a suggestion to the editors.",
-                tr: "Değişikliğiniz editörlere öneri olarak gönderilecek.",
+                tr: "Değişikliğiniz düzenleyenlere öneri olarak gönderilecek.",
                 de: "Ihre Änderung wird als Vorschlag an die Bearbeiter gesendet."
             )
         case .readerLocalOnlyBarText:
             return Translations(
-                en: "You have read-only access. Edits stay local — export a suggestion file or save as your own note.",
-                tr: "Salt okunur erişiminiz var. Düzenlemeler yerel kalır — öneri dosyası dışa aktarın veya kendi notunuz olarak kaydedin.",
-                de: "Sie haben nur Lesezugriff. Änderungen bleiben lokal — exportieren Sie eine Vorschlagsdatei oder speichern Sie eine eigene Notiz."
+                en: "You have view-only access. Edits stay on this device — send a suggestion file or save as your own note.",
+                tr: "Yalnızca görüntüleme erişiminiz var. Düzenlemeler bu cihazda kalır — öneri dosyası gönderin veya kendi notunuz olarak kaydedin.",
+                de: "Sie haben nur Lesezugriff. Änderungen bleiben auf diesem Gerät — senden Sie eine Vorschlagsdatei oder speichern Sie eine eigene Notiz."
             )
         case .suggestionMessagePlaceholder:
             return Translations(
                 en: "Optional one-line note for editors…",
-                tr: "Editörler için isteğe bağlı tek satırlık not…",
+                tr: "Düzenleyenler için isteğe bağlı tek satırlık not…",
                 de: "Optionale kurze Notiz für Bearbeiter…"
             )
         case .suggestionSent:
-            return Translations(en: "Suggestion sent to editors", tr: "Öneri editörlere gönderildi", de: "Vorschlag an Bearbeiter gesendet")
+            return Translations(en: "Suggestion sent", tr: "Öneri gönderildi", de: "Vorschlag gesendet")
         case .suggestionOutOfDate:
             return Translations(
                 en: "This suggestion is out of date with the latest note.",
@@ -1901,13 +2085,13 @@ final class ClarityL10n: ObservableObject {
             return Translations(
                 en: "Accept anyway as separate note",
                 tr: "Yine de ayrı not olarak kabul et",
-                de: "Trotzdem als eigene Notiz akzeptieren"
+                de: "Trotzdem als eigene Notiz annehmen"
             )
         case .exportSuggestionFile:
             return Translations(
-                en: "Export Suggestion File…",
-                tr: "Öneri Dosyasını Dışa Aktar…",
-                de: "Vorschlagsdatei exportieren…"
+                en: "Suggestion file for someone without an account",
+                tr: "Hesabı olmayan biri için öneri dosyası",
+                de: "Vorschlagsdatei für jemanden ohne Konto"
             )
         case .suggestionFileImported:
             return Translations(
@@ -1922,38 +2106,46 @@ final class ClarityL10n: ObservableObject {
         case .saveAsOwnNote:
             return Translations(en: "Save as own note", tr: "Kendi notum olarak kaydet", de: "Als eigene Notiz speichern")
 
-        // Shared Spaces — AI Hand-off (Phase 4)
+        // Shared Folders — AI Hand-off (§5.10)
         case .copyForAISubtitle:
             return Translations(
-                en: "Includes space conventions, index, and selected note text in one clean bundle.",
-                tr: "Ortak alan kurallarını, dizini ve seçili not metnini tek bir temiz pakette birleştirir.",
-                de: "Enthält Bereichskonventionen, Index und ausgewählte Notizen in einem Paket."
+                en: "Includes folder instructions, index, and selected note text in one clean bundle.",
+                tr: "Klasör yönergelerini, dizini ve seçili not metnini tek bir temiz pakette birleştirir.",
+                de: "Enthält Ordnerhinweise, Index und ausgewählte Notizen in einem Paket."
             )
         case .copyToClipboard:
-            return Translations(en: "Copy to Clipboard", tr: "Panoya Kopyala", de: "In Zwischenablage kopieren")
+            return Translations(en: "Copy to clipboard", tr: "Panoya kopyala", de: "In Zwischenablage kopieren")
         case .downloadAsOneMd:
-            return Translations(en: "Download as one .md…", tr: "Tek .md Olarak Kaydet…", de: "Als eine .md speichern…")
+            return Translations(en: "Download as one .md…", tr: "Tek .md olarak kaydet…", de: "Als eine .md speichern…")
         case .largeContextWarning:
             return Translations(
-                en: "Large context (over 150k tokens). Some AI chat windows may trim long inputs.",
-                tr: "Büyük bağlam (150 bin token üzeri). Bazı AI sohbet pencereleri uzun girdileri kırpabilir.",
-                de: "Großer Kontext (über 150.000 Tokens). Einige KI-Chats kürzen lange Eingaben."
+                en: "This may be too long for some AI apps. Consider selecting fewer notes.",
+                tr: "Bu, bazı yapay zekâ uygulamaları için çok uzun olabilir. Daha az not seçmeyi deneyin.",
+                de: "Dies könnte für manche KI-Apps zu lang sein. Wählen Sie ggf. weniger Notizen aus."
             )
         case .promptConvertSource:
             return Translations(
-                en: "Convert source to Markdown",
-                tr: "Kaynağı Markdown’a dönüştür",
-                de: "Quelle in Markdown umwandeln"
+                en: "Turn an old exam into notes",
+                tr: "Eski bir sınavı notlara dönüştür",
+                de: "Alte Prüfung in Notizen umwandeln"
             )
         case .promptContribute:
-            return Translations(en: "Write a conforming note", tr: "Alana uygun not yaz", de: "Passende Notiz schreiben")
+            return Translations(
+                en: "Write a new note for this folder",
+                tr: "Bu klasör için yeni not yaz",
+                de: "Neue Notiz für diesen Ordner schreiben"
+            )
         case .promptMergeIntoMain:
-            return Translations(en: "Combine into main note", tr: "Ana notta birleştir", de: "In Hauptnotiz zusammenführen")
+            return Translations(
+                en: "Combine several versions into one",
+                tr: "Birkaç sürümü tek notta birleştir",
+                de: "Mehrere Versionen zusammenführen"
+            )
         case .promptLintSpace:
             return Translations(
-                en: "Check space for gaps & conflicts",
-                tr: "Alandaki eksikleri ve çelişkileri denetle",
-                de: "Bereich auf Lücken & Widersprüche prüfen"
+                en: "Find mistakes and gaps",
+                tr: "Hataları ve eksikleri bul",
+                de: "Fehler und Lücken finden"
             )
         case .folderPathCopied:
             return Translations(en: "Folder path copied", tr: "Klasör yolu kopyalandı", de: "Ordnerpfad kopiert")
@@ -1965,31 +2157,31 @@ final class ClarityL10n: ObservableObject {
             )
         case .chooseSpacesParentPrompt:
             return Translations(
-                en: "Choose where ClarityPad keeps shared spaces",
-                tr: "ClarityPad’in ortak alanları saklayacağı klasörü seçin",
-                de: "Wählen Sie den Speicherort für geteilte Bereiche"
+                en: "ClarityPad needs to know where to keep shared folders on this Mac.",
+                tr: "ClarityPad’in bu Mac’te paylaşılan klasörleri nerede saklayacağını seçin.",
+                de: "ClarityPad muss wissen, wo geteilte Ordner auf diesem Mac gespeichert werden sollen."
             )
         case .done:
             return Translations(en: "Done", tr: "Bitti", de: "Fertig")
         case .retry:
-            return Translations(en: "Retry", tr: "Tekrar Dene", de: "Erneut versuchen")
+            return Translations(en: "Try again", tr: "Tekrar dene", de: "Erneut versuchen")
         case .refresh:
             return Translations(en: "Refresh", tr: "Yenile", de: "Aktualisieren")
         case .openSpace:
-            return Translations(en: "Open Space", tr: "Ortak Alanı Aç", de: "Bereich öffnen")
+            return Translations(en: "Open", tr: "Aç", de: "Öffnen")
         case .importSuggestionFile:
             return Translations(
-                en: "Import Suggestion File…",
-                tr: "Öneri Dosyasını İçe Aktar…",
+                en: "Import suggestion file…",
+                tr: "Öneri dosyasını içe aktar…",
                 de: "Vorschlagsdatei importieren…"
             )
         case .offlineSuggestionBadge:
             return Translations(en: "Suggestion file", tr: "Öneri dosyası", de: "Vorschlagsdatei")
         case .spaceSettingsOnGitHub:
             return Translations(
-                en: "Manage space settings on GitHub…",
-                tr: "Alan ayarlarını GitHub’da yönet…",
-                de: "Bereichseinstellungen auf GitHub verwalten…"
+                en: "Manage folder settings on GitHub…",
+                tr: "Klasör ayarlarını GitHub’da yönet…",
+                de: "Ordnereinstellungen auf GitHub verwalten…"
             )
         case .noteStatusReviewedTooltip:
             return Translations(
@@ -1998,7 +2190,7 @@ final class ClarityL10n: ObservableObject {
                 de: "Von einer Person geprüft (Details im Versionsverlauf)"
             )
         case .rescan:
-            return Translations(en: "Rescan", tr: "Yeniden Tara", de: "Neu scannen")
+            return Translations(en: "Rescan", tr: "Yeniden tara", de: "Neu scannen")
         case .dismiss:
             return Translations(en: "Dismiss", tr: "Kapat", de: "Ausblenden")
         case .renderedDiff:
@@ -2013,9 +2205,9 @@ final class ClarityL10n: ObservableObject {
             )
         case .aiPackCopied:
             return Translations(
-                en: "Copied AI context pack",
-                tr: "AI bağlam paketi kopyalandı",
-                de: "KI-Kontextpaket kopiert"
+                en: "Copied for AI",
+                tr: "Yapay zekâ için kopyalandı",
+                de: "Für KI kopiert"
             )
         case .conflictResolved:
             return Translations(
@@ -2025,20 +2217,20 @@ final class ClarityL10n: ObservableObject {
             )
         case .versionRestored:
             return Translations(
-                en: "Restored selected version",
-                tr: "Seçilen sürüm geri yüklendi",
-                de: "Ausgewählte Version wiederhergestellt"
+                en: "Restored. The previous version is still in history.",
+                tr: "Geri yüklendi. Önceki sürüm geçmişte duruyor.",
+                de: "Wiederhergestellt. Die vorherige Version bleibt im Verlauf."
             )
         case .suggestionAccepted:
-            return Translations(en: "Suggestion accepted", tr: "Öneri kabul edildi", de: "Vorschlag akzeptiert")
+            return Translations(en: "Suggestion accepted", tr: "Öneri kabul edildi", de: "Vorschlag angenommen")
         case .suggestionDeclined:
-            return Translations(en: "Suggestion declined", tr: "Öneri reddedildi", de: "Vorschlag abgelehnt")
+            return Translations(en: "Suggestion rejected", tr: "Öneri reddedildi", de: "Vorschlag abgelehnt")
         case .inviteSent:
             return Translations(en: "Invitation sent", tr: "Davet gönderildi", de: "Einladung gesendet")
         case .usernameCopied:
             return Translations(en: "Username copied", tr: "Kullanıcı adı kopyalandı", de: "Benutzername kopiert")
         case .spaceSynced:
-            return Translations(en: "Space synced", tr: "Ortak alan eşitlendi", de: "Bereich synchronisiert")
+            return Translations(en: "Folder synced", tr: "Klasör eşitlendi", de: "Ordner synchronisiert")
         case .externalChangesSynced:
             return Translations(
                 en: "External changes synced",
@@ -2047,9 +2239,9 @@ final class ClarityL10n: ObservableObject {
             )
         case .chooseSpacesFolder:
             return Translations(
-                en: "Choose Spaces Folder…",
-                tr: "Ortak Alan Klasörü Seç…",
-                de: "Bereichsordner wählen…"
+                en: "Choose Folder…",
+                tr: "Klasör Seç…",
+                de: "Ordner wählen…"
             )
         case .localFolderLabel:
             return Translations(en: "Local folder", tr: "Yerel klasör", de: "Lokaler Ordner")
@@ -2061,18 +2253,18 @@ final class ClarityL10n: ObservableObject {
             )
         case .signInToSuggest:
             return Translations(
-                en: "Sign in with your GitHub account to suggest changes",
-                tr: "Öneri göndermek için GitHub hesabınızla giriş yapın",
-                de: "Mit GitHub-Konto anmelden, um Änderungen vorzuschlagen"
+                en: "Sign in to suggest changes",
+                tr: "Değişiklik önermek için giriş yapın",
+                de: "Anmelden, um Änderungen vorzuschlagen"
             )
         case .alreadyInLibrary:
             return Translations(
-                en: "Already in your library",
-                tr: "Zaten kitaplığınızda",
-                de: "Bereits in Ihrer Bibliothek"
+                en: "Already in your notes",
+                tr: "Zaten notlarınızda",
+                de: "Bereits in deinen Notizen"
             )
         case .roleInvited:
-            return Translations(en: "Invited", tr: "Davetli", de: "Eingeladen")
+            return Translations(en: "Invited", tr: "Davet edildi", de: "Eingeladen")
         case .roleNoAccess:
             return Translations(en: "No access", tr: "Erişim yok", de: "Kein Zugriff")
         case .loadingSuggestions:
@@ -2089,15 +2281,153 @@ final class ClarityL10n: ObservableObject {
             )
         case .saveAsSeparateNote:
             return Translations(
-                en: "Save as separate note",
-                tr: "Ayrı not olarak kaydet",
-                de: "Als eigene Notiz speichern"
+                en: "Accept as a separate note",
+                tr: "Ayrı bir not olarak kabul et",
+                de: "Als eigene Notiz annehmen"
             )
         case .noPreviewNotes:
             return Translations(
-                en: "No notes in this space yet.",
-                tr: "Bu ortak alanda henüz not yok.",
-                de: "Noch keine Notizen in diesem Bereich."
+                en: "No notes in this folder yet.",
+                tr: "Bu klasörde henüz not yok.",
+                de: "Noch keine Notizen in diesem Ordner."
+            )
+
+        // UX-1 §3 / §4.5 / §4.6 / §5.9 / §5.10 — Familiar Shared Folder Vocabulary
+        case .share:
+            return Translations(en: "Share", tr: "Paylaş", de: "Teilen")
+        case .shareEllipsis:
+            return Translations(en: "Share…", tr: "Paylaş…", de: "Teilen…")
+        case .newSharedFolder:
+            return Translations(
+                en: "New Shared Folder…",
+                tr: "Yeni Paylaşılan Klasör…",
+                de: "Neuer geteilter Ordner…"
+            )
+        case .peopleWithAccess:
+            return Translations(
+                en: "People with access",
+                tr: "Erişimi olan kişiler",
+                de: "Personen mit Zugriff"
+            )
+        case .generalAccess:
+            return Translations(en: "General access", tr: "Genel erişim", de: "Allgemeiner Zugriff")
+        case .onlyInvited:
+            return Translations(
+                en: "Only people added",
+                tr: "Yalnızca eklenen kişiler",
+                de: "Nur hinzugefügte Personen"
+            )
+        case .anyoneWithLink:
+            return Translations(
+                en: "Anyone with the link can view",
+                tr: "Bağlantıya sahip herkes görüntüleyebilir",
+                de: "Jeder mit dem Link kann ansehen"
+            )
+        case .anyoneHint:
+            return Translations(
+                en: "Signed-in visitors can suggest changes",
+                tr: "Giriş yapanlar değişiklik önerebilir",
+                de: "Angemeldete können Änderungen vorschlagen"
+            )
+        case .shareVia:
+            return Translations(en: "Share via…", tr: "Şununla paylaş…", de: "Teilen über…")
+        case .requestAccess:
+            return Translations(en: "Request access", tr: "Erişim iste", de: "Zugriff anfordern")
+        case .joinFolder:
+            return Translations(en: "Join folder", tr: "Klasöre katıl", de: "Ordner beitreten")
+        case .modeEditing:
+            return Translations(en: "Editing", tr: "Düzenleme", de: "Bearbeiten")
+        case .modeSuggesting:
+            return Translations(en: "Suggesting", tr: "Öneride bulunma", de: "Vorschlagen")
+        case .modeViewing:
+            return Translations(en: "Viewing", tr: "Görüntüleme", de: "Ansehen")
+        case .syncStatusSaved:
+            return Translations(en: "Saved", tr: "Kaydedildi", de: "Gespeichert")
+        case .showChanges:
+            return Translations(en: "Show changes", tr: "Değişiklikleri göster", de: "Änderungen anzeigen")
+        case .leaveFolder:
+            return Translations(en: "Leave Folder…", tr: "Klasörden Ayrıl…", de: "Ordner verlassen…")
+        case .stopSharing:
+            return Translations(en: "Stop Sharing…", tr: "Paylaşımı Durdur…", de: "Freigabe beenden…")
+        case .useWithAI:
+            return Translations(en: "Use with AI", tr: "Yapay zekâ ile kullan", de: "Mit KI verwenden")
+        case .sendCopy:
+            return Translations(en: "Send a Copy", tr: "Kopya Gönder", de: "Kopie senden")
+        case .continueGitHub:
+            return Translations(en: "Continue with GitHub", tr: "GitHub ile devam et", de: "Mit GitHub fortfahren")
+        case .noAccount:
+            return Translations(
+                en: "No GitHub account? Create one free (1 min)",
+                tr: "GitHub hesabın yok mu? Ücretsiz oluştur (1 dk)",
+                de: "Kein GitHub-Konto? Kostenlos erstellen (1 Min.)"
+            )
+        case .whyGitHub:
+            return Translations(en: "Why GitHub?", tr: "Neden GitHub?", de: "Warum GitHub?")
+        case .whyGitHubBody:
+            return Translations(
+                en: "Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.",
+                tr: "Paylaşılan notların kendi GitHub hesabında ücretsiz ve gizli saklanır. ClarityPad'in sunucusu yoktur, notlarını görmez.",
+                de: "Deine geteilten Notizen liegen kostenlos und privat in deinem eigenen GitHub-Konto. ClarityPad hat keine Server und sieht deine Notizen nie."
+            )
+        case .otherSignIn:
+            return Translations(
+                en: "Other sign-in options",
+                tr: "Diğer giriş seçenekleri",
+                de: "Weitere Anmeldeoptionen"
+            )
+        case .renameOnThisDevice:
+            return Translations(
+                en: "Rename on this device",
+                tr: "Bu cihazda yeniden adlandır",
+                de: "Auf diesem Gerät umbenennen"
+            )
+        case .markdownFile:
+            return Translations(en: "Markdown file", tr: "Markdown dosyası", de: "Markdown-Datei")
+        case .pdfFile:
+            return Translations(en: "PDF", tr: "PDF", de: "PDF")
+        case .suggestionFileForNoAccount:
+            return Translations(
+                en: "Suggestion file for someone without an account",
+                tr: "Hesabı olmayan biri için öneri dosyası",
+                de: "Vorschlagsdatei für jemanden ohne Konto"
+            )
+        case .menuFindInNote:
+            return Translations(en: "Find in Note", tr: "Notta Bul", de: "In Notiz suchen")
+        case .menuSearchAllNotes:
+            return Translations(en: "Search All Notes", tr: "Tüm Notlarda Ara", de: "Alle Notizen durchsuchen")
+        case .menuGettingStartedSharedFolders:
+            return Translations(
+                en: "Getting started with shared folders",
+                tr: "Paylaşılan klasörlere başlarken",
+                de: "Erste Schritte mit geteilten Ordnern"
+            )
+        case .menuExport:
+            return Translations(en: "Export", tr: "Dışa Aktar", de: "Exportieren")
+        case .leaveFolderConfirmButton:
+            return Translations(en: "Leave", tr: "Ayrıl", de: "Verlassen")
+        case .stopSharingConfirmButton:
+            return Translations(
+                en: "Make private and remove everyone",
+                tr: "Özel yap ve diğer herkesi kaldır",
+                de: "Privat machen und alle entfernen"
+            )
+        case .stopSharingDeleteHint:
+            return Translations(
+                en: "To delete it completely, use GitHub.",
+                tr: "Tamamen silmek için GitHub’ı kullanın.",
+                de: "Zum vollständigen Löschen GitHub verwenden."
+            )
+        case .leftSharedFolderToast:
+            return Translations(
+                en: "Left shared folder",
+                tr: "Paylaşılan klasörden ayrıldınız",
+                de: "Geteilten Ordner verlassen"
+            )
+        case .stoppedSharingToast:
+            return Translations(
+                en: "Stopped sharing folder",
+                tr: "Klasör paylaşımı durduruldu",
+                de: "Ordnerfreigabe beendet"
             )
         }
     }
