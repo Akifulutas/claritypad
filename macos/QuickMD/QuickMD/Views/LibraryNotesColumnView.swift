@@ -24,6 +24,10 @@ struct LibraryNotesColumnView: View {
     let onDeleteNote: (String) -> Void
     let onRevealNoteInFinder: (LibraryNote) -> Void
     var focusSearchTrigger: Int = 0
+    var activeFolder: LibraryFolder? = nil
+    var collaboratorsCount: Int = 1
+    var unreadNoteIds: Set<String> = []
+    var onOpenShareDialog: (() -> Void)? = nil
     var onOpenVersionHistory: ((LibraryNote) -> Void)? = nil
     var onCopyLinkToNote: ((LibraryNote) -> Void)? = nil
     var onCopyNoteForAI: ((LibraryNote) -> Void)? = nil
@@ -46,6 +50,34 @@ struct LibraryNotesColumnView: View {
         VStack(spacing: 0) {
             Color.clear
                 .frame(height: isFullScreen ? 4 : 52)
+
+            if SharedSpacesFeatureGate.isActive,
+               !isAllView,
+               let activeFolder,
+               activeFolder.isSharedSpace {
+                Button {
+                    onOpenShareDialog?()
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(activeFolder.name)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(palette.textPrimary)
+                            .lineLimit(1)
+                        Text(l10n.sharedWithPeopleCount(max(1, collaboratorsCount)))
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.folderBlue)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+                .padding(.bottom, 6)
+                .help(l10n.shareDialogTitle(for: activeFolder.name))
+                .accessibilityIdentifier("notes-shared-folder-header")
+            }
 
             searchBar
                 .padding(.horizontal, 10)
@@ -129,6 +161,7 @@ struct LibraryNotesColumnView: View {
                                             onDeleteNote(note.id)
                                         },
                                         isInSharedSpace: SharedSpacesFeatureGate.isActive && (foldersById[note.folderId]?.isSharedSpace == true),
+                                        isUnread: SharedSpacesFeatureGate.isActive && unreadNoteIds.contains(note.id),
                                         prompts: (SharedSpacesFeatureGate.isActive && foldersById[note.folderId]?.isSharedSpace == true)
                                             ? (onPromptsForFolder?(note.folderId) ?? [])
                                             : [],
@@ -269,6 +302,7 @@ private struct NoteCardRowView: View {
     let onRevealInFinder: () -> Void
     let onDelete: () -> Void
     let isInSharedSpace: Bool
+    let isUnread: Bool
     let prompts: [SpacePromptTemplate]
     let onOpenVersionHistory: (() -> Void)?
     let onCopyLinkToNote: (() -> Void)?
@@ -392,11 +426,19 @@ private struct NoteCardRowView: View {
                         }
                     }
             } else {
-                Text((!note.titleManual && note.title == NoteTextUtilities.defaultNoteTitle) ? l10n[.newNote] : note.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 6) {
+                    if isUnread {
+                        Circle()
+                            .fill(palette.folderBlue)
+                            .frame(width: 6.5, height: 6.5)
+                            .accessibilityHidden(true)
+                    }
+                    Text((!note.titleManual && note.title == NoteTextUtilities.defaultNoteTitle) ? l10n[.newNote] : note.title)
+                        .font(.system(size: 13, weight: isUnread ? .bold : .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
 
             HStack(spacing: 6) {
@@ -423,17 +465,33 @@ private struct NoteCardRowView: View {
                 .padding(.top, 1)
             }
 
-            if isInSharedSpace, let subdir = note.remoteSubdirectory, !subdir.isEmpty {
+            if isInSharedSpace, let pathLabel = note.sharedDisplayPathLabel, !pathLabel.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "folder")
                         .font(.system(size: 9))
-                    Text(subdir)
+                    Text(pathLabel)
                         .font(.system(size: 10, weight: .regular))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 .foregroundStyle(palette.textMuted)
                 .padding(.top, 1)
+            } else if isInSharedSpace, let lastAuthor = note.remote?.lastEditedByName, !lastAuthor.isEmpty {
+                Text(note.remote?.lastEditedBySelf == true ? l10n[.youAuthorName] : lastAuthor)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(palette.textMuted)
+                    .lineLimit(1)
+                    .padding(.top, 1)
+            }
+
+            if isInSharedSpace && note.pendingSuggestionSentAt != nil {
+                Text(l10n[.suggestedWaiting])
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(palette.accentText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(palette.accentSurface, in: Capsule())
+                    .padding(.top, 2)
             }
 
             if isInSharedSpace && note.isConflictNote {

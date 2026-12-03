@@ -610,3 +610,184 @@ enum TreeDiffPlanner {
         return actions
     }
 }
+
+// MARK: - Word-Level Inline Diff Tokenizer (§5.6 Suggestions, §5.8 Version History)
+
+enum WordDiffKind: Equatable, Sendable {
+    case unchanged
+    case added
+    case removed
+}
+
+struct WordDiffToken: Identifiable, Equatable, Sendable {
+    let id: Int
+    let kind: WordDiffKind
+    let text: String
+}
+
+enum WordDiff {
+    /// Losslessly splits `text` into word, whitespace, and punctuation tokens (`tokenize(s).joined() == s`).
+    static func tokenize(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        enum Bucket {
+            case word
+            case whitespace
+            case symbol
+        }
+        func classify(_ ch: Character) -> Bucket {
+            if ch.isWhitespace || ch.isNewline { return .whitespace }
+            if ch.isLetter || ch.isNumber || ch == "_" || ch == "'" || ch == "’" { return .word }
+            return .symbol
+        }
+
+        var tokens: [String] = []
+        var buffer = ""
+        var activeBucket: Bucket? = nil
+
+        for ch in text {
+            let b = classify(ch)
+            if b == .symbol {
+                if !buffer.isEmpty {
+                    tokens.append(buffer)
+                    buffer = ""
+                }
+                tokens.append(String(ch))
+                activeBucket = nil
+                continue
+            }
+            if let cur = activeBucket, cur == b {
+                buffer.append(ch)
+            } else {
+                if !buffer.isEmpty {
+                    tokens.append(buffer)
+                }
+                buffer = String(ch)
+                activeBucket = b
+            }
+        }
+        if !buffer.isEmpty {
+            tokens.append(buffer)
+        }
+        return tokens
+    }
+
+    /// Computes coalesced word-level diff tokens transforming `old` into `new`.
+    /// Uses `MyersDiff.editHunks` cleanly without duplicating diff logic, falling back
+    /// per-line for very large documents to remain responsive.
+    static func diff(old: String, new: String) -> [WordDiffToken] {
+        if old == new {
+            return old.isEmpty ? [] : [WordDiffToken(id: 0, kind: .unchanged, text: old)]
+        }
+
+        let oldTokens = tokenize(old)
+        let newTokens = tokenize(new)
+
+        // Guard against extreme token counts (> 3,500 tokens): run line-scoped word diff or hunk diff
+        if oldTokens.count + newTokens.count > 3_500 {
+            return lineScopedFallbackDiff(old: old, new: new)
+        }
+
+        let hunks = MyersDiff.editHunks(from: oldTokens, to: newTokens)
+        return buildCoalescedTokens(oldTokens: oldTokens, hunks: hunks)
+    }
+
+    private static func lineScopedFallbackDiff(old: String, new: String) -> [WordDiffToken] {
+        let oldLines = MyersDiff.splitLinesLossless(old)
+        let newLines = MyersDiff.splitLinesLossless(new)
+        let hunks = MyersDiff.editHunks(from: oldLines, to: newLines)
+
+        var rawTokens: [(WordDiffKind, String)] = []
+        var oldCursor = 0
+
+        for hunk in hunks {
+            if oldCursor < hunk.baseStart {
+                rawTokens.append((.unchanged, oldLines[oldCursor..<hunk.baseStart].joined()))
+            }
+
+            let removedSlice = oldLines[hunk.baseStart..<hunk.baseEnd].joined()
+            let addedSlice = hunk.replacement.joined()
+
+            if !removedSlice.isEmpty && !addedSlice.isEmpty {
+                let remTokens = tokenize(removedSlice)
+                let addTokens = tokenize(addedSlice)
+                var prefix = 0
+                let minLen = min(remTokens.count, addTokens.count)
+                while prefix < minLen && remTokens[prefix] == addTokens[prefix] {
+                    prefix += 1
+                }
+                var suffix = 0
+                while suffix < (minLen - prefix)
+                    && remTokens[remTokens.count - 1 - suffix] == addTokens[addTokens.count - 1 - suffix] {
+                    suffix += 1
+                }
+
+                if prefix > 0 {
+                    rawTokens.append((.unchanged, remTokens[0..<prefix].joined()))
+                }
+                let midRem = Array(remTokens[prefix..<(remTokens.count - suffix)])
+                let midAdd = Array(addTokens[prefix..<(addTokens.count - suffix)])
+                if midRem.count + midAdd.count <= 1_500 && !midRem.isEmpty && !midAdd.isEmpty {
+                    let subHunks = MyersDiff.editHunks(from: midRem, to: midAdd)
+                    for token in buildCoalescedTokens(oldTokens: midRem, hunks: subHunks) {
+                        rawTokens.append((token.kind, token.text))
+                    }
+                } else {
+                    if !midRem.isEmpty { rawTokens.append((.removed, midRem.joined())) }
+                    if !midAdd.isEmpty { rawTokens.append((.added, midAdd.joined())) }
+                }
+                if suffix > 0 {
+                    rawTokens.append((.unchanged, remTokens[(remTokens.count - suffix)..<remTokens.count].joined()))
+                }
+            } else {
+                if !removedSlice.isEmpty { rawTokens.append((.removed, removedSlice)) }
+                if !addedSlice.isEmpty { rawTokens.append((.added, addedSlice)) }
+            }
+
+            oldCursor = hunk.baseEnd
+        }
+
+        if oldCursor < oldLines.count {
+            rawTokens.append((.unchanged, oldLines[oldCursor..<oldLines.count].joined()))
+        }
+
+        return coalescePairs(rawTokens)
+    }
+
+    private static func buildCoalescedTokens(oldTokens: [String], hunks: [LineEditHunk]) -> [WordDiffToken] {
+        var raw: [(WordDiffKind, String)] = []
+        var oldCursor = 0
+
+        for hunk in hunks {
+            if oldCursor < hunk.baseStart {
+                raw.append((.unchanged, oldTokens[oldCursor..<hunk.baseStart].joined()))
+            }
+            if hunk.baseStart < hunk.baseEnd {
+                raw.append((.removed, oldTokens[hunk.baseStart..<hunk.baseEnd].joined()))
+            }
+            if !hunk.replacement.isEmpty {
+                raw.append((.added, hunk.replacement.joined()))
+            }
+            oldCursor = hunk.baseEnd
+        }
+
+        if oldCursor < oldTokens.count {
+            raw.append((.unchanged, oldTokens[oldCursor..<oldTokens.count].joined()))
+        }
+
+        return coalescePairs(raw)
+    }
+
+    private static func coalescePairs(_ raw: [(WordDiffKind, String)]) -> [WordDiffToken] {
+        var out: [WordDiffToken] = []
+        var nextId = 0
+        for (kind, text) in raw where !text.isEmpty {
+            if let last = out.last, last.kind == kind {
+                out[out.count - 1] = WordDiffToken(id: last.id, kind: kind, text: last.text + text)
+            } else {
+                out.append(WordDiffToken(id: nextId, kind: kind, text: text))
+                nextId += 1
+            }
+        }
+        return out
+    }
+}

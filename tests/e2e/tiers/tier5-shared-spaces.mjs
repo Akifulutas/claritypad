@@ -782,9 +782,15 @@ export function buildTier5Tests() {
             const remoteBeforeResolve = gh.getRepoFiles('alice', 'conflict-space');
             assert.equal(Object.keys(remoteBeforeResolve).some(p => p.includes('my-version')), false, 'Sibling must NOT be pushed before Keep both');
 
-            // Open compare modal & verify zero Git jargon
+            // Open compare modal & verify named attribution + zero Git jargon
             await app.click('#spaceConflictCompareBtn', 'Compare two versions button');
             await waitForVisible(app, '#spaceConflictBackdrop', 'Side-by-side conflict compare modal');
+            const conflictLabels = await page.evaluate(() => ({
+              theirsLbl: document.getElementById('conflictTheirsLabel')?.textContent?.trim() || '',
+              keepTheirs: document.getElementById('conflictKeepTheirsBtn')?.textContent?.trim() || '',
+            }));
+            assert.match(conflictLabels.theirsLbl, /bob/i, `Expected remote author name in conflict label, got "${conflictLabels.theirsLbl}"`);
+            assert.match(conflictLabels.keepTheirs, /bob/i, `Expected remote author name on Keep button, got "${conflictLabels.keepTheirs}"`);
             await assertNoGitJargon(page, ['#spaceConflictBanner', '#spaceConflictBackdrop'], 'Conflict compare UI');
 
             // Resolve with Keep mine -> pushes Alice's text, removes sibling, clears banner
@@ -848,11 +854,13 @@ export function buildTier5Tests() {
             if (!openedHist) {
               await app.runCommandPaletteQuery('Version history');
             }
-            await waitForVisible(app, '#versionHistoryBackdrop', 'Version history side sheet');
+            await waitForVisible(app, '#versionHistoryBackdrop', 'Version history right-side panel');
+            await waitForVisible(app, '#versionHistoryDrawer', 'Version history drawer');
             await app.page.waitFor(() => {
-              return document.querySelectorAll('#versionHistoryList .space-list-item').length >= 3;
-            }, { timeoutMs: 8000, label: '3 history entries rendered' });
-            await assertNoGitJargon(page, ['#versionHistoryBackdrop'], 'Version history sheet', { allowLegacySpace: true });
+              return document.querySelectorAll('#versionHistoryList .space-list-item').length >= 3 &&
+                document.querySelectorAll('#versionHistoryList [data-day-group]').length >= 1;
+            }, { timeoutMs: 8000, label: '3 day-grouped history entries rendered' });
+            await assertNoGitJargon(page, ['#versionHistoryBackdrop'], 'Version history panel', { allowLegacySpace: true });
 
             // Click the oldest version (Version 1)
             await page.evaluate(() => {
@@ -862,13 +870,15 @@ export function buildTier5Tests() {
             });
             await app.page.waitFor(() => {
               const btn = document.getElementById('versionRestoreBtn');
-              return Boolean(
-                (document.getElementById('versionHistoryPreview')?.textContent || '').includes('Version 1 original foundation') &&
-                btn && !btn.disabled
-              );
+              const preview = document.getElementById('versionHistoryPreview');
+              if (!preview || !btn || btn.disabled) return false;
+              const clone = preview.cloneNode(true);
+              clone.querySelectorAll('del').forEach(d => d.remove());
+              const renderedWithoutDel = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+              return renderedWithoutDel.includes('Version 1 original foundation');
             }, { timeoutMs: 6000, label: 'Version 1 rendered in history preview and Restore enabled' });
 
-            // Click Restore this version
+            // Click Restore this version & check Close label / restored toast
             await app.click('#versionRestoreBtn', 'Restore this version button');
             await waitForHidden(app, '#versionHistoryBackdrop', 'Version history closes after restore', 8000);
 
@@ -1175,76 +1185,82 @@ export function buildTier5Tests() {
               return found;
             }, { timeoutMs: 8000, intervalMs: 150, label: 'review-suggestions action appears after sync' });
 
-            // 1. Review & Accept PR #1 via standalone #suggestionsBackdrop
+            // 1. Review & Accept PR #1 inside split-view #suggestionsBackdrop
             await page.evaluate(() => {
               document.querySelector('#folderActionMenu [data-action="review-suggestions"]')?.click();
             });
-            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal');
-            await app.page.waitFor(() => document.querySelectorAll('#suggestionsList .space-list-item button').length >= 3, {
+            await waitForVisible(app, '#suggestionsBackdrop', 'Split Suggestions review modal');
+            await app.page.waitFor(() => document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]').length >= 3, {
               timeoutMs: 8000,
-              label: '3 suggestions listed',
+              label: '3 suggestions listed in split review',
             });
-            await assertNoGitJargon(page, ['#suggestionsBackdrop'], 'Suggestions modal');
+            await assertNoGitJargon(page, ['#suggestionsBackdrop'], 'Suggestions split review modal');
 
             await page.evaluate(() => {
-              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item'));
+              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]'));
               const hit = items.find(li => (li.textContent || '').includes('Improve physiology intro'));
-              hit?.querySelector('button')?.click();
+              hit?.click();
             });
-            await waitForVisible(app, '#suggestionReviewBackdrop', 'Suggestion review modal');
-            await app.page.waitFor(() => (document.getElementById('suggestionReviewDiff')?.textContent || '').includes('Accepted Carol improvement'), {
-              timeoutMs: 6000,
-              label: 'Rendered suggestion diff visible',
-            });
-            await assertNoGitJargon(page, ['#suggestionReviewBackdrop'], 'Suggestion review modal');
-            await app.click('#suggestionAcceptBtn', 'Accept suggestion button');
-            await waitForHidden(app, '#suggestionReviewBackdrop', 'Suggestion review closes after Accept', 8000);
+            await app.page.waitFor(() => {
+              const diffEl = document.getElementById('suggestionsWordDiff');
+              const acceptBtn = document.getElementById('suggestionsAcceptBtn');
+              return Boolean(
+                diffEl &&
+                (diffEl.textContent || '').includes('Carol improvement') &&
+                diffEl.querySelector('ins.space-wdiff-add') &&
+                acceptBtn && !acceptBtn.disabled
+              );
+            }, { timeoutMs: 6000, label: 'Word-level suggestion diff rendered' });
+            await app.click('#suggestionsAcceptBtn', 'Accept suggestion button');
 
-            const pullsAfterAccept = gh.getPulls('alice', 'review-space');
-            assert.equal(pullsAfterAccept.find(p => p.number === prAccept).merged, true, 'PR #1 must be merged');
+            await waitUntil(() => {
+              const pulls = gh.getPulls('alice', 'review-space');
+              return pulls.find(p => p.number === prAccept)?.merged === true;
+            }, { timeoutMs: 8000, label: 'PR #1 merged' });
             assert.ok((gh.getRepoFiles('alice', 'review-space')['physiology.md'] || '').includes('Accepted Carol improvement'));
 
-            // 2. Review & Decline PR #2
-            await openFolderMenuAction(app, 'Review Folder', 'review-suggestions', { shared: true });
-            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal for PR #2');
+            // 2. Review & Reject PR #2 directly inside open #suggestionsBackdrop
             await app.page.waitFor(() => (document.getElementById('suggestionsList')?.textContent || '').includes('Typo draft to decline'), {
               timeoutMs: 8000,
-              label: 'PR #2 listed',
+              label: 'PR #2 listed after PR #1 accept',
             });
             await page.evaluate(() => {
-              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item'));
+              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]'));
               const hit = items.find(li => (li.textContent || '').includes('Typo draft to decline'));
-              hit?.querySelector('button')?.click();
+              hit?.click();
             });
-            await waitForVisible(app, '#suggestionReviewBackdrop', 'Suggestion review modal for PR #2');
-            await app.page.waitFor(() => (document.getElementById('suggestionReviewDiff')?.textContent || '').includes('Declined draft'), {
-              timeoutMs: 6000,
-              label: 'PR #2 rendered diff loaded before Decline',
-            });
-            await app.click('#suggestionDeclineBtn', 'Decline suggestion button');
-            await waitForHidden(app, '#suggestionReviewBackdrop', 'Suggestion review closes after Decline', 8000);
+            await app.page.waitFor(() => {
+              const btn = document.getElementById('suggestionsRejectBtn');
+              const diffEl = document.getElementById('suggestionsWordDiff');
+              if (!diffEl || !btn || btn.disabled) return false;
+              const clone = diffEl.cloneNode(true);
+              clone.querySelectorAll('del').forEach(d => d.remove());
+              const proposedRendered = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+              return proposedRendered.includes('Declined draft') && Boolean(diffEl.querySelector('ins.space-wdiff-add'));
+            }, { timeoutMs: 6000, label: 'PR #2 word diff loaded before Reject' });
+            await app.click('#suggestionsRejectBtn', 'Reject suggestion button');
 
-            const declinedPr = gh.getPulls('alice', 'review-space').find(p => p.number === prDecline);
-            assert.equal(declinedPr.state, 'closed');
+            const declinedPr = await waitUntil(() => {
+              const pr = gh.getPulls('alice', 'review-space').find(p => p.number === prDecline);
+              return pr && pr.state === 'closed' ? pr : null;
+            }, { timeoutMs: 8000, label: 'PR #2 closed after Reject' });
             assert.equal(declinedPr.merged, false);
 
-            // 3. Review Conflicting PR #3 -> out-of-date banner -> Accept anyway as separate note
-            await openFolderMenuAction(app, 'Review Folder', 'review-suggestions', { shared: true });
-            await waitForVisible(app, '#suggestionsBackdrop', 'Standalone Suggestions modal for PR #3');
+            // 3. Review Conflicting PR #3 -> out-of-date banner -> Accept as a separate note under ⋯ menu
             await app.page.waitFor(() => (document.getElementById('suggestionsList')?.textContent || '').includes('Conflicting summary'), {
               timeoutMs: 8000,
               label: 'PR #3 listed',
             });
             await page.evaluate(() => {
-              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item'));
+              const items = Array.from(document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]'));
               const hit = items.find(li => (li.textContent || '').includes('Conflicting summary'));
-              hit?.querySelector('button')?.click();
+              hit?.click();
             });
-            await waitForVisible(app, '#suggestionReviewBackdrop', 'Suggestion review modal for PR #3');
-            await waitForVisible(app, '#suggestionOutOfDateBanner', 'Out of date banner for conflicting PR', 6000);
-            await waitForVisible(app, '#suggestionAcceptSeparateBtn', 'Accept anyway as separate note button', 6000);
-            await app.click('#suggestionAcceptSeparateBtn', 'Accept anyway as separate note button');
-            await waitForHidden(app, '#suggestionReviewBackdrop', 'Modal closes after accepting as separate note', 8000);
+            await waitForVisible(app, '#suggestionsOutOfDateBanner', 'Out of date banner for conflicting PR', 6000);
+            await app.click('#suggestionsMoreBtn', 'Overflow ⋯ button in suggestion review');
+            await waitForVisible(app, '#suggestionsAcceptSeparateBtn', 'Accept as a separate note inside ⋯ menu', 4000);
+            await app.click('#suggestionsAcceptSeparateBtn', 'Accept as a separate note button');
+            await waitForHidden(app, '#suggestionsBackdrop', 'Suggestions split review closes when queue empties', 8000);
 
             // Verify main note preserved AND new separate note pushed to fake repo
             const finalFiles = await waitUntil(() => {
@@ -1670,10 +1686,15 @@ export function buildTier5Tests() {
             assert.equal(menuCheck.actions.includes('use-with-ai-toggle'), true, 'Shared folder menu must include Use with AI submenu');
             await assertNoGitJargon(page, ['#folderActionMenu'], 'Owner shared folder menu');
 
-            // Click Stop Sharing… -> sets repo private, removes collaborators, never calls DELETE /repos/...
+            // Click Stop Sharing… -> opens §5.9 confirm dialog with GitHub hint -> sets repo private, removes collaborators, never calls DELETE /repos/...
             await page.evaluate(() => {
               document.querySelector('#folderActionMenu [data-action="stop-sharing"]')?.click();
             });
+            await waitForVisible(app, '#spaceConfirmBackdrop', 'Stop Sharing confirmation dialog');
+            await waitForVisible(app, '#spaceConfirmExtraLink', 'To delete completely, use GitHub link');
+            await assertNoGitJargon(page, ['#spaceConfirmBackdrop'], 'Stop Sharing confirmation dialog', { allowGitHubAccount: true });
+            await app.click('#spaceConfirmProceedBtn', 'Confirm Stop Sharing');
+            await waitForHidden(app, '#spaceConfirmBackdrop', 'Stop Sharing dialog closes');
             await waitUntil(() => {
               const repo = gh.getRepo('alice', 'shared-folder');
               return repo && repo.private === true && !repo.collaborators.has('bob');
@@ -1685,7 +1706,7 @@ export function buildTier5Tests() {
           }
         );
 
-        // Part B: Member Bob uses Leave Folder… -> removes local copy cleanly with zero repo DELETE requests
+        // Part B: Member Bob uses Leave Folder… -> confirms §5.9 dialog, best-effort removes self collaborator, removes local copy with zero repo DELETE requests
         await withSpacesEnv(
           createPage,
           { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
@@ -1723,10 +1744,18 @@ export function buildTier5Tests() {
             await page.evaluate(() => {
               document.querySelector('#folderActionMenu [data-action="leave-space"]')?.click();
             });
+            await waitForVisible(app, '#spaceConfirmBackdrop', 'Leave Folder confirmation dialog');
+            await assertNoGitJargon(page, ['#spaceConfirmBackdrop'], 'Leave Folder confirmation dialog');
+            await app.click('#spaceConfirmProceedBtn', 'Confirm Leave Folder');
+            await waitForHidden(app, '#spaceConfirmBackdrop', 'Leave Folder dialog closes');
             await waitForHidden(app, '#sharedFoldersSection', 'Shared section hidden after leaving sole shared folder');
 
             const deleteReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname === '/repos/alice/shared-chem');
             assert.equal(deleteReqs.length, 0, 'Leave Folder must NEVER call DELETE /repos');
+            await waitUntil(() => {
+              const collabDel = gh.getRequests(r => r.method === 'DELETE' && r.pathname === '/repos/alice/shared-chem/collaborators/bob');
+              return collabDel.length >= 1;
+            }, { timeoutMs: 4000, label: 'Best-effort collaborator self-removal called' });
             assert.ok(gh.getRepo('alice', 'shared-chem'), 'Remote repo must remain untouched after Leave Folder');
             app.assertZeroPageErrors();
           }
@@ -2264,13 +2293,17 @@ export function buildTier5Tests() {
           const reqUrlCopied = await friendCtx.page.evaluate(() => window.__e2eClipboardText || '');
           assert.ok(reqUrlCopied.includes('#space=gh:alice/cardio-private&request=@bob'), `Expected request link, got "${reqUrlCopied}"`);
 
-          // 3. Security guard: Owner receives malformed requester -> NEVER auto-invites or opens access request row
+          // 3. Security guard: Owner receives malformed requester -> NEVER auto-invites or opens access request row (already joined opens folder directly)
           await openPlusFolderMenuAction(ownerCtx.app, 'open-invite');
           await waitForVisible(ownerCtx.app, '#joinSpaceBackdrop', 'Open invite modal for malformed request guard');
           await ownerCtx.app.fillInput('#joinSpaceInput', '#space=gh:alice/cardio-private&request=bob/../../evil', 'Malformed request input');
           await ownerCtx.app.click('#joinSpaceSubmitBtn', 'Submit malformed request input');
-          await waitForVisible(ownerCtx.app, '#spaceJoinPreviewStage', 'Malformed request ignored and did not queue access row', 6000);
-          await ownerCtx.app.click('#joinPreviewCloseBtn', 'Close preview');
+          await waitForHidden(ownerCtx.app, '#joinSpaceBackdrop', 'Invite modal closes', 6000);
+          await ownerCtx.app.page.waitFor(() => {
+            const shareOpen = Boolean(document.getElementById('shareSpaceBackdrop')?.classList?.contains('open'));
+            const stageOpen = !document.getElementById('spaceJoinPreviewStage')?.hidden;
+            return !shareOpen && !stageOpen;
+          }, { timeoutMs: 6000, label: 'Malformed request did not open Share access request row and already-joined opened directly' });
           assert.equal(gh.getRepo('alice', 'cardio-private').invitations.size, 0, 'Malformed request must NEVER send invitation');
 
           // 4. Owner opens Friend Bob's valid &request=@bob link -> opens Share dialog with [Add] / [Ignore] -> still 0 invites until Add clicked!
@@ -2429,6 +2462,465 @@ export function buildTier5Tests() {
               label: 'Paste button populated #joinSpaceInput',
             });
             await app.click('#joinSpaceCloseBtn', 'Close Open Invite Link modal');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+
+    // ================= UX-4: JOIN MATRIX, STAGE HEADER, AWARENESS, WORD DIFF, HISTORY PANEL & USE WITH AI =================
+    {
+      id: 'T5-25',
+      tier: 5,
+      feature: 'F10-UX4',
+      title: 'UX-4: 6-state Join Matrix (strictly 1 primary CTA each) + Folder Home + missing space.json hint + hidden root system files vs docs/README',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'pub-home',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Pub Home', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                '.claritypad/prompts/contribute.md': '# Prompt\n',
+                'README.md': '# Pub Home Root Readme\n',
+                'INDEX.md': '# Index\n',
+                'AGENTS.md': '# Agents\n',
+                'CLAUDE.md': '# Claude Rules\n',
+                'docs/README.md': '# Nested Docs Readme\n\nSubdirectory readme must stay visible.\n',
+                'cardio.md': '# Cardiac Output\n\nCO = HR x SV.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'non-cp-repo',
+              isPrivate: false,
+              files: {
+                'README.md': '# External Docs\n',
+                'guide.md': '# Plain Markdown\n\nImported plain repo note.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'priv-invite',
+              isPrivate: true,
+              invitations: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Priv Invite', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Priv Invite\n',
+                'lecture1.md': '# Lecture 1\n\nSecret invited content.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'priv-locked',
+              isPrivate: true,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Priv Locked', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Locked\n',
+              },
+            });
+
+            async function getVisibleJoinButtons() {
+              return page.evaluate(() => {
+                const ids = [
+                  'joinPreviewAddBtn',
+                  'joinPreviewAcceptInviteBtn',
+                  'joinPreviewRequestAccessBtn',
+                  'joinPreviewSignInBtn',
+                  'joinPreviewSignInSuggestBtn',
+                  'joinPreviewDeclineInviteBtn',
+                  'joinPreviewSwitchAccountBtn',
+                ];
+                const vis = {};
+                for (const id of ids) {
+                  const el = document.getElementById(id);
+                  vis[id] = Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none');
+                }
+                const meta = document.getElementById('joinPreviewMeta')?.textContent?.trim() || '';
+                const noConfigVis = Boolean(document.getElementById('joinPreviewNoConfigHint') && !document.getElementById('joinPreviewNoConfigHint').hidden);
+                const sugBadgeVis = Boolean(document.getElementById('joinPreviewSuggestingBadge') && !document.getElementById('joinPreviewSuggestingBadge').hidden);
+                const contentVis = Boolean(document.getElementById('joinPreviewContentWrap') && !document.getElementById('joinPreviewContentWrap').hidden);
+                const noteItems = Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn')).map(b => b.textContent.trim());
+                return { vis, meta, noConfigVis, sugBadgeVis, contentVis, noteItems };
+              });
+            }
+
+            // State 1: Signed out, public -> Add to my notes + Sign in to suggest changes + Folder Home + hidden root system files
+            await app.open('/#space=gh:alice/pub-home');
+            await waitForVisible(app, '#joinPreviewAddBtn', 'State 1: Add to my notes button', 8000);
+            const s1 = await getVisibleJoinButtons();
+            assert.equal(s1.vis.joinPreviewAddBtn, true);
+            assert.equal(s1.vis.joinPreviewSignInSuggestBtn, true);
+            assert.equal(s1.vis.joinPreviewAcceptInviteBtn, false);
+            assert.equal(s1.vis.joinPreviewRequestAccessBtn, false);
+            assert.equal(s1.vis.joinPreviewSignInBtn, false);
+            assert.equal(s1.contentVis, true);
+            assert.equal(s1.noConfigVis, false);
+            assert.match(s1.meta, /@alice/i);
+            assert.match(s1.meta, /2 notes/i);
+            assert.equal(s1.noteItems.some(n => /Nested Docs Readme|README/i.test(n)), true, 'Nested docs/README must stay visible in preview');
+            await assertNoGitJargon(page, ['#spaceJoinPreviewStage'], 'Join State 1 public preview');
+
+            // Missing .claritypad/space.json hint on non-ClarityPad public repo
+            await page.evaluate(() => { location.hash = '#space=gh:alice/non-cp-repo'; });
+            await waitForVisible(app, '#joinPreviewNoConfigHint', 'Non-ClarityPad config hint', 8000);
+            const noCfgTxt = await page.evaluate(() => document.getElementById('joinPreviewNoConfigHint')?.textContent?.trim() || '');
+            assert.match(noCfgTxt, /wasn't created with ClarityPad/i);
+
+            // State 2: Signed out, private -> ONLY Continue with GitHub (no preview content)
+            await page.evaluate(() => { location.hash = '#space=gh:alice/priv-locked'; });
+            await waitForVisible(app, '#joinPreviewSignInBtn', 'State 2: Continue with GitHub button', 8000);
+            const s2 = await getVisibleJoinButtons();
+            assert.equal(s2.vis.joinPreviewSignInBtn, true);
+            assert.equal(s2.vis.joinPreviewAddBtn, false);
+            assert.equal(s2.vis.joinPreviewAcceptInviteBtn, false);
+            assert.equal(s2.vis.joinPreviewRequestAccessBtn, false);
+            assert.equal(s2.contentVis, false);
+
+            // Sign in as Bob for States 3..6
+            await app.click('#joinPreviewSignInBtn', 'Continue with GitHub on private folder');
+            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+
+            // State 4: Signed in, private, no access -> ONLY Request access + Sign in with another account
+            await waitForVisible(app, '#joinPreviewRequestAccessBtn', 'State 4: Request access button', 8000);
+            const s4 = await getVisibleJoinButtons();
+            assert.equal(s4.vis.joinPreviewRequestAccessBtn, true);
+            assert.equal(s4.vis.joinPreviewSwitchAccountBtn, true);
+            assert.equal(s4.vis.joinPreviewAddBtn, false);
+            assert.equal(s4.vis.joinPreviewAcceptInviteBtn, false);
+            assert.equal(s4.vis.joinPreviewSignInBtn, false);
+
+            // State 3: Signed in, pending invitation -> ONLY Join folder + Decline
+            await page.evaluate(() => { location.hash = '#space=gh:alice/priv-invite'; });
+            await waitForVisible(app, '#joinPreviewAcceptInviteBtn', 'State 3: Join folder button', 8000);
+            const s3 = await getVisibleJoinButtons();
+            assert.equal(s3.vis.joinPreviewAcceptInviteBtn, true);
+            assert.equal(s3.vis.joinPreviewDeclineInviteBtn, true);
+            assert.equal(s3.vis.joinPreviewAddBtn, false);
+            assert.equal(s3.vis.joinPreviewRequestAccessBtn, false);
+            assert.equal(s3.vis.joinPreviewSignInBtn, false);
+
+            // State 5: Signed in, public, not member -> ONLY Add to my notes + Suggesting badge -> Join and verify hidden system notes
+            await page.evaluate(() => { location.hash = '#space=gh:alice/pub-home'; });
+            await waitForVisible(app, '#joinPreviewAddBtn', 'State 5: Add to my notes (Suggesting)', 8000);
+            const s5 = await getVisibleJoinButtons();
+            assert.equal(s5.vis.joinPreviewAddBtn, true);
+            assert.equal(s5.sugBadgeVis, true);
+            assert.equal(s5.vis.joinPreviewAcceptInviteBtn, false);
+            assert.equal(s5.vis.joinPreviewRequestAccessBtn, false);
+            assert.equal(s5.vis.joinPreviewSignInBtn, false);
+
+            await app.click('#joinPreviewAddBtn', 'Join public folder in Suggesting mode');
+            await waitForHidden(app, '#spaceJoinPreviewStage', 'Preview closes on Add to my notes', 8000);
+            await selectSharedFolder(app, 'Pub Home');
+            const joinedNotes = (await app.getNotes()).map(n => n.title);
+            assert.equal(joinedNotes.some(t => /^index$/i.test(t)), false, 'Root INDEX.md must be hidden in Column 2');
+            assert.equal(joinedNotes.some(t => /^agents$/i.test(t)), false, 'Root AGENTS.md must be hidden in Column 2');
+            assert.equal(joinedNotes.some(t => /^claude$/i.test(t)), false, 'Root CLAUDE.md must be hidden in Column 2');
+            assert.equal(joinedNotes.some(t => /cardiac output/i.test(t)), true, 'Regular note must appear');
+            assert.equal(joinedNotes.some(t => /nested docs readme/i.test(t)), true, 'Subdirectory docs/README.md must appear');
+
+            // State 6: Already joined -> direct open without showing preview
+            await page.evaluate(() => { location.hash = '#space=gh:alice/pub-home'; });
+            await app.page.waitFor(() => {
+              const st = document.getElementById('spaceJoinPreviewStage');
+              return Boolean(st && st.hidden && (document.title || '').length > 0);
+            }, { timeoutMs: 4000, label: 'State 6: Already joined skips preview stage' });
+            await app.requireHidden('#spaceJoinPreviewStage', 'Already-joined link must open folder directly without preview');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-26',
+      tier: 5,
+      feature: 'F10-UX4',
+      title: 'UX-4: Stage §4.1 order (status text, avatars zero-network local, Mode pill Editing<->Suggesting same-repo PR) & Use with AI prompt sheet',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'team-edu',
+              isPrivate: true,
+              collaborators: ['bob', 'carol', 'dave'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Team Edu', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Team Edu\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'renal.md': '# Renal Filtration\n\nBaseline GFR equation.\n',
+              },
+            });
+            gh.commitFiles('alice', 'team-edu', { files: { 'renal.md': '# Renal Filtration\n\nCarol update.\n' }, message: 'Carol note edit', authorLogin: 'carol' });
+            gh.commitFiles('alice', 'team-edu', { files: { 'renal.md': '# Renal Filtration\n\nDave update.\n' }, message: 'Dave note edit', authorLogin: 'dave' });
+
+            // 1. Signed-out + local note -> zero avatar/GitHub requests, #saveDot visible, shared Stage controls hidden
+            await app.open('/');
+            await app.createTextNote({ title: 'Local Physiology', newFolderName: 'My Local', from: 'empty' });
+            await app.typeInEditor('# Local Physiology\n\nStrictly local.');
+            const localState = await page.evaluate(() => ({
+              syncHidden: Boolean(document.getElementById('spaceSyncDot')?.hidden),
+              avatarsHidden: Boolean(document.getElementById('stageEditorAvatarsBtn')?.hidden),
+              modeHidden: Boolean(document.getElementById('stageModeWrap')?.hidden),
+              saveDisplay: getComputedStyle(document.getElementById('saveDot')).display,
+            }));
+            assert.equal(localState.syncHidden, true);
+            assert.equal(localState.avatarsHidden, true);
+            assert.equal(localState.modeHidden, true);
+            assert.notEqual(localState.saveDisplay, 'none', '#saveDot must remain visible on local notes');
+            assertNoGitHubNetwork(page, gh, 'local note signed out with avatars hidden');
+
+            // 2. Sign in as Editor @bob & join Team Edu -> check Stage §4.1 order, avatars, clickable "Shared with N people"
+            await signInViaSettingsDeviceFlow(app);
+            await joinSpaceViaModal(app, 'alice/team-edu', 'Team Edu');
+            await selectSharedFolder(app, 'Team Edu');
+            await app.selectNote('Renal Filtration');
+
+            const stageHeader = await page.evaluate(() => {
+              const container = document.getElementById('stageTopRightControls');
+              const ids = Array.from(container?.children || []).map(el => el.id).filter(Boolean);
+              const statusTxt = document.getElementById('spaceSyncStatusText')?.textContent?.trim() || '';
+              const avatarCount = document.querySelectorAll('#stageEditorAvatarsBtn .stage-avatar-circle').length;
+              const modeTxt = document.getElementById('stageModeLabel')?.textContent?.trim() || '';
+              const saveDotDisplay = getComputedStyle(document.getElementById('saveDot')).display;
+              const notesMeta = document.getElementById('notesSharedMetaBtn')?.textContent?.trim() || '';
+              return { ids, statusTxt, avatarCount, modeTxt, saveDotDisplay, notesMeta };
+            });
+            assert.ok(stageHeader.ids.indexOf('spaceSyncDot') < stageHeader.ids.indexOf('stageEditorAvatarsBtn'));
+            assert.ok(stageHeader.ids.indexOf('stageEditorAvatarsBtn') < stageHeader.ids.indexOf('stageModeWrap'));
+            assert.ok(stageHeader.ids.indexOf('stageModeWrap') < stageHeader.ids.indexOf('viewModeBtn'));
+            assert.ok(stageHeader.ids.indexOf('outlineBtn') < stageHeader.ids.indexOf('stageShareBtn'));
+            assert.match(stageHeader.statusTxt, /^synced$/i);
+            assert.ok(stageHeader.avatarCount >= 1, 'Expected collaborator avatars on shared note');
+            assert.match(stageHeader.modeTxt, /^editing$/i);
+            assert.equal(stageHeader.saveDotDisplay, 'none', '#saveDot must be hidden on shared notes');
+            assert.match(stageHeader.notesMeta, /Shared with \d+ people/i);
+
+            // Clicking #notesSharedMetaBtn opens Share dialog
+            await app.click('#notesSharedMetaBtn', 'Clickable Shared with N people header');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog opened from Column 2 metadata button');
+            await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
+
+            // 3. Switch Mode pill to Suggesting -> Editor proposes via SAME-REPO branch + PR (0 /forks requests!) -> "Suggested · waiting" pill
+            await app.click('#stageModePillBtn', 'Stage mode pill');
+            await waitForVisible(app, '#stageModeMenu', 'Stage mode popover menu');
+            await app.click('#stageModeOptSuggesting', 'Switch Editor to Suggesting mode');
+            const switchedModeTxt = await page.evaluate(() => document.getElementById('stageModeLabel')?.textContent?.trim() || '');
+            assert.match(switchedModeTxt, /^suggesting$/i);
+
+            await app.typeInEditor('\n\nBob suggests verifying starling forces.', { atEnd: true });
+            await waitForVisible(app, '#spaceContributorBar', 'Suggestion bar appears in Editor Suggesting mode', 6000);
+            await app.fillInput('#spaceSuggestionMsgInput', 'Clarify Starling forces', 'Suggestion message');
+            await app.click('#spaceSendSuggestionBtn', 'Send suggestion as Editor');
+            await waitForHidden(app, '#spaceContributorBar', 'Suggestion bar clears after same-repo PR sent', 8000);
+
+            const forkReqs = gh.getRequests(r => r.method === 'POST' && r.pathname.endsWith('/forks'));
+            assert.equal(forkReqs.length, 0, 'Editor in Suggesting mode must create a same-repo branch/PR without calling /forks');
+            const pulls = gh.getPulls('alice', 'team-edu');
+            assert.equal(pulls.length, 1);
+            assert.equal(pulls[0].head.repo.full_name, 'alice/team-edu', 'Same-repo PR head must point to alice/team-edu');
+            await app.page.waitFor(() => {
+              const pill = document.querySelector('#noteList [data-role="note-suggested-pill"]');
+              return Boolean(pill && !pill.hidden && /suggested/i.test(pill.textContent || ''));
+            }, { timeoutMs: 6000, label: 'Suggested · waiting pill visible in note row' });
+
+            // 4. Use with AI -> Ready-made prompts -> #spacePromptDetailCard with Copy prompt & paste hint
+            await openFolderMenuAction(app, 'Team Edu', 'prompts', { shared: true });
+            await waitForVisible(app, '#spacePromptsBackdrop', 'Ready-made prompts dialog');
+            await page.evaluate(() => {
+              document.querySelector('#spacePromptsList .space-list-item')?.click();
+            });
+            await waitForVisible(app, '#spacePromptDetailCard', 'Clean prompt detail sheet');
+            const promptDetails = await page.evaluate(() => ({
+              hint: document.getElementById('spacePromptPasteHint')?.textContent?.trim() || '',
+              copyText: document.getElementById('spacePromptCopyBtn')?.textContent?.trim() || '',
+            }));
+            assert.match(promptDetails.hint, /paste it into your AI app/i);
+            assert.match(promptDetails.copyText, /copy prompt/i);
+            await assertNoGitJargon(page, ['#spacePromptsBackdrop'], 'Prompt template sheet');
+            await app.click('#spacePromptCopyBtn', 'Copy prompt button');
+            await app.click('#spacePromptsCloseBtn', 'Close Prompts modal');
+            await app.assertZeroSelects('UX-4 active Stage + Prompts');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-27',
+      tier: 5,
+      feature: 'F10-UX4',
+      title: 'UX-4: Unread lastSeenBlobSha dots + Last edited by + Show changes + Day-grouped History + Word-diff keyboard A/R/ArrowDown',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 120 },
+          async ({ app, page, gh }) => {
+            const nowMs = Date.now();
+            const yesterdayIso = new Date(nowMs - 86400000).toISOString();
+            const fiveDaysAgoIso = new Date(nowMs - 5 * 86400000).toISOString();
+
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'aware-lab',
+              isPrivate: false,
+              collaborators: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Aware Lab', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Aware Lab\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'ch1.md': '# Chapter 1\n\nOriginal foundation sentence.\n',
+                'ch2.md': '# Chapter 2\n\nSecond note baseline.\n',
+              },
+            });
+            gh.commitFiles('alice', 'aware-lab', {
+              files: { 'ch1.md': '# Chapter 1\n\nOriginal foundation sentence.\n\nOld 5-day edit.\n' },
+              message: 'Older revision',
+              authorLogin: 'alice',
+              date: fiveDaysAgoIso,
+            });
+            gh.commitFiles('alice', 'aware-lab', {
+              files: { 'ch1.md': '# Chapter 1\n\nOriginal foundation sentence.\n\nYesterday expansion.\n' },
+              message: 'Yesterday revision',
+              authorLogin: 'alice',
+              date: yesterdayIso,
+            });
+
+            // 1. Bob creates a local folder, joins Aware Lab, views ch1.md (records lastSeenBlobSha), then switches away to local folder
+            await app.open('/');
+            await app.createTextNote({ title: 'Local Memo', newFolderName: 'My Local', from: 'empty' });
+            await signInViaSettingsDeviceFlow(app);
+            await joinSpaceViaModal(app, 'alice/aware-lab', 'Aware Lab');
+            await selectSharedFolder(app, 'Aware Lab');
+            await app.selectNote('Chapter 1');
+
+            await app.selectFolder('My Local');
+            await app.selectNote('Local Memo');
+
+            // 2. Alice pushes updates to both ch1.md and ch2.md AND opens 2 suggestions while Bob is on local folder
+            gh.commitFiles('alice', 'aware-lab', {
+              files: {
+                'ch1.md': '# Chapter 1\n\nOriginal foundation sentence.\n\nYesterday expansion.\n\nNew bullet on preload.\n',
+                'ch2.md': '# Chapter 2\n\nSecond note updated remotely.\n',
+              },
+              message: 'Alice morning update',
+              authorLogin: 'alice',
+            });
+
+            const carolAuth = { Authorization: `Bearer ${gh.getUser('carol').token}`, 'Content-Type': 'application/json' };
+            await fetch(`${gh.apiBaseUrl}/repos/alice/aware-lab/forks`, { method: 'POST', headers: carolAuth });
+            const baseHeadSha = (await (await fetch(`${gh.apiBaseUrl}/repos/carol/aware-lab/git/ref/heads/main`, { headers: carolAuth })).json()).object.sha;
+            async function seedSuggestion(branch, title, ch1Body) {
+              await fetch(`${gh.apiBaseUrl}/repos/carol/aware-lab/git/refs`, {
+                method: 'POST', headers: carolAuth, body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseHeadSha }),
+              });
+              const t = await (await fetch(`${gh.apiBaseUrl}/repos/carol/aware-lab/git/trees`, {
+                method: 'POST', headers: carolAuth,
+                body: JSON.stringify({ base_tree: baseHeadSha, tree: [{ path: 'ch1.md', mode: '100644', type: 'blob', content: ch1Body }] }),
+              })).json();
+              const c = await (await fetch(`${gh.apiBaseUrl}/repos/carol/aware-lab/git/commits`, {
+                method: 'POST', headers: carolAuth, body: JSON.stringify({ message: title, tree: t.sha, parents: [baseHeadSha] }),
+              })).json();
+              await fetch(`${gh.apiBaseUrl}/repos/carol/aware-lab/git/refs/heads/${branch}`, {
+                method: 'PATCH', headers: carolAuth, body: JSON.stringify({ sha: c.sha, force: false }),
+              });
+              await fetch(`${gh.apiBaseUrl}/repos/alice/aware-lab/pulls`, {
+                method: 'POST', headers: carolAuth, body: JSON.stringify({ title, head: `carol:${branch}`, base: 'main' }),
+              });
+            }
+            await seedSuggestion('claritypad/carol/sug-a', 'First Carol suggestion', '# Chapter 1\n\nFirst suggestion body.\n');
+            await seedSuggestion('claritypad/carol/sug-b', 'Second Carol suggestion', '# Chapter 1\n\nOriginal foundation sentence.\n\nYesterday expansion.\n\nNew bullet on preload.\n\nSecond suggestion addition.\n');
+
+            // 3. Wait for sync pull -> folder blue unread dot & suggestion badge ② appear!
+            await app.page.waitFor(() => {
+              const row = document.querySelector('#sharedFolderList [data-folder-id]');
+              const udot = row?.querySelector('[data-role="folder-unread-dot"]');
+              const sbadge = row?.querySelector('[data-role="folder-suggestion-badge"]');
+              return Boolean(udot && !udot.hidden && sbadge && !sbadge.hidden && (sbadge.textContent || '').includes('②'));
+            }, { timeoutMs: 10000, label: 'Folder unread blue dot and suggestion badge ② appear' });
+
+            // 4. Enter Aware Lab -> both notes have unread dots, "2 notes changed since last visit [Show changes]" + "2 suggestions waiting [Review]"
+            await selectSharedFolder(app, 'Aware Lab');
+            await waitForVisible(app, '#spaceChangedSinceBanner', 'Changed since last visit banner', 6000);
+            await waitForVisible(app, '#spaceSuggestionsWaitingBanner', 'Suggestions waiting banner', 6000);
+            const unreadBeforeOpen = await page.evaluate(() => {
+              const dots = Array.from(document.querySelectorAll('#noteList [data-role="note-unread-dot"]')).filter(d => !d.hidden);
+              return dots.length;
+            });
+            assert.ok(unreadBeforeOpen >= 1, 'Expected unread note dots before selecting updated notes');
+
+            // Select Chapter 1 -> unread dot clears, Last edited by Alice Owner shows, Show changes highlights new block!
+            await app.selectNote('Chapter 1');
+            await waitForVisible(app, '#spaceLastEditedLine', 'Last edited attribution line', 6000);
+            const lastEditedTxt = await page.evaluate(() => document.getElementById('spaceLastEditedLine')?.textContent?.trim() || '');
+            assert.match(lastEditedTxt, /Last edited by/i);
+            assert.match(lastEditedTxt, /Alice/i);
+
+            await app.click('#spaceShowChangesBtn', 'Show changes button');
+            await app.page.waitFor(() => {
+              const pr = document.getElementById('preview');
+              return Boolean(pr && pr.classList.contains('show-changes-mode') && pr.querySelector('.space-changed-block'));
+            }, { timeoutMs: 6000, label: 'Show changes highlights added/changed blocks in Reader' });
+
+            // 5. Right-side Version History panel groups Today / Yesterday / earlier date & Esc closes cleanly
+            const histLabels = await page.evaluate(() => window.__claritySpaces?.groupHistoryCommitsByDay?.([
+              { sha: 'a', date: new Date().toISOString(), message: 'Today change', authorName: 'Alice' },
+              { sha: 'b', date: new Date(Date.now() - 86400000).toISOString(), message: 'Yesterday change', authorName: 'Alice' },
+              { sha: 'c', date: new Date(Date.now() - 5 * 86400000).toISOString(), message: 'Earlier change', authorName: 'Alice' },
+            ], 'en')?.map(g => g.label) || []);
+            assert.equal(histLabels[0], 'Today');
+            assert.equal(histLabels[1], 'Yesterday');
+            assert.equal(histLabels.length, 3);
+
+            await app.pressShortcut('Ctrl+Alt+Shift+H');
+            await waitForVisible(app, '#versionHistoryBackdrop', 'Right-side Version History drawer via shortcut', 6000);
+            await app.page.waitFor(() => {
+              const labels = Array.from(document.querySelectorAll('#versionHistoryList [data-day-group]')).map(g => (g.textContent || '').trim());
+              return labels.includes('Today') && labels.includes('Yesterday') && labels.length >= 3;
+            }, { timeoutMs: 8000, label: 'History drawer shows Today, Yesterday and older date buckets' });
+            await page.pressKey('Escape');
+            await waitForHidden(app, '#versionHistoryBackdrop', 'Escape closes right-side History drawer');
+
+            // 6. Click Review in banner -> split Word-Diff -> ArrowDown selects 2nd -> R rejects -> A accepts remaining!
+            await app.click('#spaceBannerReviewBtn', 'Review button in suggestions banner');
+            await waitForVisible(app, '#suggestionsBackdrop', 'Split suggestion review modal');
+            await app.page.waitFor(() => document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]').length === 2, {
+              timeoutMs: 6000,
+              label: '2 open suggestions loaded in split view',
+            });
+            await app.page.waitFor(() => Boolean(document.querySelector('#suggestionsWordDiff ins.space-wdiff-add, #suggestionsWordDiff del.space-wdiff-del')), {
+              timeoutMs: 6000,
+              label: 'Word-level diff markers rendered',
+            });
+            await page.evaluate(() => { document.activeElement?.blur?.(); });
+            await page.pressKey('ArrowDown');
+            await app.page.waitFor(() => {
+              const active = document.querySelector('#suggestionsList .space-list-item.active');
+              return Boolean(active && (active.textContent || '').includes('Second Carol suggestion'));
+            }, { timeoutMs: 4000, label: 'ArrowDown selected 2nd suggestion' });
+
+            // Note: Wait for selected 2nd suggestion diff to finish loading, then R rejects it & A accepts remaining 1st!
+            await app.page.waitFor(() => !document.getElementById('suggestionsRejectBtn')?.disabled, { timeoutMs: 5000 });
+            await page.pressKey('r');
+            await app.page.waitFor(() => document.querySelectorAll('#suggestionsList .space-list-item[data-sug-id]').length === 1, {
+              timeoutMs: 6000,
+              label: 'R keyboard shortcut rejected selected suggestion',
+            });
+            await app.page.waitFor(() => !document.getElementById('suggestionsAcceptBtn')?.disabled, { timeoutMs: 5000 });
+            await page.pressKey('a');
+            await waitForHidden(app, '#suggestionsBackdrop', 'A keyboard shortcut accepted final suggestion and closed modal', 8000);
             app.assertZeroPageErrors();
           }
         );

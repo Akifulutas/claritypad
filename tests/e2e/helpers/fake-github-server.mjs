@@ -1636,7 +1636,7 @@ export async function startFakeGitHubServer(options = {}) {
         invitations,
       });
     },
-    commitFiles(owner, name, { files = {}, deletes = [], message = 'Remote update', authorLogin = null, branch = null } = {}) {
+    commitFiles(owner, name, { files = {}, deletes = [], message = 'Remote update', authorLogin = null, branch = null, date = null } = {}) {
       const repo = getRepoRecord(owner, name);
       if (!repo) throw new Error(`Repo ${owner}/${name} not found in fake GitHub server`);
       return createCommitOnRepo(repo, {
@@ -1645,6 +1645,7 @@ export async function startFakeGitHubServer(options = {}) {
         message,
         authorLogin: authorLogin || owner,
         branch: branch || repo.defaultBranch,
+        date,
       });
     },
     getRepo(owner, name) {

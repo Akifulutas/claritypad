@@ -49,6 +49,8 @@ struct LibraryEditorStageView: View {
     var hideFrontmatterInReader: Bool = false
     var frontmatterType: SpaceNoteType? = nil
     var frontmatterStatus: SpaceNoteStatus? = nil
+    var lastEditedCaption: String? = nil
+    var highlightedAddedLines: Set<Int> = []
 
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = ClarityL10n.shared
@@ -241,11 +243,10 @@ struct LibraryEditorStageView: View {
 
     // MARK: Active Note Stage
 
-    private var showsReaderFrontmatterChips: Bool {
+    private var showsReaderSharedHeader: Bool {
         SharedSpacesFeatureGate.isActive
-            && hideFrontmatterInReader
             && layout == .readerOnly
-            && (frontmatterType != nil || frontmatterStatus != nil)
+            && ((hideFrontmatterInReader && (frontmatterType != nil || frontmatterStatus != nil)) || lastEditedCaption != nil)
     }
 
     private func activeStage(for note: LibraryNote) -> some View {
@@ -258,13 +259,21 @@ struct LibraryEditorStageView: View {
             .frame(maxWidth: .infinity)
             .opacity(showBackToTop ? 0.9 : 0)
 
-            if showsReaderFrontmatterChips {
-                HStack(spacing: 8) {
-                    SpaceFrontmatterChipsView(
-                        noteType: frontmatterType,
-                        noteStatus: frontmatterStatus,
-                        palette: palette
-                    )
+            if showsReaderSharedHeader {
+                HStack(spacing: 10) {
+                    if let lastEditedCaption {
+                        Text(lastEditedCaption)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.textMuted)
+                            .lineLimit(1)
+                    }
+                    if hideFrontmatterInReader && (frontmatterType != nil || frontmatterStatus != nil) {
+                        SpaceFrontmatterChipsView(
+                            noteType: frontmatterType,
+                            noteStatus: frontmatterStatus,
+                            palette: palette
+                        )
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 24)
@@ -345,7 +354,7 @@ struct LibraryEditorStageView: View {
                 focusedBlockId: focusedBlockId,
                 focusedOccInBlock: focusedOccInBlock,
                 scrollRequest: scrollRequest,
-                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: showsReaderFrontmatterChips ? 12 : (isFullScreen ? 8 : 56)) : .standard,
+                layoutStyle: layout == .readerOnly ? VirtualBlockList.LayoutStyle(maxContentWidth: nil, verticalPadding: showsReaderSharedHeader ? 12 : (isFullScreen ? 8 : 56)) : .standard,
                 contentWidth: $contentWidth,
                 onHeightReport: { blockId, row, height in
                     guard row >= 0, row < blocks.count, blocks[row].id == blockId else { return }
@@ -355,7 +364,7 @@ struct LibraryEditorStageView: View {
                     heightCache.set(height, for: blockId)
                     measured = measured.replacingHeight(height, at: row)
                 },
-                content: { block in AnyView(blockView(for: block)) },
+                content: { block in AnyView(highlightedBlockView(for: block)) },
                 selectableText: { block, installedVersion in
                     selectableText(for: block, installedVersion: installedVersion)
                 },
@@ -701,6 +710,40 @@ struct LibraryEditorStageView: View {
     }
 
     // MARK: Block Views & Selection
+
+    @ViewBuilder
+    private func highlightedBlockView(for block: MarkdownBlock) -> some View {
+        if highlightedAddedLines.isEmpty || layout != .readerOnly {
+            blockView(for: block)
+        } else {
+            let startZero = block.sourceLine
+            let nextStart: Int = {
+                if let idx = blocks.firstIndex(where: { $0.id == block.id }), idx + 1 < blocks.count {
+                    return max(startZero + 1, blocks[idx + 1].sourceLine)
+                }
+                return Int.max
+            }()
+            let isHighlighted = highlightedAddedLines.contains { lineOneBased in
+                let zeroBased = lineOneBased - 1
+                return zeroBased >= startZero && zeroBased < nextStart
+            }
+            if isHighlighted {
+                blockView(for: block)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(palette.accent)
+                            .frame(width: 3)
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(palette.accentSurface.opacity(0.35))
+                    )
+            } else {
+                blockView(for: block)
+            }
+        }
+    }
 
     @ViewBuilder
     private func blockView(for block: MarkdownBlock) -> some View {

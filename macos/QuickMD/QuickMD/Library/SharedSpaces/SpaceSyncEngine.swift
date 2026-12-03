@@ -416,6 +416,30 @@ struct SpacePulledCreate: Equatable, Sendable {
     let title: String
     let content: String
     let remoteSha: String
+    let authorName: String?
+    let authorLogin: String?
+    let authorAvatarURL: String?
+    let editedAt: Date?
+
+    init(
+        path: String,
+        title: String,
+        content: String,
+        remoteSha: String,
+        authorName: String? = nil,
+        authorLogin: String? = nil,
+        authorAvatarURL: String? = nil,
+        editedAt: Date? = nil
+    ) {
+        self.path = path
+        self.title = title
+        self.content = content
+        self.remoteSha = remoteSha
+        self.authorName = authorName
+        self.authorLogin = authorLogin
+        self.authorAvatarURL = authorAvatarURL
+        self.editedAt = editedAt
+    }
 }
 
 struct SpacePulledUpdate: Equatable, Sendable {
@@ -424,6 +448,32 @@ struct SpacePulledUpdate: Equatable, Sendable {
     let content: String
     let baseBlobSha: String
     let markDirtyForNextPush: Bool
+    let authorName: String?
+    let authorLogin: String?
+    let authorAvatarURL: String?
+    let editedAt: Date?
+
+    init(
+        noteId: String,
+        path: String,
+        content: String,
+        baseBlobSha: String,
+        markDirtyForNextPush: Bool,
+        authorName: String? = nil,
+        authorLogin: String? = nil,
+        authorAvatarURL: String? = nil,
+        editedAt: Date? = nil
+    ) {
+        self.noteId = noteId
+        self.path = path
+        self.content = content
+        self.baseBlobSha = baseBlobSha
+        self.markDirtyForNextPush = markDirtyForNextPush
+        self.authorName = authorName
+        self.authorLogin = authorLogin
+        self.authorAvatarURL = authorAvatarURL
+        self.editedAt = editedAt
+    }
 }
 
 struct SpacePulledConflict: Equatable, Sendable {
@@ -434,6 +484,27 @@ struct SpacePulledConflict: Equatable, Sendable {
     let localCopyTitle: String
     let localCopyPath: String
     let localCopyContent: String
+    let remoteAuthorName: String?
+
+    init(
+        existingNoteId: String,
+        remotePath: String,
+        remoteContent: String,
+        remoteSha: String,
+        localCopyTitle: String,
+        localCopyPath: String,
+        localCopyContent: String,
+        remoteAuthorName: String? = nil
+    ) {
+        self.existingNoteId = existingNoteId
+        self.remotePath = remotePath
+        self.remoteContent = remoteContent
+        self.remoteSha = remoteSha
+        self.localCopyTitle = localCopyTitle
+        self.localCopyPath = localCopyPath
+        self.localCopyContent = localCopyContent
+        self.remoteAuthorName = remoteAuthorName
+    }
 }
 
 struct SpacePullApplyPlan: Equatable, Sendable {
@@ -447,6 +518,33 @@ struct SpacePullApplyPlan: Equatable, Sendable {
     let systemFiles: [String: String]
     let metadataFiles: [String: String]
     let skippedOversizePaths: [String]
+    let recentEditors: [SpaceEditorAvatar]
+
+    init(
+        newCommitSha: String,
+        newETag: String?,
+        creates: [SpacePulledCreate],
+        updates: [SpacePulledUpdate],
+        baseOnlyUpdates: [(noteId: String, remoteSha: String)],
+        deletes: [String],
+        conflicts: [SpacePulledConflict],
+        systemFiles: [String: String],
+        metadataFiles: [String: String],
+        skippedOversizePaths: [String],
+        recentEditors: [SpaceEditorAvatar] = []
+    ) {
+        self.newCommitSha = newCommitSha
+        self.newETag = newETag
+        self.creates = creates
+        self.updates = updates
+        self.baseOnlyUpdates = baseOnlyUpdates
+        self.deletes = deletes
+        self.conflicts = conflicts
+        self.systemFiles = systemFiles
+        self.metadataFiles = metadataFiles
+        self.skippedOversizePaths = skippedOversizePaths
+        self.recentEditors = recentEditors
+    }
 
     static func == (lhs: SpacePullApplyPlan, rhs: SpacePullApplyPlan) -> Bool {
         lhs.newCommitSha == rhs.newCommitSha
@@ -460,6 +558,7 @@ struct SpacePullApplyPlan: Equatable, Sendable {
             && lhs.systemFiles == rhs.systemFiles
             && lhs.metadataFiles == rhs.metadataFiles
             && lhs.skippedOversizePaths == rhs.skippedOversizePaths
+            && lhs.recentEditors == rhs.recentEditors
     }
 }
 
@@ -546,9 +645,26 @@ final class SpaceSyncEngine: @unchecked Sendable {
         return fmt.string(from: date)
     }
 
-    /// Conflict sibling note title: `"<Title> (my version, YYYY-MM-DD)"`
-    static func conflictSiblingTitle(for originalTitle: String, date: Date = Date()) -> String {
-        "\(originalTitle) (my version, \(isoDateString(date)))"
+    /// Conflict sibling note title (§5.7 named copy when remote author is known, else fallback `(my version, YYYY-MM-DD)`).
+    static func conflictSiblingTitle(
+        for originalTitle: String,
+        authorName: String? = nil,
+        date: Date = Date(),
+        language: AppLanguage = .english
+    ) -> String {
+        let day = isoDateString(date)
+        let trimmedAuthor = authorName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedAuthor.isEmpty {
+            return "\(originalTitle) (my version, \(day))"
+        }
+        switch language {
+        case .english:
+            return "\(originalTitle) (\(trimmedAuthor)'s copy, \(day))"
+        case .turkish:
+            return "\(originalTitle) (\(trimmedAuthor) kopyası, \(day))"
+        case .german:
+            return "\(originalTitle) (Kopie von \(trimmedAuthor), \(day))"
+        }
     }
 
     /// Conflict sibling path: `<dir>/<slug>-my-version-YYYY-MM-DD.md`
@@ -706,27 +822,34 @@ final class SpaceSyncEngine: @unchecked Sendable {
         var headCommitSha: String? = nil
         var previewNotes: [SpaceJoinPreviewNote] = []
         var noteCount = 0
+        var hasClarityPadConfig = false
+        var updatedAt: Date? = repo?.updatedAt
 
         if derivation.capabilities.canRead, let repo {
             if let head = try? await client.fetchBranchHeadSha(owner: target.owner, repo: target.repo, branch: branch),
                let commit = try? await client.fetchCommit(owner: target.owner, repo: target.repo, sha: head.sha),
                let tree = try? await client.fetchRecursiveTree(owner: target.owner, repo: target.repo, treeSha: commit.treeSha) {
                 headCommitSha = head.sha
+                if let commitDate = commit.authoredAt {
+                    updatedAt = commitDate
+                }
 
-                // Load space.json if present for displayName + language
-                if let manifestEntry = tree.first(where: { $0.path == ".claritypad/space.json" && $0.type == "blob" }),
-                   let manifestRaw = try? await client.fetchBlobText(
-                    owner: target.owner,
-                    repo: target.repo,
-                    sha: manifestEntry.sha,
-                    commitSha: head.sha,
-                    path: manifestEntry.path,
-                    isPublic: !repo.isPrivate
-                   ),
-                   let manifestData = manifestRaw.data(using: .utf8),
-                   let manifest = try? JSONDecoder().decode(SpaceManifest.self, from: manifestData) {
-                    if !manifest.name.isEmpty { displayName = manifest.name }
-                    language = manifest.language
+                // Load space.json if present for displayName + language + non-ClarityPad folder notice (§5.4.1)
+                if let manifestEntry = tree.first(where: { $0.path == ".claritypad/space.json" && $0.type == "blob" }) {
+                    hasClarityPadConfig = true
+                    if let manifestRaw = try? await client.fetchBlobText(
+                        owner: target.owner,
+                        repo: target.repo,
+                        sha: manifestEntry.sha,
+                        commitSha: head.sha,
+                        path: manifestEntry.path,
+                        isPublic: !repo.isPrivate
+                       ),
+                       let manifestData = manifestRaw.data(using: .utf8),
+                       let manifest = try? JSONDecoder().decode(SpaceManifest.self, from: manifestData) {
+                        if !manifest.name.isEmpty { displayName = manifest.name }
+                        language = manifest.language
+                    }
                 }
 
                 let noteEntries = tree.filter {
@@ -782,7 +905,10 @@ final class SpaceSyncEngine: @unchecked Sendable {
             previewNotes: previewNotes,
             noteCount: noteCount,
             isAlreadyInLibrary: existingFolderId != nil,
-            existingFolderId: existingFolderId
+            existingFolderId: existingFolderId,
+            ownerAvatarURL: repo?.ownerAvatarURL,
+            updatedAt: updatedAt,
+            hasClarityPadConfig: repo == nil ? true : (!derivation.capabilities.canRead ? true : hasClarityPadConfig)
         )
     }
 
@@ -871,7 +997,9 @@ final class SpaceSyncEngine: @unchecked Sendable {
                     path: item.path,
                     title: derivedTitle,
                     content: text,
-                    remoteSha: sha
+                    remoteSha: sha,
+                    authorName: commit.authorName,
+                    editedAt: commit.authoredAt
                 ))
 
             case .fastForwardLocal:
@@ -890,7 +1018,9 @@ final class SpaceSyncEngine: @unchecked Sendable {
                     path: item.path,
                     content: text,
                     baseBlobSha: sha,
-                    markDirtyForNextPush: false
+                    markDirtyForNextPush: false,
+                    authorName: commit.authorName,
+                    editedAt: commit.authoredAt
                 ))
 
             case .merge3Way:
@@ -918,20 +1048,30 @@ final class SpaceSyncEngine: @unchecked Sendable {
                         path: item.path,
                         content: merged,
                         baseBlobSha: remoteSha,
-                        markDirtyForNextPush: (GitBlobHash.sha1Hex(of: merged) != remoteSha)
+                        markDirtyForNextPush: (GitBlobHash.sha1Hex(of: merged) != remoteSha),
+                        authorName: commit.authorName,
+                        editedAt: commit.authoredAt
                     ))
                 } else {
-                    // Conflict policy (§6.4): NEVER lose text, NEVER emit `<<<<<<<` markers!
-                    // Keep remote as canonical note; save local version as sibling note.
+                    // Conflict policy (§6.4, §5.7): NEVER lose text, NEVER emit `<<<<<<<` markers!
+                    // Keep remote as canonical note; save local version as named sibling note.
                     let now = dateProvider()
+                    let remoteAuthor = commit.authorName
+                    let folderLang = SpaceTemplates.resolveLanguage(config.language)
                     conflicts.append(SpacePulledConflict(
                         existingNoteId: noteId,
                         remotePath: item.path,
                         remoteContent: theirs,
                         remoteSha: remoteSha,
-                        localCopyTitle: Self.conflictSiblingTitle(for: localMeta.title, date: now),
+                        localCopyTitle: Self.conflictSiblingTitle(
+                            for: localMeta.title,
+                            authorName: remoteAuthor,
+                            date: now,
+                            language: folderLang
+                        ),
                         localCopyPath: Self.conflictSiblingPath(for: item.path, date: now),
-                        localCopyContent: ours
+                        localCopyContent: ours,
+                        remoteAuthorName: remoteAuthor
                     ))
                 }
 
@@ -975,6 +1115,22 @@ final class SpaceSyncEngine: @unchecked Sendable {
             metadataFiles: metadataFiles,
             skippedOversizePaths: skippedOversizePaths
         ))
+    }
+
+    static func dedupeEditorAvatars(from commits: [SpaceCommit]) -> [SpaceEditorAvatar] {
+        var seen = Set<String>()
+        var avatars: [SpaceEditorAvatar] = []
+        for commit in commits.sorted(by: { $0.date > $1.date }) {
+            let key = (commit.authorLogin ?? commit.authorName).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            avatars.append(SpaceEditorAvatar(
+                login: commit.authorLogin,
+                name: commit.authorName,
+                avatarURL: commit.authorAvatarURL,
+                lastEditedAt: commit.date
+            ))
+        }
+        return avatars
     }
 
     // MARK: - Push (Editors / Owners — §6.3)
@@ -1081,7 +1237,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
         )
     }
 
-    // MARK: - Phase 3: Suggestions (Fork + Branch + PR + Account-less File Export/Import)
+    // MARK: - Phase 3 & UX-4: Suggestions (Fork PR for Contributors, Same-Repo Branch PR for Editors)
 
     func submitSuggestion(
         config: SharedSpaceConfig,
@@ -1090,6 +1246,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
         newContent: String,
         message: String,
         currentUserLogin: String,
+        useSameRepositoryBranch: Bool = false,
         date: Date = Date()
     ) async throws -> SpaceSuggestion {
         guard SpacePathValidator.validateNotePath(notePath).isValid else {
@@ -1099,56 +1256,76 @@ final class SpaceSyncEngine: @unchecked Sendable {
             throw SharedSpaceError.fileTooLarge(path: notePath, bytes: newContent.utf8.count)
         }
 
-        let fork = try await client.createOrGetFork(owner: config.owner, repo: config.repo)
+        let branchName = Self.suggestionBranchName(username: currentUserLogin, notePathOrTitle: notePath, date: date)
         let upstreamHead = try await client.fetchBranchHeadSha(owner: config.owner, repo: config.repo, branch: config.branch)
         let upstreamCommit = try await client.fetchCommit(owner: config.owner, repo: config.repo, sha: upstreamHead.sha)
 
-        let branchName = Self.suggestionBranchName(username: currentUserLogin, notePathOrTitle: notePath, date: date)
+        let targetOwner: String
+        let targetRepo: String
+        let pullHead: String
 
-        // GitHub POST /forks returns HTTP 202 asynchronously while cloning; poll with bounded
-        // progressive backoff on transient 404/409 until the fork is ready for branch creation.
-        let maxForkReadyAttempts = 5
-        var lastForkError: Error?
-        var createdSuggestionBranch = false
-        for attempt in 1...maxForkReadyAttempts {
-            do {
-                try await client.createBranch(
-                    owner: fork.ownerLogin,
-                    repo: fork.name,
-                    branchName: branchName,
-                    fromSha: upstreamHead.sha
-                )
-                createdSuggestionBranch = true
-                break
-            } catch let err as SharedSpaceError {
-                let isTransientForkInit: Bool
-                switch err {
-                case .notFound, .nonFastForward:
-                    isTransientForkInit = true
-                case .unexpectedResponse(let status, _) where status == 404 || status == 409:
-                    isTransientForkInit = true
-                default:
-                    isTransientForkInit = false
+        if useSameRepositoryBranch {
+            // Editors/owners in Suggesting mode create a branch in the shared folder repo directly (§5.6).
+            targetOwner = config.owner
+            targetRepo = config.repo
+            pullHead = branchName
+            try await client.createBranch(
+                owner: targetOwner,
+                repo: targetRepo,
+                branchName: branchName,
+                fromSha: upstreamHead.sha
+            )
+        } else {
+            let fork = try await client.createOrGetFork(owner: config.owner, repo: config.repo)
+            targetOwner = fork.ownerLogin
+            targetRepo = fork.name
+            pullHead = "\(fork.ownerLogin):\(branchName)"
+
+            // GitHub POST /forks returns HTTP 202 asynchronously while cloning; poll with bounded
+            // progressive backoff on transient 404/409 until the fork is ready for branch creation.
+            let maxForkReadyAttempts = 5
+            var lastForkError: Error?
+            var createdSuggestionBranch = false
+            for attempt in 1...maxForkReadyAttempts {
+                do {
+                    try await client.createBranch(
+                        owner: targetOwner,
+                        repo: targetRepo,
+                        branchName: branchName,
+                        fromSha: upstreamHead.sha
+                    )
+                    createdSuggestionBranch = true
+                    break
+                } catch let err as SharedSpaceError {
+                    let isTransientForkInit: Bool
+                    switch err {
+                    case .notFound, .nonFastForward:
+                        isTransientForkInit = true
+                    case .unexpectedResponse(let status, _) where status == 404 || status == 409:
+                        isTransientForkInit = true
+                    default:
+                        isTransientForkInit = false
+                    }
+                    if isTransientForkInit && attempt < maxForkReadyAttempts {
+                        lastForkError = err
+                        let delayNanos = UInt64(attempt) * 500_000_000
+                        try await forkRetrySleep(delayNanos)
+                        continue
+                    }
+                    throw err
                 }
-                if isTransientForkInit && attempt < maxForkReadyAttempts {
-                    lastForkError = err
-                    let delayNanos = UInt64(attempt) * 500_000_000
-                    try await forkRetrySleep(delayNanos)
-                    continue
-                }
-                throw err
             }
-        }
-        if !createdSuggestionBranch, let lastForkError {
-            throw lastForkError
+            if !createdSuggestionBranch, let lastForkError {
+                throw lastForkError
+            }
         }
 
         let trimmedMsg = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let prTitle = trimmedMsg.isEmpty ? "Suggest update to \(noteTitle)" : trimmedMsg
 
         _ = try await client.commitFiles(
-            owner: fork.ownerLogin,
-            repo: fork.name,
+            owner: targetOwner,
+            repo: targetRepo,
             branch: branchName,
             parentCommitSha: upstreamCommit.sha,
             baseTreeSha: upstreamCommit.treeSha,
@@ -1162,7 +1339,7 @@ final class SpaceSyncEngine: @unchecked Sendable {
             repo: config.repo,
             title: prTitle,
             body: trimmedMsg.isEmpty ? "Suggested edit for `\(notePath)` from ClarityPad." : trimmedMsg,
-            head: "\(fork.ownerLogin):\(branchName)",
+            head: pullHead,
             base: config.branch
         )
     }

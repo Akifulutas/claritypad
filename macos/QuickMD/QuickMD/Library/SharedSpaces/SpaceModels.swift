@@ -265,6 +265,45 @@ struct SharedSpaceRoleDerivation: Equatable, Hashable, Sendable {
 
 // MARK: - Folder & Note Shared Space Metadata (Codable & Backward-Compatible)
 
+enum SpaceInteractionMode: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+    case editing
+    case suggesting
+    case viewing
+}
+
+struct SpaceEditorAvatar: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: String { (login ?? name).lowercased() }
+    let login: String?
+    let name: String
+    let avatarURL: String?
+    let lastEditedAt: Date
+
+    var avatarNSURL: URL? {
+        guard let avatarURL, !avatarURL.isEmpty else { return nil }
+        return URL(string: avatarURL)
+    }
+
+    var displayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return login.map { "@\($0)" } ?? "Collaborator"
+    }
+
+    var initials: String {
+        let source = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? (login ?? "C")
+            : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = source.split { $0.isWhitespace || $0 == "-" || $0 == "_" }
+        if parts.count >= 2 {
+            let f = parts[0].first.map(String.init) ?? ""
+            let s = parts[1].first.map(String.init) ?? ""
+            let joined = (f + s).uppercased()
+            if !joined.isEmpty { return joined }
+        }
+        return String(source.prefix(2)).uppercased()
+    }
+}
+
 /// Provider-neutral metadata attached optionally to `LibraryFolder.sharedSpace`.
 struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
     var provider: String
@@ -280,6 +319,10 @@ struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
     var language: String?
     var localMaterializedPath: String?
     var lastErrorMessage: String?
+    var preferredMode: SpaceInteractionMode?
+    var cachedRecentEditors: [SpaceEditorAvatar]?
+    var cachedCollaboratorCount: Int?
+    var recentEditorsCommitSha: String?
 
     var fullName: String { "\(owner)/\(repo)" }
 
@@ -323,6 +366,19 @@ struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    var effectiveMode: SpaceInteractionMode {
+        if role.canEditDirectly {
+            if let preferredMode, preferredMode == .editing || preferredMode == .suggesting {
+                return preferredMode
+            }
+            return .editing
+        }
+        if role.canSuggestChanges {
+            return .suggesting
+        }
+        return .viewing
+    }
+
     init(
         provider: String = SharedSpacesConstants.defaultProvider,
         owner: String,
@@ -336,7 +392,11 @@ struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
         status: SharedSpaceSyncStatus = .synced,
         language: String? = nil,
         localMaterializedPath: String? = nil,
-        lastErrorMessage: String? = nil
+        lastErrorMessage: String? = nil,
+        preferredMode: SpaceInteractionMode? = nil,
+        cachedRecentEditors: [SpaceEditorAvatar]? = nil,
+        cachedCollaboratorCount: Int? = nil,
+        recentEditorsCommitSha: String? = nil
     ) {
         self.provider = provider
         self.owner = owner
@@ -351,6 +411,10 @@ struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
         self.language = language
         self.localMaterializedPath = localMaterializedPath
         self.lastErrorMessage = lastErrorMessage
+        self.preferredMode = preferredMode
+        self.cachedRecentEditors = cachedRecentEditors
+        self.cachedCollaboratorCount = cachedCollaboratorCount
+        self.recentEditorsCommitSha = recentEditorsCommitSha
     }
 
     init(from decoder: Decoder) throws {
@@ -368,6 +432,10 @@ struct SharedSpaceConfig: Codable, Equatable, Hashable, Sendable {
         language = try c.decodeIfPresent(String.self, forKey: .language)
         localMaterializedPath = try c.decodeIfPresent(String.self, forKey: .localMaterializedPath)
         lastErrorMessage = try c.decodeIfPresent(String.self, forKey: .lastErrorMessage)
+        preferredMode = try c.decodeIfPresent(SpaceInteractionMode.self, forKey: .preferredMode)
+        cachedRecentEditors = try c.decodeIfPresent([SpaceEditorAvatar].self, forKey: .cachedRecentEditors)
+        cachedCollaboratorCount = try c.decodeIfPresent(Int.self, forKey: .cachedCollaboratorCount)
+        recentEditorsCommitSha = try c.decodeIfPresent(String.self, forKey: .recentEditorsCommitSha)
     }
 
     private static func encodeNotePathForURL(_ path: String) -> String {
@@ -385,6 +453,14 @@ struct SharedNoteRemote: Codable, Equatable, Hashable, Sendable {
     var conflictPartnerNoteId: String?
     var isConflictLocalCopy: Bool?
     var localOnlyEdit: Bool?
+    var lastSeenBlobSha: String?
+    var lastEditedByName: String?
+    var lastEditedByLogin: String?
+    var lastEditedByAvatarURL: String?
+    var lastEditedAt: Date?
+    var lastEditedBySelf: Bool?
+    var pendingSuggestionSentAt: Date?
+    var conflictRemoteAuthorName: String?
 
     var subdirectory: String? {
         guard let slashIdx = path.lastIndex(of: "/") else { return nil }
@@ -398,7 +474,15 @@ struct SharedNoteRemote: Codable, Equatable, Hashable, Sendable {
         lastSyncedAt: Date? = nil,
         conflictPartnerNoteId: String? = nil,
         isConflictLocalCopy: Bool? = nil,
-        localOnlyEdit: Bool? = nil
+        localOnlyEdit: Bool? = nil,
+        lastSeenBlobSha: String? = nil,
+        lastEditedByName: String? = nil,
+        lastEditedByLogin: String? = nil,
+        lastEditedByAvatarURL: String? = nil,
+        lastEditedAt: Date? = nil,
+        lastEditedBySelf: Bool? = nil,
+        pendingSuggestionSentAt: Date? = nil,
+        conflictRemoteAuthorName: String? = nil
     ) {
         self.path = path
         self.baseBlobSha = baseBlobSha
@@ -406,6 +490,14 @@ struct SharedNoteRemote: Codable, Equatable, Hashable, Sendable {
         self.conflictPartnerNoteId = conflictPartnerNoteId
         self.isConflictLocalCopy = isConflictLocalCopy
         self.localOnlyEdit = localOnlyEdit
+        self.lastSeenBlobSha = lastSeenBlobSha
+        self.lastEditedByName = lastEditedByName
+        self.lastEditedByLogin = lastEditedByLogin
+        self.lastEditedByAvatarURL = lastEditedByAvatarURL
+        self.lastEditedAt = lastEditedAt
+        self.lastEditedBySelf = lastEditedBySelf
+        self.pendingSuggestionSentAt = pendingSuggestionSentAt
+        self.conflictRemoteAuthorName = conflictRemoteAuthorName
     }
 
     init(from decoder: Decoder) throws {
@@ -416,6 +508,14 @@ struct SharedNoteRemote: Codable, Equatable, Hashable, Sendable {
         conflictPartnerNoteId = try c.decodeIfPresent(String.self, forKey: .conflictPartnerNoteId)
         isConflictLocalCopy = try c.decodeIfPresent(Bool.self, forKey: .isConflictLocalCopy)
         localOnlyEdit = try c.decodeIfPresent(Bool.self, forKey: .localOnlyEdit)
+        lastSeenBlobSha = try c.decodeIfPresent(String.self, forKey: .lastSeenBlobSha)
+        lastEditedByName = try c.decodeIfPresent(String.self, forKey: .lastEditedByName)
+        lastEditedByLogin = try c.decodeIfPresent(String.self, forKey: .lastEditedByLogin)
+        lastEditedByAvatarURL = try c.decodeIfPresent(String.self, forKey: .lastEditedByAvatarURL)
+        lastEditedAt = try c.decodeIfPresent(Date.self, forKey: .lastEditedAt)
+        lastEditedBySelf = try c.decodeIfPresent(Bool.self, forKey: .lastEditedBySelf)
+        pendingSuggestionSentAt = try c.decodeIfPresent(Date.self, forKey: .pendingSuggestionSentAt)
+        conflictRemoteAuthorName = try c.decodeIfPresent(String.self, forKey: .conflictRemoteAuthorName)
     }
 }
 
@@ -540,6 +640,179 @@ struct SpaceCommit: Identifiable, Codable, Equatable, Sendable {
     let authorLogin: String?
     let authorAvatarURL: String?
     let date: Date
+
+    var authorAvatarNSURL: URL? {
+        guard let authorAvatarURL, !authorAvatarURL.isEmpty else { return nil }
+        return URL(string: authorAvatarURL)
+    }
+
+    var displayAuthor: String {
+        let trimmed = authorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return authorLogin.map { "@\($0)" } ?? "Collaborator"
+    }
+
+    /// Plain-language activity description for §5.8 Version History (zero Git jargon).
+    func humanSummary(language: AppLanguage) -> String {
+        let firstLine = message
+            .split(separator: "\n", maxSplits: 1)
+            .first
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let lower = firstLine.lowercased()
+
+        if lower.hasPrefix("restore ") || lower.hasPrefix("restored ") {
+            switch language {
+            case .english: return "Restored earlier version"
+            case .turkish: return "Önceki sürüm geri yüklendi"
+            case .german: return "Frühere Version wiederhergestellt"
+            }
+        }
+
+        if lower.hasPrefix("create space ") || lower == "initial commit" {
+            switch language {
+            case .english: return "Created shared folder"
+            case .turkish: return "Paylaşılan klasör oluşturuldu"
+            case .german: return "Geteilter Ordner erstellt"
+            }
+        }
+
+        if lower.hasPrefix("merge pull request #") || lower.hasPrefix("accept suggestion") || lower.contains("suggestion from @") {
+            let suggestionAuthor: String? = {
+                if let range = message.range(of: #"Suggestion from @?([A-Za-z0-9-]+)"#, options: [.regularExpression, .caseInsensitive]) {
+                    return String(message[range])
+                        .replacingOccurrences(of: "Suggestion from ", with: "", options: .caseInsensitive)
+                        .replacingOccurrences(of: "@", with: "")
+                }
+                if let range = firstLine.range(of: #"from @?([A-Za-z0-9-]+)"#, options: [.regularExpression, .caseInsensitive]) {
+                    return String(firstLine[range])
+                        .replacingOccurrences(of: "from ", with: "", options: .caseInsensitive)
+                        .replacingOccurrences(of: "@", with: "")
+                }
+                return nil
+            }()
+            if let raw = suggestionAuthor, !raw.isEmpty {
+                switch language {
+                case .english: return "Suggestion from @\(raw) accepted"
+                case .turkish: return "@\(raw) önerisi kabul edildi"
+                case .german: return "Vorschlag von @\(raw) angenommen"
+                }
+            }
+            switch language {
+            case .english: return "Suggestion accepted"
+            case .turkish: return "Öneri kabul edildi"
+            case .german: return "Vorschlag angenommen"
+            }
+        }
+
+        if firstLine.range(of: #"\(#\d+\)$"#, options: .regularExpression) != nil {
+            if let login = authorLogin, !login.isEmpty {
+                switch language {
+                case .english: return "Suggestion from @\(login) accepted"
+                case .turkish: return "@\(login) önerisi kabul edildi"
+                case .german: return "Vorschlag von @\(login) angenommen"
+                }
+            }
+            switch language {
+            case .english: return "Suggestion accepted"
+            case .turkish: return "Öneri kabul edildi"
+            case .german: return "Vorschlag angenommen"
+            }
+        }
+
+        if lower.hasPrefix("update ") || lower.isEmpty {
+            switch language {
+            case .english: return "Edited"
+            case .turkish: return "Düzenlendi"
+            case .german: return "Bearbeitet"
+            }
+        }
+
+        let editedFallback: String
+        switch language {
+        case .english: editedFallback = "Edited"
+        case .turkish: editedFallback = "Düzenlendi"
+        case .german: editedFallback = "Bearbeitet"
+        }
+        return SharedSpaceError.sanitizeUserFacingDetail(firstLine, fallback: editedFallback)
+    }
+
+    /// Groups commits into **Today / Yesterday / date** buckets (§5.8), preserving reverse-chronological order.
+    static func groupByDay(
+        _ commits: [SpaceCommit],
+        language: AppLanguage,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [SpaceCommitHistoryGroup] {
+        guard !commits.isEmpty else { return [] }
+
+        let todayLabel: String
+        let yesterdayLabel: String
+        switch language {
+        case .english:
+            todayLabel = "Today"
+            yesterdayLabel = "Yesterday"
+        case .turkish:
+            todayLabel = "Bugün"
+            yesterdayLabel = "Dün"
+        case .german:
+            todayLabel = "Heute"
+            yesterdayLabel = "Gestern"
+        }
+
+        let yesterdayRef = calendar.date(byAdding: .day, value: -1, to: referenceDate)
+        let dateFormatter = DateFormatter()
+        dateFormatter.calendar = calendar
+        dateFormatter.timeZone = calendar.timeZone
+        dateFormatter.locale = language.locale
+        dateFormatter.dateStyle = .medium
+        dateFormatter.timeStyle = .none
+
+        let isoDayFormatter = DateFormatter()
+        isoDayFormatter.calendar = calendar
+        isoDayFormatter.timeZone = calendar.timeZone
+        isoDayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        isoDayFormatter.dateFormat = "yyyy-MM-dd"
+
+        var bucketOrder: [String] = []
+        var titlesByKey: [String: String] = [:]
+        var commitsByKey: [String: [SpaceCommit]] = [:]
+
+        for commit in commits {
+            let dayStart = calendar.startOfDay(for: commit.date)
+            let key: String
+            let title: String
+            if calendar.isDate(dayStart, inSameDayAs: referenceDate) {
+                key = "today"
+                title = todayLabel
+            } else if let yesterdayRef, calendar.isDate(dayStart, inSameDayAs: yesterdayRef) {
+                key = "yesterday"
+                title = yesterdayLabel
+            } else {
+                key = isoDayFormatter.string(from: dayStart)
+                title = dateFormatter.string(from: dayStart)
+            }
+
+            if titlesByKey[key] == nil {
+                bucketOrder.append(key)
+                titlesByKey[key] = title
+            }
+            commitsByKey[key, default: []].append(commit)
+        }
+
+        return bucketOrder.map { key in
+            SpaceCommitHistoryGroup(
+                id: key,
+                title: titlesByKey[key] ?? key,
+                commits: commitsByKey[key] ?? []
+            )
+        }
+    }
+}
+
+struct SpaceCommitHistoryGroup: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let commits: [SpaceCommit]
 }
 
 struct SpaceSuggestionFile: Identifiable, Codable, Equatable, Sendable {
@@ -612,6 +885,36 @@ struct SpaceConflictPair: Identifiable, Equatable, Sendable {
     let remoteContent: String
     let localContent: String
     let baseContent: String?
+    let remoteAuthorName: String?
+
+    init(
+        folderId: String,
+        remoteNoteId: String,
+        localCopyNoteId: String,
+        remotePath: String,
+        title: String,
+        remoteContent: String,
+        localContent: String,
+        baseContent: String?,
+        remoteAuthorName: String? = nil
+    ) {
+        self.folderId = folderId
+        self.remoteNoteId = remoteNoteId
+        self.localCopyNoteId = localCopyNoteId
+        self.remotePath = remotePath
+        self.title = title
+        self.remoteContent = remoteContent
+        self.localContent = localContent
+        self.baseContent = baseContent
+        self.remoteAuthorName = remoteAuthorName
+    }
+
+    var displayRemoteAuthor: String {
+        if let trimmed = remoteAuthorName?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
+            return trimmed
+        }
+        return "Collaborator"
+    }
 }
 
 struct SpaceExternalChange: Identifiable, Equatable, Sendable {
@@ -664,6 +967,12 @@ struct SpaceJoinPreviewNote: Identifiable, Equatable, Sendable {
     let title: String
     let summary: String
     let content: String
+
+    /// Subdirectory breadcrumb for nested files (e.g. `docs/README` for `docs/README.md`, `nil` at root, §4.3).
+    var subtitlePath: String? {
+        guard path.contains("/") else { return nil }
+        return path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
+    }
 }
 
 struct SpaceJoinPreview: Equatable, Sendable {
@@ -681,6 +990,54 @@ struct SpaceJoinPreview: Equatable, Sendable {
     let noteCount: Int
     let isAlreadyInLibrary: Bool
     let existingFolderId: String?
+    let ownerAvatarURL: String?
+    let updatedAt: Date?
+    let hasClarityPadConfig: Bool
+
+    var ownerLogin: String { target.owner }
+
+    var ownerAvatarNSURL: URL? {
+        guard let ownerAvatarURL, !ownerAvatarURL.isEmpty else { return nil }
+        return URL(string: ownerAvatarURL)
+    }
+
+    init(
+        target: SpaceJoinTarget,
+        displayName: String,
+        description: String,
+        visibility: SharedSpaceVisibility,
+        branch: String,
+        language: String,
+        role: SharedSpaceRole,
+        capabilities: SharedSpaceCapabilities,
+        pendingInvitation: SpaceInvitation?,
+        headCommitSha: String?,
+        previewNotes: [SpaceJoinPreviewNote],
+        noteCount: Int,
+        isAlreadyInLibrary: Bool,
+        existingFolderId: String?,
+        ownerAvatarURL: String? = nil,
+        updatedAt: Date? = nil,
+        hasClarityPadConfig: Bool = true
+    ) {
+        self.target = target
+        self.displayName = displayName
+        self.description = description
+        self.visibility = visibility
+        self.branch = branch
+        self.language = language
+        self.role = role
+        self.capabilities = capabilities
+        self.pendingInvitation = pendingInvitation
+        self.headCommitSha = headCommitSha
+        self.previewNotes = previewNotes
+        self.noteCount = noteCount
+        self.isAlreadyInLibrary = isAlreadyInLibrary
+        self.existingFolderId = existingFolderId
+        self.ownerAvatarURL = ownerAvatarURL
+        self.updatedAt = updatedAt
+        self.hasClarityPadConfig = hasClarityPadConfig
+    }
 }
 
 // MARK: - Invite Input Classification & Profile DTOs (§4.4, §5.3)
@@ -1949,4 +2306,150 @@ enum ClarityAppMenuSpec {
         ClarityAppShortcutSpec(item: .versionHistory, primary: "⌥⇧⌘H", aliases: []),
         ClarityAppShortcutSpec(item: .showSidebar, primary: "⌘\\", aliases: []),
     ]
+}
+
+// MARK: - Join State Matrix (§5.4 — Strictly One Primary CTA per Visitor State)
+
+enum JoinPrimaryActionKind: String, Equatable, CaseIterable, Sendable {
+    case open
+    case joinFolder
+    case addToMyNotes
+    case continueWithGitHub
+    case requestAccess
+}
+
+enum JoinSecondaryActionKind: String, Equatable, CaseIterable, Sendable {
+    case signInToSuggest
+    case declineInvitation
+    case signInWithAnotherAccount
+}
+
+struct JoinStateResolution: Equatable, Sendable {
+    let primary: JoinPrimaryActionKind
+    let secondary: JoinSecondaryActionKind?
+    let showsFolderHome: Bool
+    let showsSuggestingBadge: Bool
+}
+
+enum JoinStateActionResolver {
+    /// Resolves exact §5.4 primary + optional secondary CTA for all 6 visitor states.
+    /// Never offers `.joinFolder` without an actual `hasPendingInvitation == true`.
+    static func resolve(
+        isSignedIn: Bool,
+        isAlreadyInLibrary: Bool,
+        visibility: SharedSpaceVisibility,
+        role: SharedSpaceRole,
+        hasPendingInvitation: Bool
+    ) -> JoinStateResolution {
+        if isAlreadyInLibrary {
+            return JoinStateResolution(
+                primary: .open,
+                secondary: nil,
+                showsFolderHome: true,
+                showsSuggestingBadge: false
+            )
+        }
+
+        if isSignedIn && hasPendingInvitation {
+            return JoinStateResolution(
+                primary: .joinFolder,
+                secondary: .declineInvitation,
+                showsFolderHome: true,
+                showsSuggestingBadge: false
+            )
+        }
+
+        if !isSignedIn && visibility == .public {
+            return JoinStateResolution(
+                primary: .addToMyNotes,
+                secondary: .signInToSuggest,
+                showsFolderHome: true,
+                showsSuggestingBadge: false
+            )
+        }
+
+        if !isSignedIn && visibility == .private {
+            return JoinStateResolution(
+                primary: .continueWithGitHub,
+                secondary: nil,
+                showsFolderHome: false,
+                showsSuggestingBadge: false
+            )
+        }
+
+        if isSignedIn && visibility == .private && role == .noAccess {
+            return JoinStateResolution(
+                primary: .requestAccess,
+                secondary: .signInWithAnotherAccount,
+                showsFolderHome: false,
+                showsSuggestingBadge: false
+            )
+        }
+
+        let isSuggesting = (visibility == .public && !role.canEditDirectly)
+        return JoinStateResolution(
+            primary: .addToMyNotes,
+            secondary: nil,
+            showsFolderHome: true,
+            showsSuggestingBadge: isSuggesting
+        )
+    }
+
+    static func resolve(for preview: SpaceJoinPreview, isSignedIn: Bool) -> JoinStateResolution {
+        resolve(
+            isSignedIn: isSignedIn,
+            isAlreadyInLibrary: preview.isAlreadyInLibrary,
+            visibility: preview.visibility,
+            role: preview.role,
+            hasPendingInvitation: preview.pendingInvitation != nil
+        )
+    }
+}
+
+// MARK: - Relative Time Formatter (EN / TR / DE, Deterministic Reference Date)
+
+enum SpaceRelativeTimeFormatter {
+    static func format(
+        _ date: Date,
+        relativeTo referenceDate: Date = Date(),
+        language: AppLanguage
+    ) -> String {
+        let elapsed = max(0, Int(referenceDate.timeIntervalSince(date)))
+        if elapsed < 60 {
+            switch language {
+            case .english: return "just now"
+            case .turkish: return "az önce"
+            case .german: return "gerade eben"
+            }
+        }
+        let mins = elapsed / 60
+        if mins < 60 {
+            switch language {
+            case .english: return "\(mins) min ago"
+            case .turkish: return "\(mins) dk önce"
+            case .german: return "vor \(mins) Min."
+            }
+        }
+        let hours = mins / 60
+        if hours < 24 {
+            switch language {
+            case .english: return "\(hours) h ago"
+            case .turkish: return "\(hours) sa önce"
+            case .german: return "vor \(hours) Std."
+            }
+        }
+        let days = hours / 24
+        if days < 7 {
+            switch language {
+            case .english: return "\(days) d ago"
+            case .turkish: return "\(days) gün önce"
+            case .german: return "vor \(days) T."
+            }
+        }
+        let fmt = DateFormatter()
+        fmt.locale = language.locale
+        fmt.dateStyle = .medium
+        fmt.timeStyle = .none
+        return fmt.string(from: date)
+    }
 }

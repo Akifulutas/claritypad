@@ -2295,3 +2295,358 @@ struct ShareViaPickerButton: View {
         .disabled(disabled)
     }
 }
+
+// MARK: - §4.1 Stage Toolbar Sync Status, Recent Editor Avatars & Mode Pill
+
+struct SpaceSyncStatusToolbarPill: View {
+    let status: SharedSpaceSyncStatus
+    var errorMessage: String? = nil
+    let palette: ClarityGlassPalette
+    let onTap: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 5) {
+                if status == .syncing {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: symbolName)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(tintColor)
+                }
+
+                Text(statusLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(status == .attention ? Color.orange : palette.textSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(pillFill, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(pillBorder, lineWidth: 0.75)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(tooltipText)
+        .accessibilityLabel(statusLabel)
+        .accessibilityIdentifier("space-sync-status-dot")
+    }
+
+    private var symbolName: String {
+        switch status {
+        case .synced: return "checkmark.icloud"
+        case .syncing: return "arrow.triangle.2.circlepath"
+        case .offline: return "icloud.slash"
+        case .attention: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var tintColor: Color {
+        switch status {
+        case .synced: return palette.textSecondary
+        case .syncing: return palette.accent
+        case .offline: return palette.textMuted
+        case .attention: return .orange
+        }
+    }
+
+    private var pillFill: Color {
+        if status == .attention {
+            return Color.orange.opacity(palette.isDark ? 0.16 : 0.10)
+        }
+        return palette.glassPanel.opacity(0.65)
+    }
+
+    private var pillBorder: Color {
+        if status == .attention {
+            return Color.orange.opacity(0.45)
+        }
+        return palette.border
+    }
+
+    private var statusLabel: String {
+        l10n.spaceSyncStatusLabel(rawKey: status.rawValue)
+    }
+
+    private var tooltipText: String {
+        if status == .attention, let errorMessage, !errorMessage.isEmpty {
+            return "\(statusLabel): \(SharedSpaceError.sanitizeUserFacingDetail(errorMessage, fallback: statusLabel))"
+        }
+        return statusLabel
+    }
+}
+
+struct SpaceToolbarAvatarsPill: View {
+    let avatars: [SpaceEditorAvatar]
+    let palette: ClarityGlassPalette
+    let onTap: () -> Void
+
+    @ObservedObject private var store = LibraryStore.shared
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        let visible = Array(avatars.prefix(3))
+        let overflow = max(0, avatars.count - visible.count)
+
+        if !visible.isEmpty {
+            Button(action: onTap) {
+                HStack(spacing: -6) {
+                    ForEach(visible) { editor in
+                        editorCircle(editor)
+                            .overlay {
+                                Circle().strokeBorder(palette.canvas, lineWidth: 1.5)
+                            }
+                    }
+
+                    if overflow > 0 {
+                        Circle()
+                            .fill(palette.glassSurfaceRaised)
+                            .frame(width: 24, height: 24)
+                            .overlay {
+                                Text("+\(overflow)")
+                                    .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                            .overlay {
+                                Circle().strokeBorder(palette.canvas, lineWidth: 1.5)
+                            }
+                    }
+                }
+                .padding(.horizontal, 2)
+                .frame(height: 28)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(l10n[.peopleWithAccess])
+            .accessibilityLabel(l10n[.peopleWithAccess])
+            .accessibilityIdentifier("toolbar-editor-avatars")
+        }
+    }
+
+    @ViewBuilder
+    private func editorCircle(_ editor: SpaceEditorAvatar) -> some View {
+        let fallback = Circle()
+            .fill(palette.accentSurface)
+            .frame(width: 24, height: 24)
+            .overlay {
+                Text(editor.initials)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+            }
+
+        if let url = editor.avatarNSURL, store.isSignedInToGitHub || store.hasSharedSpaces {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: 24, height: 24)
+            .clipShape(Circle())
+        } else {
+            fallback
+        }
+    }
+}
+
+struct SpaceInteractionModeToolbarPill: View {
+    let mode: SpaceInteractionMode
+    let canSwitch: Bool
+    let isSignedIn: Bool
+    let palette: ClarityGlassPalette
+    let onSelectMode: (SpaceInteractionMode) -> Void
+    let onSignInToSuggest: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+
+    var body: some View {
+        Group {
+            if canSwitch {
+                Menu {
+                    Button {
+                        onSelectMode(.editing)
+                    } label: {
+                        if mode == .editing {
+                            Label(l10n[.modeEditing], systemImage: "checkmark")
+                        } else {
+                            Text(l10n[.modeEditing])
+                        }
+                    }
+
+                    Button {
+                        onSelectMode(.suggesting)
+                    } label: {
+                        if mode == .suggesting {
+                            Label(l10n[.modeSuggesting], systemImage: "checkmark")
+                        } else {
+                            Text(l10n[.modeSuggesting])
+                        }
+                    }
+                } label: {
+                    pillLabel(showsChevron: true)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(modeTitle)
+                .accessibilityLabel(modeTitle)
+                .accessibilityIdentifier("toolbar-mode-pill")
+            } else if mode == .viewing && !isSignedIn {
+                Menu {
+                    Button(l10n[.signInToSuggest], action: onSignInToSuggest)
+                } label: {
+                    pillLabel(showsChevron: true)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(modeTitle)
+                .accessibilityLabel(modeTitle)
+                .accessibilityIdentifier("toolbar-mode-pill")
+            } else {
+                pillLabel(showsChevron: false)
+                    .help(mode == .suggesting ? l10n[.contributorEditBarText] : modeTitle)
+                    .accessibilityLabel(modeTitle)
+                    .accessibilityIdentifier("toolbar-mode-pill")
+            }
+        }
+    }
+
+    private func pillLabel(showsChevron: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: modeIcon)
+                .font(.system(size: 10.5, weight: .semibold))
+            Text(modeTitle)
+                .font(.system(size: 11.5, weight: .semibold))
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+            }
+        }
+        .foregroundStyle(mode == .suggesting ? palette.accentText : palette.textPrimary)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(
+            mode == .suggesting ? palette.accentSurface : palette.glassPanel.opacity(0.75),
+            in: Capsule()
+        )
+        .overlay {
+            Capsule().strokeBorder(mode == .suggesting ? palette.accentBorder : palette.border, lineWidth: 0.75)
+        }
+    }
+
+    private var modeTitle: String {
+        switch mode {
+        case .editing: return l10n[.modeEditing]
+        case .suggesting: return l10n[.modeSuggesting]
+        case .viewing: return l10n[.modeViewing]
+        }
+    }
+
+    private var modeIcon: String {
+        switch mode {
+        case .editing: return "pencil"
+        case .suggesting: return "text.badge.plus"
+        case .viewing: return "eye"
+        }
+    }
+}
+
+// MARK: - §5.10 Ready-Made AI Prompt Sheet
+
+struct PromptTemplateSheet: View {
+    let prompt: SpacePromptTemplate
+    var onShowToast: ((String) -> Void)? = nil
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+
+    private var palette: ClarityGlassPalette {
+        ClarityGlassPalette.resolve(colorScheme: colorScheme)
+    }
+
+    private var displayTitle: String {
+        l10n.spacePromptDisplayName(fileName: prompt.name)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.folderBlue)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(displayTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text(l10n.spacePromptDescription(fileName: prompt.name))
+                        .font(.system(size: 12))
+                        .foregroundStyle(palette.textSecondary)
+                }
+
+                Spacer()
+
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+            }
+
+            ScrollView {
+                Text(prompt.content)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(palette.textSecondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+            .frame(height: 190)
+            .background(palette.glassPanel, in: .rect(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: 0.75)
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textMuted)
+                Text(l10n[.promptPasteHint])
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.textSecondary)
+            }
+
+            Divider().overlay(palette.border)
+
+            HStack {
+                Button(l10n[.closePreview]) { dismiss() }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+
+                Spacer()
+
+                Button {
+                    _ = DocumentClipboard.write(plain: prompt.content, rtf: nil)
+                    onShowToast?(l10n.promptCopied(displayTitle))
+                    dismiss()
+                } label: {
+                    Label(l10n[.copyPromptButton], systemImage: "doc.on.doc")
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 500)
+        .background(palette.canvas)
+    }
+}

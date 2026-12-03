@@ -9,6 +9,19 @@ enum LibraryNoteKind: String, Codable, Sendable, Equatable {
     case textNote = "text-note"
     /// Imported `.md`/text file: preserves explicit/file title (`titleManual == true` by default).
     case markdownFile = "markdown-file"
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "text-note", "textNote":
+            self = .textNote
+        case "markdown-file", "markdownFile":
+            self = .markdownFile
+        default:
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown LibraryNoteKind: \(raw)")
+        }
+    }
 }
 
 /// Primary sidebar view selection.
@@ -90,7 +103,7 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
             ?? NoteTextUtilities.sanitizeFileNameComponent(name, fallback: "Folder")
         order = try c.decode(Int.self, forKey: .order)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
-        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         sharedSpace = try c.decodeIfPresent(SharedSpaceConfig.self, forKey: .sharedSpace)
     }
 }
@@ -130,6 +143,59 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
     var remoteSubdirectory: String? { remote?.subdirectory }
     var isConflictNote: Bool { remote?.conflictPartnerNoteId != nil }
     var isConflictLocalCopy: Bool { remote?.isConflictLocalCopy == true }
+
+    var lastSeenBlobSha: String? {
+        get { remote?.lastSeenBlobSha }
+        set { remote?.lastSeenBlobSha = newValue }
+    }
+
+    var lastEditedByName: String? {
+        get { remote?.lastEditedByName }
+        set { remote?.lastEditedByName = newValue }
+    }
+
+    var lastEditedByLogin: String? {
+        get { remote?.lastEditedByLogin }
+        set { remote?.lastEditedByLogin = newValue }
+    }
+
+    var lastEditedByAvatarURL: String? {
+        get { remote?.lastEditedByAvatarURL }
+        set { remote?.lastEditedByAvatarURL = newValue }
+    }
+
+    var lastEditedAt: Date? {
+        get { remote?.lastEditedAt }
+        set { remote?.lastEditedAt = newValue }
+    }
+
+    var lastEditedBySelf: Bool? {
+        get { remote?.lastEditedBySelf }
+        set { remote?.lastEditedBySelf = newValue }
+    }
+
+    var pendingSuggestionSentAt: Date? {
+        get { remote?.pendingSuggestionSentAt }
+        set { remote?.pendingSuggestionSentAt = newValue }
+    }
+
+    var conflictRemoteAuthorName: String? {
+        get { remote?.conflictRemoteAuthorName }
+        set { remote?.conflictRemoteAuthorName = newValue }
+    }
+
+    /// Breadcrumb subtitle for nested shared notes (`docs/README` for `docs/README.md`, `nil` at root, §4.3).
+    var sharedDisplayPathLabel: String? {
+        guard let path = remote?.path, path.contains("/") else { return nil }
+        return path.lowercased().hasSuffix(".md") ? String(path.dropLast(3)) : path
+    }
+
+    /// True strictly for root system files (`README.md`, `AGENTS.md`, `INDEX.md`) and `.claritypad/**`.
+    /// Never hides subdirectory files such as `docs/README.md` (§4.3).
+    static func isHiddenSystemNotePath(_ path: String) -> Bool {
+        SharedSpacesConstants.systemPaths.contains(path)
+            || path.hasPrefix(SharedSpacesConstants.metadataPrefix)
+    }
 
     init(
         id: String,

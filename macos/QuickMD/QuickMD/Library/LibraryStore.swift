@@ -62,12 +62,16 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var spaceExternalChanges: [String: [SpaceExternalChange]] = [:]
     @Published private(set) var spaceSuggestions: [String: [SpaceSuggestion]] = [:]
     @Published private(set) var spaceCollaborators: [String: [SpaceCollaborator]] = [:]
+    @Published private(set) var folderEditorAvatars: [String: [SpaceEditorAvatar]] = [:]
     @Published private(set) var myPendingInvitations: [SpaceInvitation] = []
     @Published private(set) var pendingAccessRequests: [String: [SpaceAccessRequest]] = [:]
     @Published var pendingShareRequestFolderId: String?
     @Published private(set) var requestedSpaceKeys: Set<String> = []
     @Published private(set) var lastAutoJoinedFolderId: String?
     @Published private(set) var detectedClipboardInviteTarget: SpaceJoinTarget?
+    @Published var isShowingChangeHighlights: Bool = false
+    @Published var dismissedChangedBannerFolderIds: Set<String> = []
+    @Published private(set) var previousSeenBlobShaByNoteId: [String: String] = [:]
     @Published var hasShownFirstShareNotice: Bool = false {
         didSet {
             spaceSyncEngine.diskManager.defaults.set(hasShownFirstShareNotice, forKey: Self.hasShownFirstShareNoticeDefaultsKey)
@@ -113,6 +117,7 @@ final class LibraryStore: ObservableObject {
     private var authPollTask: Task<Void, Never>?
     private var cachedSpaceSystemFiles: [String: [String: String]] = [:]
     private var handledClipboardInviteKeys = Set<String>()
+    private var cachedNoteAttributionByBlobKey: [String: SpaceEditorAvatar] = [:]
 
     /// Optional UI save-location prompt invoked when leaving an unsaved `needsSaveLocation` draft.
     @MainActor var saveDestinationHandler: ((LibraryNote, String) -> URL?)?
@@ -183,28 +188,54 @@ final class LibraryStore: ObservableObject {
     var folderNoteCounts: [String: Int] {
         var counts: [String: Int] = [:]
         counts.reserveCapacity(index.folders.count)
+        let sharedFolderIds = Set(sharedFolders.map(\.id))
         for note in index.notes {
+            if sharedFolderIds.contains(note.folderId),
+               let remotePath = note.remote?.path,
+               LibraryNote.isHiddenSystemNotePath(remotePath) {
+                continue
+            }
             counts[note.folderId, default: 0] += 1
         }
         return counts
     }
 
-    var totalNoteCount: Int { index.notes.count }
+    var totalNoteCount: Int {
+        let sharedFolderIds = Set(sharedFolders.map(\.id))
+        return index.notes.reduce(0) { count, note in
+            if sharedFolderIds.contains(note.folderId),
+               let remotePath = note.remote?.path,
+               LibraryNote.isHiddenSystemNotePath(remotePath) {
+                return count
+            }
+            return count + 1
+        }
+    }
 
     /// Filtered & sectioned note rows ready for the Notes rail (`All Notes` grouped by date
     /// or folder notes sorted by user drag order).
     var displayedSections: [LibraryNotesSection] {
         let isAllView = index.ui.sidebarView == .all
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let sharedFolderIds = Set(sharedFolders.map(\.id))
+
+        let visibleNotes: [LibraryNote] = index.notes.filter { note in
+            if sharedFolderIds.contains(note.folderId),
+               let remotePath = note.remote?.path,
+               LibraryNote.isHiddenSystemNotePath(remotePath) {
+                return false
+            }
+            return true
+        }
 
         let baseNotes: [LibraryNote]
         if isAllView {
-            baseNotes = index.notes.sorted {
+            baseNotes = visibleNotes.sorted {
                 if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
                 return $0.order < $1.order
             }
         } else if let fid = index.activeFolderId {
-            baseNotes = index.notes
+            baseNotes = visibleNotes
                 .filter { $0.folderId == fid }
                 .sorted { $0.order < $1.order }
         } else {
@@ -277,6 +308,11 @@ final class LibraryStore: ObservableObject {
             self.hasShownFirstShareNotice = defaults.bool(forKey: Self.hasShownFirstShareNoticeDefaultsKey)
             if let savedKeys = defaults.array(forKey: Self.requestedAccessKeysDefaultsKey) as? [String] {
                 self.requestedSpaceKeys = Set(savedKeys.map { $0.lowercased() })
+            }
+            for folder in self.index.folders {
+                if let cached = folder.sharedSpace?.cachedRecentEditors, !cached.isEmpty {
+                    self.folderEditorAvatars[folder.id] = cached
+                }
             }
             let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             if hasInjectedEngine || !isRunningTests {
@@ -1136,17 +1172,31 @@ final class LibraryStore: ObservableObject {
 
     func selectFolder(_ folderId: String) {
         guard index.folders.contains(where: { $0.id == folderId }) else { return }
+        let previousFolderId = index.activeFolderId
+        if previousFolderId != folderId {
+            isShowingChangeHighlights = false
+            if let previousFolderId {
+                clearPreviousSeenBaseline(inFolderId: previousFolderId)
+            }
+        }
         index.ui.sidebarView = .folder
         index.activeFolderId = folderId
 
         if let current = activeNote, current.folderId == folderId {
+            markNoteAsSeen(current.id)
             flushPendingSaves()
             saveIndexAtomically()
             return
         }
 
         if let first = index.notes
-            .filter({ $0.folderId == folderId })
+            .filter({ note in
+                guard note.folderId == folderId else { return false }
+                if let path = note.remote?.path, LibraryNote.isHiddenSystemNotePath(path) {
+                    return false
+                }
+                return true
+            })
             .sorted(by: { $0.order < $1.order })
             .first {
             index.ui.editorLayout = .readerOnly
@@ -1397,6 +1447,9 @@ final class LibraryStore: ObservableObject {
                 index.activeFolderId = note.folderId
                 didMutate = true
             }
+            if markNoteAsSeen(noteId) {
+                didMutate = true
+            }
             if didMutate {
                 index.ui.editorLayout = .readerOnly
                 saveIndexAtomically()
@@ -1412,6 +1465,10 @@ final class LibraryStore: ObservableObject {
         flushPendingSaves()
         if let prevFolderId = previousNoteFolderId {
             triggerScheduledPushImmediatelyIfNeeded(forFolderId: prevFolderId)
+            if prevFolderId != note.folderId {
+                isShowingChangeHighlights = false
+                clearPreviousSeenBaseline(inFolderId: prevFolderId)
+            }
         }
         selectionSequence += 1
         let expectedSeq = selectionSequence
@@ -1422,6 +1479,7 @@ final class LibraryStore: ObservableObject {
         index.ui.editorLayout = .readerOnly
         index.activeFolderId = note.folderId
         index.activeNoteId = note.id
+        _ = markNoteAsSeen(noteId)
         saveIndexAtomically()
 
         if note.isExternalFile {
@@ -1526,7 +1584,7 @@ final class LibraryStore: ObservableObject {
                         spaceSyncEngine.diskManager.writeSingleMaterializedFile(relativePath: resolvedPath, content: bodyText, in: dir)
                     }
                 }
-                if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
+                if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly && space.effectiveMode == .editing {
                     scheduleDebouncedSpacePush(forFolderId: folder.id)
                 }
             }
@@ -2598,12 +2656,292 @@ final class LibraryStore: ObservableObject {
         if pendingContributorNoteIds.contains(noteId) { return true }
         guard let note = index.notes.first(where: { $0.id == noteId }),
               let space = sharedSpace(forFolderId: note.folderId),
-              space.role.canSuggestChanges,
+              space.effectiveMode == .suggesting,
               let remote = note.remote else {
             return false
         }
         let localSha = GitBlobHash.sha1Hex(of: contentForNote(id: noteId))
         return remote.baseBlobSha != localSha
+    }
+
+    // MARK: Shared Spaces — Mode Pill, Awareness & Unread (§4.1#2-3, §4.2, §4.3, §5.5, §5.6)
+
+    func interactionMode(forFolderId folderId: String) -> SpaceInteractionMode {
+        sharedSpace(forFolderId: folderId)?.effectiveMode ?? .editing
+    }
+
+    func availableInteractionModes(forFolderId folderId: String) -> [SpaceInteractionMode] {
+        guard let space = sharedSpace(forFolderId: folderId) else { return [.editing] }
+        if space.role.canEditDirectly {
+            return [.editing, .suggesting]
+        }
+        if space.role.canSuggestChanges {
+            return [.suggesting]
+        }
+        return [.viewing]
+    }
+
+    func canSwitchInteractionMode(forFolderId folderId: String) -> Bool {
+        sharedSpace(forFolderId: folderId)?.role.canEditDirectly == true
+    }
+
+    func setInteractionMode(_ mode: SpaceInteractionMode, forFolderId folderId: String) {
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[idx].sharedSpace,
+              space.role.canEditDirectly,
+              (mode == .editing || mode == .suggesting) else {
+            return
+        }
+        guard index.folders[idx].sharedSpace?.preferredMode != mode else { return }
+        index.folders[idx].sharedSpace?.preferredMode = mode
+
+        if mode == .suggesting {
+            spacePushTasks.removeValue(forKey: folderId)?.cancel()
+            for note in index.notes where note.folderId == folderId && !note.isConflictLocalCopy {
+                let localSha = GitBlobHash.sha1Hex(of: contentForNote(id: note.id))
+                if note.remote?.baseBlobSha != localSha {
+                    pendingContributorNoteIds.insert(note.id)
+                }
+            }
+        }
+        saveIndexAtomically()
+    }
+
+    func isNoteUnread(_ noteId: String) -> Bool {
+        guard let note = index.notes.first(where: { $0.id == noteId }) else { return false }
+        return isNoteUnread(note)
+    }
+
+    func isNoteUnread(_ note: LibraryNote) -> Bool {
+        guard let remote = note.remote,
+              !note.isConflictLocalCopy,
+              !LibraryNote.isHiddenSystemNotePath(remote.path),
+              let base = remote.baseBlobSha,
+              remote.lastEditedBySelf != true else {
+            return false
+        }
+        return remote.lastSeenBlobSha != base
+    }
+
+    func unreadNotes(inFolderId folderId: String) -> [LibraryNote] {
+        index.notes.filter { $0.folderId == folderId && isNoteUnread($0) }
+    }
+
+    func unreadCount(inFolderId folderId: String) -> Int {
+        unreadNotes(inFolderId: folderId).count
+    }
+
+    /// Returns note IDs changed remotely during this visit (either currently unread or opened
+    /// while unread during this folder session) so the `"N notes changed since your last visit"`
+    /// banner and `Show changes` highlights work even after opening the first note (§5.5).
+    func changedSinceLastVisitNoteIds(inFolderId folderId: String) -> [String] {
+        guard !dismissedChangedBannerFolderIds.contains(folderId) else { return [] }
+        return index.notes.compactMap { note in
+            guard note.folderId == folderId, !note.isConflictLocalCopy else { return nil }
+            if isNoteUnread(note) || previousSeenBlobShaByNoteId[note.id] != nil {
+                return note.id
+            }
+            return nil
+        }
+    }
+
+    @discardableResult
+    func markNoteAsSeen(_ noteId: String) -> Bool {
+        guard let idx = index.notes.firstIndex(where: { $0.id == noteId }),
+              !index.notes[idx].isConflictLocalCopy,
+              let base = index.notes[idx].remote?.baseBlobSha else {
+            return false
+        }
+        guard index.notes[idx].remote?.lastSeenBlobSha != base else {
+            return false
+        }
+        let prevSeen = index.notes[idx].remote?.lastSeenBlobSha ?? ""
+        if previousSeenBlobShaByNoteId[noteId] == nil {
+            previousSeenBlobShaByNoteId[noteId] = prevSeen
+        }
+        index.notes[idx].remote?.lastSeenBlobSha = base
+        return true
+    }
+
+    func dismissChangedSinceLastVisitBanner(forFolderId folderId: String) {
+        dismissedChangedBannerFolderIds.insert(folderId)
+        isShowingChangeHighlights = false
+        clearPreviousSeenBaseline(inFolderId: folderId)
+    }
+
+    func toggleShowChanges() {
+        isShowingChangeHighlights.toggle()
+    }
+
+    func previousSeenContent(forNoteId noteId: String) -> String? {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let remote = note.remote else {
+            return nil
+        }
+        if let stashed = previousSeenBlobShaByNoteId[noteId] {
+            if stashed.isEmpty { return "" }
+            return spaceSyncEngine.baseCache.load(forSha: stashed)
+        }
+        if let lastSeen = remote.lastSeenBlobSha, lastSeen != remote.baseBlobSha {
+            return spaceSyncEngine.baseCache.load(forSha: lastSeen)
+        }
+        return nil
+    }
+
+    func changedLinesSinceLastVisit(forNoteId noteId: String) -> [DiffLine] {
+        guard let baseText = previousSeenContent(forNoteId: noteId) else {
+            return []
+        }
+        let current = contentForNote(id: noteId)
+        return MyersDiff.lineDiff(old: baseText, new: current)
+    }
+
+    private func clearPreviousSeenBaseline(inFolderId folderId: String) {
+        let noteIds = Set(index.notes.filter { $0.folderId == folderId }.map(\.id))
+        var removedAny = false
+        for nid in noteIds {
+            if previousSeenBlobShaByNoteId.removeValue(forKey: nid) != nil {
+                removedAny = true
+            }
+        }
+        if removedAny {
+            pruneUnusedBaseCacheEntries()
+        }
+    }
+
+    func recentEditorAvatars(forFolderId folderId: String) -> [SpaceEditorAvatar] {
+        folderEditorAvatars[folderId]
+            ?? sharedSpace(forFolderId: folderId)?.cachedRecentEditors
+            ?? []
+    }
+
+    func collaboratorsCount(forFolderId folderId: String) -> Int {
+        if let loaded = spaceCollaborators[folderId], !loaded.isEmpty {
+            return loaded.count
+        }
+        if let cached = sharedSpace(forFolderId: folderId)?.cachedCollaboratorCount, cached > 0 {
+            return cached
+        }
+        let editors = recentEditorAvatars(forFolderId: folderId).count
+        return max(1, editors)
+    }
+
+    @discardableResult
+    func refreshFolderEditorAvatars(folderId: String) async -> [SpaceEditorAvatar] {
+        guard SharedSpacesFeatureGate.isActive,
+              let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              let space = index.folders[idx].sharedSpace else {
+            return []
+        }
+        if let headSha = space.lastSyncedCommitSha,
+           space.recentEditorsCommitSha == headSha,
+           let cached = space.cachedRecentEditors, !cached.isEmpty {
+            folderEditorAvatars[folderId] = cached
+            return cached
+        }
+        guard let commits = try? await spaceSyncEngine.client.fetchCommits(
+            owner: space.owner,
+            repo: space.repo,
+            branch: space.branch,
+            path: nil,
+            perPage: 20
+        ) else {
+            return recentEditorAvatars(forFolderId: folderId)
+        }
+        let avatars = SpaceSyncEngine.dedupeEditorAvatars(from: commits)
+        folderEditorAvatars[folderId] = avatars
+        if let curIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
+            index.folders[curIdx].sharedSpace?.cachedRecentEditors = avatars
+            index.folders[curIdx].sharedSpace?.recentEditorsCommitSha = space.lastSyncedCommitSha
+            saveIndexAtomically()
+        }
+        return avatars
+    }
+
+    func refreshNoteLastEditedAttribution(noteId: String) async {
+        guard SharedSpacesFeatureGate.isActive,
+              let idx = index.notes.firstIndex(where: { $0.id == noteId }),
+              let remote = index.notes[idx].remote,
+              !index.notes[idx].isConflictLocalCopy,
+              let space = sharedSpace(forFolderId: index.notes[idx].folderId) else {
+            return
+        }
+        let cacheKey = "\(space.fullName)::\(remote.path)::\(remote.baseBlobSha ?? "none")"
+        if let cached = cachedNoteAttributionByBlobKey[cacheKey] {
+            applyAttribution(cached, toNoteId: noteId, space: space)
+            return
+        }
+        if remote.lastEditedByName != nil, remote.lastEditedAt != nil {
+            return
+        }
+        guard let latest = (try? await spaceSyncEngine.client.fetchCommits(
+            owner: space.owner,
+            repo: space.repo,
+            branch: space.branch,
+            path: remote.path,
+            perPage: 1
+        ))?.first else {
+            return
+        }
+        let avatar = SpaceEditorAvatar(
+            login: latest.authorLogin,
+            name: latest.displayAuthor,
+            avatarURL: latest.authorAvatarURL,
+            lastEditedAt: latest.date
+        )
+        cachedNoteAttributionByBlobKey[cacheKey] = avatar
+        applyAttribution(avatar, toNoteId: noteId, space: space)
+    }
+
+    private func applyAttribution(_ avatar: SpaceEditorAvatar, toNoteId noteId: String, space: SharedSpaceConfig) {
+        guard let idx = index.notes.firstIndex(where: { $0.id == noteId }) else { return }
+        let isSelf = avatar.login.map {
+            $0.caseInsensitiveCompare(githubAccount?.login ?? "") == .orderedSame
+        } ?? false
+        index.notes[idx].remote?.lastEditedByName = avatar.displayName
+        index.notes[idx].remote?.lastEditedByLogin = avatar.login
+        index.notes[idx].remote?.lastEditedByAvatarURL = avatar.avatarURL
+        index.notes[idx].remote?.lastEditedAt = avatar.lastEditedAt
+        index.notes[idx].remote?.lastEditedBySelf = isSelf
+        saveIndexAtomically()
+    }
+
+    func lastEditedDisplayInfo(
+        forNoteId noteId: String,
+        referenceDate: Date = Date(),
+        language: AppLanguage? = nil
+    ) -> (authorName: String, relativeTime: String, isSelf: Bool)? {
+        guard let note = index.notes.first(where: { $0.id == noteId }),
+              let remote = note.remote,
+              let editedAt = remote.lastEditedAt ?? remote.lastSyncedAt else {
+            return nil
+        }
+        let lang = language ?? ClarityL10n.shared.language
+        let isSelf: Bool = {
+            if remote.lastEditedBySelf == true { return true }
+            if let login = remote.lastEditedByLogin,
+               let myLogin = githubAccount?.login,
+               !login.isEmpty && !myLogin.isEmpty {
+                return login.caseInsensitiveCompare(myLogin) == .orderedSame
+            }
+            return false
+        }()
+        let authorName: String
+        if isSelf {
+            switch lang {
+            case .english: authorName = "you"
+            case .turkish: authorName = "sen"
+            case .german: authorName = "dir"
+            }
+        } else if let name = remote.lastEditedByName, !name.isEmpty {
+            authorName = name
+        } else if let login = remote.lastEditedByLogin, !login.isEmpty {
+            authorName = "@\(login)"
+        } else {
+            return nil
+        }
+        let rel = SpaceRelativeTimeFormatter.format(editedAt, relativeTo: referenceDate, language: lang)
+        return (authorName: authorName, relativeTime: rel, isSelf: isSelf)
     }
 
     func materializedDirectoryURL(forFolderId folderId: String) -> URL? {
@@ -2637,7 +2975,8 @@ final class LibraryStore: ObservableObject {
             title: remoteNote.title,
             remoteContent: contentForNote(id: remoteNote.id),
             localContent: contentForNote(id: localCopyNote.id),
-            baseContent: baseText
+            baseContent: baseText,
+            remoteAuthorName: remoteNote.remote?.conflictRemoteAuthorName ?? remoteNote.remote?.lastEditedByName
         )
     }
 
@@ -3343,6 +3682,20 @@ final class LibraryStore: ObservableObject {
 
         try await pullSpace(folderId: folder.id)
 
+        // Mark initial notes present at join time as seen so a newly joined folder begins with 0 unread badges (§5.5).
+        var markedInitialSeen = false
+        for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folder.id {
+            if let sha = index.notes[noteIdx].remote?.baseBlobSha,
+               index.notes[noteIdx].remote?.lastSeenBlobSha == nil {
+                index.notes[noteIdx].remote?.lastSeenBlobSha = sha
+                markedInitialSeen = true
+            }
+            previousSeenBlobShaByNoteId.removeValue(forKey: index.notes[noteIdx].id)
+        }
+        if markedInitialSeen {
+            saveIndexAtomically()
+        }
+
         if let targetNotePath = preview.target.notePath,
            let matched = index.notes.first(where: { $0.folderId == folder.id && $0.remote?.path == targetNotePath }) {
             selectNote(matched.id)
@@ -3394,9 +3747,28 @@ final class LibraryStore: ObservableObject {
         }
 
         index.folders[updatedFolderIdx].sharedSpace = result.config
+        index.folders[updatedFolderIdx].sharedSpace?.cachedCollaboratorCount = 1
+        if let account = githubAccount {
+            let selfAvatar = SpaceEditorAvatar(
+                login: account.login,
+                name: account.displayLabel,
+                avatarURL: account.avatarURL,
+                lastEditedAt: Date()
+            )
+            index.folders[updatedFolderIdx].sharedSpace?.cachedRecentEditors = [selfAvatar]
+            index.folders[updatedFolderIdx].sharedSpace?.recentEditorsCommitSha = result.config.lastSyncedCommitSha
+            folderEditorAvatars[folderId] = [selfAvatar]
+        }
         for (noteId, remote) in result.noteRemotesByNoteId {
             if let noteIdx = index.notes.firstIndex(where: { $0.id == noteId }) {
-                index.notes[noteIdx].remote = remote
+                var enriched = remote
+                enriched.lastSeenBlobSha = remote.baseBlobSha
+                enriched.lastEditedBySelf = true
+                enriched.lastEditedByLogin = githubAccount?.login
+                enriched.lastEditedByName = githubAccount?.displayLabel
+                enriched.lastEditedByAvatarURL = githubAccount?.avatarURL
+                enriched.lastEditedAt = remote.lastSyncedAt ?? Date()
+                index.notes[noteIdx].remote = enriched
             }
         }
         cachedSpaceSystemFiles[folderId] = result.scaffoldFiles.filter {
@@ -3504,9 +3876,32 @@ final class LibraryStore: ObservableObject {
                         if let remotePath = index.notes[noteIdx].remote?.path,
                            let newBlobSha = updatedShas[remotePath] {
                             index.notes[noteIdx].remote?.baseBlobSha = newBlobSha
+                            index.notes[noteIdx].remote?.lastSeenBlobSha = newBlobSha
                             index.notes[noteIdx].remote?.lastSyncedAt = pushedAt
                             index.notes[noteIdx].remote?.localOnlyEdit = false
+                            index.notes[noteIdx].remote?.lastEditedBySelf = true
+                            index.notes[noteIdx].remote?.lastEditedByLogin = githubAccount?.login
+                            index.notes[noteIdx].remote?.lastEditedByName = githubAccount?.displayLabel ?? githubAccount?.login
+                            index.notes[noteIdx].remote?.lastEditedByAvatarURL = githubAccount?.avatarURL
+                            index.notes[noteIdx].remote?.lastEditedAt = pushedAt
+                            index.notes[noteIdx].remote?.pendingSuggestionSentAt = nil
                         }
+                    }
+                    if let account = githubAccount {
+                        var editors = folderEditorAvatars[folderId] ?? index.folders[curIdx].sharedSpace?.cachedRecentEditors ?? []
+                        editors.removeAll { ($0.login ?? $0.name).caseInsensitiveCompare(account.login) == .orderedSame }
+                        editors.insert(
+                            SpaceEditorAvatar(
+                                login: account.login,
+                                name: account.displayLabel,
+                                avatarURL: account.avatarURL,
+                                lastEditedAt: pushedAt
+                            ),
+                            at: 0
+                        )
+                        folderEditorAvatars[folderId] = editors
+                        index.folders[curIdx].sharedSpace?.cachedRecentEditors = editors
+                        index.folders[curIdx].sharedSpace?.recentEditorsCommitSha = commitSha
                     }
                     pruneUnusedBaseCacheEntries()
                     saveIndexAtomically()
@@ -4120,6 +4515,10 @@ final class LibraryStore: ObservableObject {
         guard let space = sharedSpace(forFolderId: folderId) else { return [] }
         let people = try await spaceSyncEngine.listPeople(config: space)
         spaceCollaborators[folderId] = people
+        if let idx = index.folders.firstIndex(where: { $0.id == folderId }) {
+            index.folders[idx].sharedSpace?.cachedCollaboratorCount = people.count
+            saveIndexAtomically()
+        }
         return people
     }
 
@@ -4137,10 +4536,18 @@ final class LibraryStore: ObservableObject {
 
     func submitSuggestion(forNoteId noteId: String, message: String) async throws -> SpaceSuggestion {
         flushPendingSaves()
-        guard let note = index.notes.first(where: { $0.id == noteId }),
-              let path = note.remote?.path,
-              let space = sharedSpace(forFolderId: note.folderId) else {
+        guard let noteIdx = index.notes.firstIndex(where: { $0.id == noteId }),
+              let space = sharedSpace(forFolderId: index.notes[noteIdx].folderId) else {
             throw SharedSpaceError.notFound("Note is not part of a shared folder.")
+        }
+        let note = index.notes[noteIdx]
+        let path: String
+        if let existingPath = note.remote?.path {
+            path = existingPath
+        } else {
+            let generated = uniqueRemotePath(inFolderId: note.folderId, title: note.title, excludingNoteId: noteId)
+            index.notes[noteIdx].remote = SharedNoteRemote(path: generated)
+            path = generated
         }
         if githubAccount == nil {
             await refreshGitHubAccountIfSignedIn()
@@ -4153,9 +4560,14 @@ final class LibraryStore: ObservableObject {
             notePath: path,
             newContent: content,
             message: message,
-            currentUserLogin: login
+            currentUserLogin: login,
+            useSameRepositoryBranch: space.role.canEditDirectly
         )
         pendingContributorNoteIds.remove(noteId)
+        if let refreshedIdx = index.notes.firstIndex(where: { $0.id == noteId }) {
+            index.notes[refreshedIdx].remote?.pendingSuggestionSentAt = Date()
+            saveIndexAtomically()
+        }
         return suggestion
     }
 
@@ -4432,14 +4844,18 @@ final class LibraryStore: ObservableObject {
 
         guard SharedSpacesFeatureGate.isActive else { return }
 
-        if space.role.canEditDirectly {
+        if space.role.canEditDirectly && space.effectiveMode == .editing {
             if remote.isConflictLocalCopy != true {
                 scheduleDebouncedSpacePush(forFolderId: folder.id)
             }
-        } else if space.role.canSuggestChanges {
+        } else if space.effectiveMode == .suggesting {
             let localSha = GitBlobHash.sha1Hex(of: content)
             if remote.baseBlobSha != localSha {
                 pendingContributorNoteIds.insert(noteId)
+                if index.notes[idx].remote?.pendingSuggestionSentAt != nil {
+                    index.notes[idx].remote?.pendingSuggestionSentAt = nil
+                    saveIndexAtomically()
+                }
             } else {
                 pendingContributorNoteIds.remove(noteId)
             }
@@ -4489,6 +4905,11 @@ final class LibraryStore: ObservableObject {
             cachedSpaceSystemFiles[folderId] = existing
         }
 
+        let myLogin = githubAccount?.login ?? ""
+        if !plan.creates.isEmpty || !plan.updates.isEmpty {
+            dismissedChangedBannerFolderIds.remove(folderId)
+        }
+
         // 2. Creates
         for item in plan.creates {
             let created = createNote(
@@ -4501,22 +4922,51 @@ final class LibraryStore: ObservableObject {
                 select: false,
                 promptForSaveOnLeave: false
             )
+            let isSelf = !myLogin.isEmpty && (item.authorLogin?.caseInsensitiveCompare(myLogin) == .orderedSame)
             if let idx = index.notes.firstIndex(where: { $0.id == created.id }) {
                 index.notes[idx].remote = SharedNoteRemote(
                     path: item.path,
                     baseBlobSha: item.remoteSha,
-                    lastSyncedAt: now
+                    lastSyncedAt: now,
+                    lastSeenBlobSha: isSelf ? item.remoteSha : nil,
+                    lastEditedByName: item.authorName,
+                    lastEditedByLogin: item.authorLogin,
+                    lastEditedByAvatarURL: item.authorAvatarURL,
+                    lastEditedAt: item.editedAt ?? now,
+                    lastEditedBySelf: isSelf ? true : false
                 )
             }
         }
 
         // 3. Fast-forward & clean 3-way merge updates
         for item in plan.updates {
+            let previousBase = index.notes.first(where: { $0.id == item.noteId })?.remote?.baseBlobSha
+            let previousSeen = index.notes.first(where: { $0.id == item.noteId })?.remote?.lastSeenBlobSha ?? previousBase
             replaceNoteContentThroughStore(noteId: item.noteId, newContent: item.content)
+            let isSelf = !myLogin.isEmpty && (item.authorLogin?.caseInsensitiveCompare(myLogin) == .orderedSame)
             if let idx = index.notes.firstIndex(where: { $0.id == item.noteId }) {
                 index.notes[idx].remote?.baseBlobSha = item.baseBlobSha
                 index.notes[idx].remote?.lastSyncedAt = now
                 index.notes[idx].remote?.localOnlyEdit = false
+                index.notes[idx].remote?.pendingSuggestionSentAt = nil
+                index.notes[idx].remote?.lastSeenBlobSha = isSelf ? item.baseBlobSha : previousSeen
+                if let authorName = item.authorName {
+                    index.notes[idx].remote?.lastEditedByName = authorName
+                }
+                if let authorLogin = item.authorLogin {
+                    index.notes[idx].remote?.lastEditedByLogin = authorLogin
+                }
+                if let authorAvatarURL = item.authorAvatarURL {
+                    index.notes[idx].remote?.lastEditedByAvatarURL = authorAvatarURL
+                }
+                if let editedAt = item.editedAt {
+                    index.notes[idx].remote?.lastEditedAt = editedAt
+                }
+                if item.authorLogin != nil {
+                    index.notes[idx].remote?.lastEditedBySelf = isSelf
+                } else {
+                    index.notes[idx].remote?.lastEditedBySelf = false
+                }
             }
             if item.markDirtyForNextPush {
                 needsFollowUpPush = true
@@ -4527,7 +4977,9 @@ final class LibraryStore: ObservableObject {
         for item in plan.baseOnlyUpdates {
             if let idx = index.notes.firstIndex(where: { $0.id == item.noteId }) {
                 index.notes[idx].remote?.baseBlobSha = item.remoteSha
+                index.notes[idx].remote?.lastSeenBlobSha = item.remoteSha
                 index.notes[idx].remote?.lastSyncedAt = now
+                index.notes[idx].remote?.pendingSuggestionSentAt = nil
             }
         }
 
@@ -4538,6 +4990,8 @@ final class LibraryStore: ObservableObject {
 
         // 6. Conflicts (keep remote as canonical note; create local sibling copy; never emit conflict markers)
         for conflict in plan.conflicts {
+            let oldLastSeen = index.notes.first(where: { $0.id == conflict.existingNoteId })?.remote?.lastSeenBlobSha
+                ?? index.notes.first(where: { $0.id == conflict.existingNoteId })?.remote?.baseBlobSha
             replaceNoteContentThroughStore(noteId: conflict.existingNoteId, newContent: conflict.remoteContent)
             let sibling = createNote(
                 in: folderId,
@@ -4551,9 +5005,15 @@ final class LibraryStore: ObservableObject {
             )
             if let remoteIdx = index.notes.firstIndex(where: { $0.id == conflict.existingNoteId }) {
                 index.notes[remoteIdx].remote?.baseBlobSha = conflict.remoteSha
+                index.notes[remoteIdx].remote?.lastSeenBlobSha = oldLastSeen
                 index.notes[remoteIdx].remote?.lastSyncedAt = now
                 index.notes[remoteIdx].remote?.conflictPartnerNoteId = sibling.id
                 index.notes[remoteIdx].remote?.isConflictLocalCopy = false
+                index.notes[remoteIdx].remote?.conflictRemoteAuthorName = conflict.remoteAuthorName
+                if let remoteAuthor = conflict.remoteAuthorName {
+                    index.notes[remoteIdx].remote?.lastEditedByName = remoteAuthor
+                }
+                index.notes[remoteIdx].remote?.lastEditedBySelf = false
             }
             if let sibIdx = index.notes.firstIndex(where: { $0.id == sibling.id }) {
                 index.notes[sibIdx].remote = SharedNoteRemote(
@@ -4561,12 +5021,13 @@ final class LibraryStore: ObservableObject {
                     baseBlobSha: nil,
                     lastSyncedAt: now,
                     conflictPartnerNoteId: conflict.existingNoteId,
-                    isConflictLocalCopy: true
+                    isConflictLocalCopy: true,
+                    conflictRemoteAuthorName: conflict.remoteAuthorName
                 )
             }
         }
 
-        // 7. Update folder sync metadata
+        // 7. Update folder sync metadata & recent editors cache (§4.1#2)
         if let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
             index.folders[folderIdx].sharedSpace?.lastSyncedCommitSha = plan.newCommitSha
             index.folders[folderIdx].sharedSpace?.lastSyncedAt = now
@@ -4574,6 +5035,11 @@ final class LibraryStore: ObservableObject {
             let hasConflicts = !plan.conflicts.isEmpty || hasUnresolvedConflicts(inFolderId: folderId)
             index.folders[folderIdx].sharedSpace?.status = hasConflicts ? .attention : .synced
             index.folders[folderIdx].sharedSpace?.lastErrorMessage = nil
+            if !plan.recentEditors.isEmpty {
+                index.folders[folderIdx].sharedSpace?.cachedRecentEditors = plan.recentEditors
+                index.folders[folderIdx].sharedSpace?.recentEditorsCommitSha = plan.newCommitSha
+                folderEditorAvatars[folderId] = plan.recentEditors
+            }
         }
 
         pruneUnusedBaseCacheEntries()
@@ -4584,7 +5050,10 @@ final class LibraryStore: ObservableObject {
             _ = materializeSpaceToDisk(folderId: folderId, promptIfNeeded: false)
         }
 
-        if needsFollowUpPush, sharedSpace(forFolderId: folderId)?.role.canEditDirectly == true {
+        if needsFollowUpPush,
+           let space = sharedSpace(forFolderId: folderId),
+           space.role.canEditDirectly,
+           space.effectiveMode == .editing {
             scheduleDebouncedSpacePush(forFolderId: folderId)
         }
     }
@@ -4648,7 +5117,18 @@ final class LibraryStore: ObservableObject {
     }
 
     private func pruneUnusedBaseCacheEntries() {
-        let referenced = Set(index.notes.compactMap { $0.remote?.baseBlobSha })
+        var referenced = Set<String>()
+        for note in index.notes {
+            if let sha = note.remote?.baseBlobSha {
+                referenced.insert(sha)
+            }
+            if let seen = note.remote?.lastSeenBlobSha, !seen.isEmpty {
+                referenced.insert(seen)
+            }
+        }
+        for stashed in previousSeenBlobShaByNoteId.values where !stashed.isEmpty {
+            referenced.insert(stashed)
+        }
         spaceSyncEngine.baseCache.prune(keeping: referenced)
     }
 

@@ -531,6 +531,19 @@ final class ClarityL10n: ObservableObject {
         case declineInvitation
         case shareViaPrompt
         case lookupChecking
+        case notCreatedWithClarityPad
+        case suggestedWaiting
+        case youAuthorName
+        case hideChanges
+        case historyEdited
+        case copyPromptButton
+        case promptPasteHint
+        case promptConvertSourceDesc
+        case promptContributeDesc
+        case promptMergeIntoMainDesc
+        case promptLintSpaceDesc
+        case noteTypeLabel
+        case noteStatusLabel
     }
 
     private struct Translations {
@@ -1252,6 +1265,99 @@ final class ClarityL10n: ObservableObject {
             return "Merhaba \(owner), lütfen ClarityPad'de \"\(folderName)\" klasörüne beni ekle: \(link)"
         case .german:
             return "Hallo \(owner), bitte füge mich zu \u{201E}\(folderName)\u{201C} in ClarityPad hinzu: \(link)"
+        }
+    }
+
+    /// §5.4.1 Folder Home metadata summary
+    func sharedByMeta(owner: String, count: Int, updatedAgo: String?) -> String {
+        switch language {
+        case .english:
+            if count > 0, let updatedAgo {
+                return "Shared by @\(owner) · \(notesCount(count)) · updated \(updatedAgo)"
+            }
+            return count > 0 ? "Shared by @\(owner) · \(notesCount(count))" : "Shared by @\(owner)"
+        case .turkish:
+            if count > 0, let updatedAgo {
+                return "@\(owner) paylaştı · \(notesCount(count)) · \(updatedAgo) güncellendi"
+            }
+            return count > 0 ? "@\(owner) paylaştı · \(notesCount(count))" : "@\(owner) paylaştı"
+        case .german:
+            if count > 0, let updatedAgo {
+                return "Geteilt von @\(owner) · \(notesCount(count)) · aktualisiert \(updatedAgo)"
+            }
+            return count > 0 ? "Geteilt von @\(owner) · \(notesCount(count))" : "Geteilt von @\(owner)"
+        }
+    }
+
+    /// §5.4 Signed-out private folder sign-in prompt
+    func signInToOpenFolder(_ folderName: String) -> String {
+        switch language {
+        case .english: return "Sign in to open \"\(folderName)\""
+        case .turkish: return "\"\(folderName)\" klasörünü açmak için giriş yapın"
+        case .german: return "Melde dich an, um \u{201E}\(folderName)\u{201C} zu öffnen"
+        }
+    }
+
+    /// §4.3 Notes rail shared folder member count subtitle
+    func sharedWithPeopleCount(_ count: Int) -> String {
+        switch language {
+        case .english:
+            return count == 1 ? "Shared with 1 person" : "Shared with \(count) people"
+        case .turkish:
+            return "\(count) kişiyle paylaşılıyor"
+        case .german:
+            return count == 1 ? "Mit 1 Person geteilt" : "Mit \(count) Personen geteilt"
+        }
+    }
+
+    /// §5.6 Stage banner for pending suggestions
+    func suggestionsWaitingBanner(_ count: Int) -> String {
+        switch language {
+        case .english:
+            return count == 1 ? "1 suggestion waiting" : "\(count) suggestions waiting"
+        case .turkish:
+            return "\(count) öneri bekliyor"
+        case .german:
+            return count == 1 ? "1 Vorschlag wartet" : "\(count) Vorschläge warten"
+        }
+    }
+
+    /// §5.6 Contributor toast after submitting a suggestion
+    func suggestionSentTo(_ owner: String) -> String {
+        switch language {
+        case .english: return "Suggestion sent to \(owner)"
+        case .turkish: return "Öneri \(owner) kişisine gönderildi"
+        case .german: return "Vorschlag an \(owner) gesendet"
+        }
+    }
+
+    /// §5.8 Version history restore entry description
+    func restoredVersionFrom(_ dateLabel: String) -> String {
+        switch language {
+        case .english: return "Restored version from \(dateLabel)"
+        case .turkish: return "\(dateLabel) tarihli sürüm geri yüklendi"
+        case .german: return "Version vom \(dateLabel) wiederhergestellt"
+        }
+    }
+
+    /// §5.8 Version history accepted-suggestion entry description
+    func suggestionFromAccepted(_ authorLogin: String) -> String {
+        switch language {
+        case .english: return "Suggestion from @\(authorLogin) accepted"
+        case .turkish: return "@\(authorLogin) önerisi kabul edildi"
+        case .german: return "Vorschlag von @\(authorLogin) angenommen"
+        }
+    }
+
+    /// §5.10 Localized 1-sentence description for built-in prompt sheet
+    func spacePromptDescription(fileName: String) -> String {
+        let stem = fileName.hasSuffix(".md") ? String(fileName.dropLast(3)) : fileName
+        switch stem {
+        case "convert-source-to-md": return str(.promptConvertSourceDesc)
+        case "contribute": return str(.promptContributeDesc)
+        case "merge-into-main": return str(.promptMergeIntoMainDesc)
+        case "lint-space": return str(.promptLintSpaceDesc)
+        default: return str(.promptPasteHint)
         }
     }
 
@@ -2634,6 +2740,64 @@ final class ClarityL10n: ObservableObject {
                 tr: "GitHub hesabı kontrol ediliyor…",
                 de: "GitHub-Konto wird geprüft…"
             )
+        case .notCreatedWithClarityPad:
+            return Translations(
+                en: "This folder wasn't created with ClarityPad — you can still read it.",
+                tr: "Bu klasör ClarityPad ile oluşturulmadı — yine de okuyabilirsiniz.",
+                de: "Dieser Ordner wurde nicht mit ClarityPad erstellt — du kannst ihn trotzdem lesen."
+            )
+        case .suggestedWaiting:
+            return Translations(
+                en: "Suggested · waiting",
+                tr: "Önerildi · bekliyor",
+                de: "Vorgeschlagen · wartet"
+            )
+        case .youAuthorName:
+            return Translations(en: "you", tr: "sen", de: "dir")
+        case .hideChanges:
+            return Translations(
+                en: "Hide changes",
+                tr: "Değişiklikleri gizle",
+                de: "Änderungen ausblenden"
+            )
+        case .historyEdited:
+            return Translations(en: "Edited", tr: "Düzenlendi", de: "Bearbeitet")
+        case .copyPromptButton:
+            return Translations(en: "Copy prompt", tr: "Komutu kopyala", de: "Prompt kopieren")
+        case .promptPasteHint:
+            return Translations(
+                en: "Then paste it into your AI app together with your files.",
+                tr: "Ardından bunu dosyalarınızla birlikte yapay zekâ uygulamanıza yapıştırın.",
+                de: "Füge ihn dann zusammen mit deinen Dateien in deine KI-App ein."
+            )
+        case .promptConvertSourceDesc:
+            return Translations(
+                en: "Turns slides, transcripts, or old exams into clean structured notes.",
+                tr: "Slaytları, dökümleri veya eski sınavları düzenli notlara dönüştürür.",
+                de: "Verwandelt Folien, Transkripte oder Altklausuren in strukturierte Notizen."
+            )
+        case .promptContributeDesc:
+            return Translations(
+                en: "Writes a new note matching this folder's structure, tone, and language.",
+                tr: "Bu klasörün yapısına, diline ve biçemine uygun yeni bir not yazar.",
+                de: "Schreibt eine neue Notiz passend zu Struktur, Stil und Sprache dieses Ordners."
+            )
+        case .promptMergeIntoMainDesc:
+            return Translations(
+                en: "Combines overlapping versions into one clear master note.",
+                tr: "Çakışan sürümleri tek bir temiz ana notta birleştirir.",
+                de: "Führt sich überschneidende Versionen in einer klaren Hauptnotiz zusammen."
+            )
+        case .promptLintSpaceDesc:
+            return Translations(
+                en: "Checks your notes for missing steps, gaps, or unclear explanations.",
+                tr: "Notlardaki eksikleri, boşlukları ve belirsiz açıklamaları kontrol eder.",
+                de: "Prüft Notizen auf Lücken, fehlende Schritte oder unklare Erklärungen."
+            )
+        case .noteTypeLabel:
+            return Translations(en: "Type", tr: "Tür", de: "Typ")
+        case .noteStatusLabel:
+            return Translations(en: "Status", tr: "Durum", de: "Status")
         }
     }
 }

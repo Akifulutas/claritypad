@@ -4218,6 +4218,660 @@ final class SharedSpacesTests: XCTestCase {
         }
     }
 
+    // =========================================================================
+    // MARK: - 10. UX-4 Tests (Join Matrix, Hidden Files, Awareness/Unread, Mode Pill, WordDiff, History)
+    // =========================================================================
+
+    @MainActor
+    func testUX4JoinStateMatrixHiddenSystemNotesFolderMetadataAndBackwardCompatWorkspaceJSON() async throws {
+        // 1. All 6 JoinStateActionResolver visitor states strictly return 1 primary CTA (§5.4)
+        // State 1: Already in library -> Open (any role/visibility)
+        let inLib = JoinStateActionResolver.resolve(
+            isSignedIn: false, isAlreadyInLibrary: true, visibility: .public, role: .reader, hasPendingInvitation: false
+        )
+        XCTAssertEqual(inLib.primary, .open)
+        XCTAssertNil(inLib.secondary)
+        XCTAssertTrue(inLib.showsFolderHome)
+        XCTAssertFalse(inLib.showsSuggestingBadge)
+
+        // State 2: Signed in + Pending Invitation -> Join folder (+ Decline)
+        let invited = JoinStateActionResolver.resolve(
+            isSignedIn: true, isAlreadyInLibrary: false, visibility: .private, role: .invited, hasPendingInvitation: true
+        )
+        XCTAssertEqual(invited.primary, .joinFolder)
+        XCTAssertEqual(invited.secondary, .declineInvitation)
+        XCTAssertTrue(invited.showsFolderHome)
+
+        // State 3: Signed out + Public -> Add to my notes (+ Sign in to suggest)
+        let pubAnon = JoinStateActionResolver.resolve(
+            isSignedIn: false, isAlreadyInLibrary: false, visibility: .public, role: .reader, hasPendingInvitation: false
+        )
+        XCTAssertEqual(pubAnon.primary, .addToMyNotes)
+        XCTAssertEqual(pubAnon.secondary, .signInToSuggest)
+        XCTAssertTrue(pubAnon.showsFolderHome)
+
+        // State 4: Signed out + Private -> Continue with GitHub (no Folder Home)
+        let privAnon = JoinStateActionResolver.resolve(
+            isSignedIn: false, isAlreadyInLibrary: false, visibility: .private, role: .noAccess, hasPendingInvitation: false
+        )
+        XCTAssertEqual(privAnon.primary, .continueWithGitHub)
+        XCTAssertNil(privAnon.secondary)
+        XCTAssertFalse(privAnon.showsFolderHome)
+
+        // State 5: Signed in + Private + noAccess + no invitation -> Request access (NEVER .joinFolder!)
+        let privNoAccess = JoinStateActionResolver.resolve(
+            isSignedIn: true, isAlreadyInLibrary: false, visibility: .private, role: .noAccess, hasPendingInvitation: false
+        )
+        XCTAssertEqual(privNoAccess.primary, .requestAccess)
+        XCTAssertEqual(privNoAccess.secondary, .signInWithAnotherAccount)
+        XCTAssertFalse(privNoAccess.showsFolderHome)
+        XCTAssertNotEqual(privNoAccess.primary, .joinFolder)
+
+        // State 6: Signed in + Public (contributor vs editor) -> Add to my notes + Suggesting badge only when !canEditDirectly
+        let pubContrib = JoinStateActionResolver.resolve(
+            isSignedIn: true, isAlreadyInLibrary: false, visibility: .public, role: .contributor, hasPendingInvitation: false
+        )
+        XCTAssertEqual(pubContrib.primary, .addToMyNotes)
+        XCTAssertNil(pubContrib.secondary)
+        XCTAssertTrue(pubContrib.showsFolderHome)
+        XCTAssertTrue(pubContrib.showsSuggestingBadge)
+
+        let pubEditor = JoinStateActionResolver.resolve(
+            isSignedIn: true, isAlreadyInLibrary: false, visibility: .public, role: .editor, hasPendingInvitation: false
+        )
+        XCTAssertEqual(pubEditor.primary, .addToMyNotes)
+        XCTAssertTrue(pubEditor.showsFolderHome)
+        XCTAssertFalse(pubEditor.showsSuggestingBadge)
+
+        // 2. Hidden root system files vs visible nested docs/README.md (§4.3)
+        XCTAssertTrue(LibraryNote.isHiddenSystemNotePath("README.md"))
+        XCTAssertTrue(LibraryNote.isHiddenSystemNotePath("AGENTS.md"))
+        XCTAssertTrue(LibraryNote.isHiddenSystemNotePath("INDEX.md"))
+        XCTAssertTrue(LibraryNote.isHiddenSystemNotePath(".claritypad/space.json"))
+        XCTAssertTrue(LibraryNote.isHiddenSystemNotePath(".claritypad/prompts/contribute.md"))
+        XCTAssertFalse(LibraryNote.isHiddenSystemNotePath("docs/README.md"))
+        XCTAssertFalse(LibraryNote.isHiddenSystemNotePath("guides/AGENTS.md"))
+        XCTAssertFalse(LibraryNote.isHiddenSystemNotePath("cardiac-cycle.md"))
+
+        // 3. SpaceJoinPreview metadata: hasClarityPadConfig == false when .claritypad/space.json is absent + subtitlePath
+        let nestedBody = "# Nested Guide\n\nSubdirectory doc."
+        let rootReadmeBody = "# Plain Repo README"
+        let nestedSha = GitBlobHash.sha1Hex(of: nestedBody)
+        let rootReadmeSha = GitBlobHash.sha1Hex(of: rootReadmeBody)
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "ux4-join-preview") { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/nonclarity/plain-docs"):
+                return mockJSONResponse(url: req.url, json: [
+                    "id": 4010,
+                    "name": "plain-docs",
+                    "full_name": "nonclarity/plain-docs",
+                    "owner": ["login": "nonclarity", "avatar_url": "https://avatars.githubusercontent.com/u/4010"],
+                    "private": false,
+                    "default_branch": "main",
+                    "updated_at": "2026-12-02T10:00:00Z",
+                    "permissions": ["admin": false, "maintain": false, "push": false, "pull": true],
+                ])
+            case ("GET", "/user/repository_invitations"):
+                return mockJSONResponse(url: req.url, json: [])
+            case ("GET", "/repos/nonclarity/plain-docs/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "plain_head"]])
+            case ("GET", "/repos/nonclarity/plain-docs/git/commits/plain_head"):
+                return mockJSONResponse(url: req.url, json: [
+                    "sha": "plain_head",
+                    "message": "Docs commit",
+                    "tree": ["sha": "plain_tree"],
+                    "author": ["name": "Nora", "date": "2026-12-02T11:30:00Z"],
+                ])
+            case ("GET", "/repos/nonclarity/plain-docs/git/trees/plain_tree"):
+                return mockJSONResponse(url: req.url, json: [
+                    "tree": [
+                        ["path": "README.md", "mode": "100644", "type": "blob", "sha": rootReadmeSha, "size": rootReadmeBody.utf8.count],
+                        ["path": "docs/README.md", "mode": "100644", "type": "blob", "sha": nestedSha, "size": nestedBody.utf8.count],
+                    ],
+                ])
+            case ("GET", "/repos/nonclarity/plain-docs/git/blobs/\(nestedSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(nestedBody.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": nestedBody.utf8.count,
+                ])
+            case ("GET", "/repos/nonclarity/plain-docs/git/blobs/\(rootReadmeSha)"):
+                return mockJSONResponse(url: req.url, json: [
+                    "content": Data(rootReadmeBody.utf8).base64EncodedString(),
+                    "encoding": "base64",
+                    "size": rootReadmeBody.utf8.count,
+                ])
+            default:
+                if req.url.host == "raw.githubusercontent.com" {
+                    if req.url.path.hasSuffix("/docs/README.md") {
+                        return mockTextResponse(url: req.url, text: nestedBody)
+                    }
+                    if req.url.path.hasSuffix("/README.md") {
+                        return mockTextResponse(url: req.url, text: rootReadmeBody)
+                    }
+                }
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let preview = try await store.inspectSpaceLink("https://akifulutas.github.io/claritypad/#space=gh:nonclarity/plain-docs")
+        XCTAssertFalse(preview.hasClarityPadConfig, "Missing .claritypad/space.json must set hasClarityPadConfig = false (§5.4.1)")
+        XCTAssertEqual(preview.ownerLogin, "nonclarity")
+        XCTAssertEqual(preview.noteCount, 1, "Root README.md is hidden; nested docs/README.md is counted")
+        XCTAssertEqual(preview.previewNotes.map(\.path), ["docs/README.md"])
+        XCTAssertEqual(preview.previewNotes.first?.subtitlePath, "docs/README")
+        let joinRes = JoinStateActionResolver.resolve(for: preview, isSignedIn: true)
+        XCTAssertEqual(joinRes.primary, .addToMyNotes)
+        XCTAssertTrue(joinRes.showsSuggestingBadge)
+
+        // 4. Hidden files filter in LibraryStore counts, sections & sharedDisplayPathLabel
+        var s = store
+        let sharedFolder = s.createFolder(name: "Bio Notes")
+        let rootSys = s.createNote(in: sharedFolder.id, title: "README", content: rootReadmeBody, kind: .markdownFile, titleManual: true, select: false)
+        let nestedDoc = s.createNote(in: sharedFolder.id, title: "Nested Guide", content: nestedBody, kind: .markdownFile, titleManual: true, select: false)
+        let regular = s.createNote(in: sharedFolder.id, title: "Enzymes", content: "# Enzymes\n\nKm and Vmax.", kind: .markdownFile, titleManual: true, select: false)
+        s = try attachSharedSpaceMetadata(
+            store: s,
+            folderId: sharedFolder.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "bio-notes", role: .owner, visibility: .private),
+            noteRemotes: [
+                rootSys.id: SharedNoteRemote(path: "README.md", baseBlobSha: GitBlobHash.sha1Hex(of: rootReadmeBody)),
+                nestedDoc.id: SharedNoteRemote(path: "docs/README.md", baseBlobSha: GitBlobHash.sha1Hex(of: nestedBody)),
+                regular.id: SharedNoteRemote(path: "enzymes.md", baseBlobSha: "enz_sha"),
+            ]
+        )
+        s.selectFolder(sharedFolder.id)
+        let visibleIDs = Set(s.displayedSections.flatMap(\.notes).map(\.id))
+        XCTAssertFalse(visibleIDs.contains(rootSys.id), "Root README.md must be hidden in Column 2")
+        XCTAssertTrue(visibleIDs.contains(nestedDoc.id), "Nested docs/README.md must remain visible")
+        XCTAssertTrue(visibleIDs.contains(regular.id))
+        XCTAssertEqual(s.folderNoteCounts[sharedFolder.id], 2)
+        let fetchedNested = try XCTUnwrap(s.index.notes.first(where: { $0.id == nestedDoc.id }))
+        XCTAssertEqual(fetchedNested.sharedDisplayPathLabel, "docs/README")
+
+        // 5. Backward compatibility: pre-UX-4 workspace.json (lacking preferredMode, cachedRecentEditors, lastSeenBlobSha, lastEditedBy*) decodes cleanly
+        let preUX4JSON = """
+        {
+          "version": 1,
+          "folders": [
+            {
+              "id": "f1",
+              "name": "Legacy Shared",
+              "directoryName": "Legacy Shared",
+              "createdAt": 1764547200000,
+              "updatedAt": 1764547200000,
+              "order": 0,
+              "sharedSpace": {
+                "provider": "github",
+                "owner": "akif",
+                "repo": "legacy-shared",
+                "branch": "main",
+                "role": "editor",
+                "visibility": "private",
+                "language": "en",
+                "lastSyncedCommitSha": "abc123",
+                "status": "synced"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "id": "n1",
+              "folderId": "f1",
+              "relativePath": "notes/n1.md",
+              "title": "Legacy Note",
+              "titleManual": false,
+              "kind": "markdown-file",
+              "order": 0,
+              "createdAt": 1764547200000,
+              "updatedAt": 1764547200000,
+              "byteSize": 20,
+              "contentHash": "hash1",
+              "snippet": "Hello",
+              "searchText": "Hello",
+              "remote": {
+                "path": "legacy-note.md",
+                "baseBlobSha": "blob_old_1",
+                "lastSyncedAt": 1764547200000,
+                "conflictState": "none"
+              }
+            }
+          ],
+          "ui": {}
+        }
+        """
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .millisecondsSince1970
+        let decodedLegacy = try dec.decode(LibraryWorkspaceIndex.self, from: Data(preUX4JSON.utf8))
+        XCTAssertEqual(decodedLegacy.folders.first?.sharedSpace?.effectiveMode, .editing)
+        XCTAssertNil(decodedLegacy.folders.first?.sharedSpace?.preferredMode)
+        XCTAssertNil(decodedLegacy.folders.first?.sharedSpace?.cachedRecentEditors)
+        XCTAssertNil(decodedLegacy.notes.first?.remote?.lastSeenBlobSha)
+        XCTAssertNil(decodedLegacy.notes.first?.remote?.lastEditedByName)
+        XCTAssertNil(decodedLegacy.notes.first?.remote?.pendingSuggestionSentAt)
+    }
+
+    @MainActor
+    func testUX4UnreadTrackingShowChangesAvatarsModePillSameRepoSuggestionWordDiffAndGroupedHistory() async throws {
+        let suiteName = "ClarityPadTests.UX4.\(UUID().uuidString)"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        let prevSeenText = "# Action Potential\n\nResting potential is -70 mV.\n"
+        let prevSeenSha = GitBlobHash.sha1Hex(of: prevSeenText)
+        let currentRemoteText = "# Action Potential\n\nResting potential is -70 mV.\nDepolarization opens sodium channels.\n"
+        let currentRemoteSha = GitBlobHash.sha1Hex(of: currentRemoteText)
+
+        let forkRequested = LockedBox(false)
+        let sameRepoBranches = LockedBox<[String]>([])
+        let prHeadSent = LockedBox<String?>(nil)
+
+        let (initialStore, engine, sessionID, rootURL) = try makeMockStore(
+            subDirectory: "ux4-awareness-mode",
+            account: GitHubAccountSession(
+                login: "levent",
+                name: "Levent",
+                avatarURL: "https://avatars.githubusercontent.com/u/77?v=4",
+                scopes: ["repo"],
+                isPublicOnly: false
+            ),
+            defaults: isolatedDefaults
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/repos/Akifulutas/neuro/commits"):
+                return mockJSONResponse(url: req.url, json: [
+                    [
+                        "sha": "comm_2",
+                        "commit": [
+                            "message": "Update Action Potential",
+                            "author": ["name": "Selin Kaya", "date": "2026-12-02T14:00:00Z"],
+                        ],
+                        "author": ["login": "selin", "avatar_url": "https://avatars.githubusercontent.com/u/902?v=4"],
+                    ],
+                    [
+                        "sha": "comm_1",
+                        "commit": [
+                            "message": "Update Synapse",
+                            "author": ["name": "Selin Kaya", "date": "2026-12-02T13:00:00Z"],
+                        ],
+                        "author": ["login": "selin", "avatar_url": "https://avatars.githubusercontent.com/u/902?v=4"],
+                    ],
+                    [
+                        "sha": "comm_0",
+                        "commit": [
+                            "message": "Create space Neuro",
+                            "author": ["name": "Akif Ulutas", "date": "2026-12-01T10:00:00Z"],
+                        ],
+                        "author": ["login": "Akifulutas", "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"],
+                    ],
+                ])
+            case ("POST", "/repos/Akifulutas/neuro/forks"):
+                forkRequested.withLock { $0 = true }
+                return mockEmptyResponse(url: req.url, status: 500)
+            case ("GET", "/repos/Akifulutas/neuro/git/ref/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "head_main_42"]])
+            case ("GET", "/repos/Akifulutas/neuro/git/commits/head_main_42"):
+                return mockJSONResponse(url: req.url, json: ["sha": "head_main_42", "message": "HEAD", "tree": ["sha": "tree_main_42"]])
+            case ("POST", "/repos/Akifulutas/neuro/git/refs"):
+                if let ref = req.jsonObject()?["ref"] as? String {
+                    sameRepoBranches.withLock { $0.append(ref) }
+                }
+                return mockJSONResponse(url: req.url, status: 201, json: ["ref": req.jsonObject()?["ref"] as? String ?? ""])
+            case ("POST", "/repos/Akifulutas/neuro/git/trees"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "sugg_tree_sha"])
+            case ("POST", "/repos/Akifulutas/neuro/git/commits"):
+                return mockJSONResponse(url: req.url, status: 201, json: ["sha": "sugg_commit_sha"])
+            case ("PATCH", "/repos/Akifulutas/neuro/git/refs/heads/main"):
+                return mockJSONResponse(url: req.url, json: ["object": ["sha": "sugg_commit_sha"]])
+            default:
+                if req.method == "PATCH", req.url.path.hasPrefix("/repos/Akifulutas/neuro/git/refs/heads/claritypad/") {
+                    return mockJSONResponse(url: req.url, json: ["object": ["sha": "sugg_commit_sha"]])
+                }
+                if req.method == "POST", req.url.path == "/repos/Akifulutas/neuro/pulls" {
+                    let body = req.jsonObject() ?? [:]
+                    let head = body["head"] as? String
+                    prHeadSent.withLock { $0 = head }
+                    return mockJSONResponse(url: req.url, status: 201, json: [
+                        "id": 910,
+                        "number": 19,
+                        "title": body["title"] as? String ?? "Suggestion",
+                        "body": body["body"] as? String ?? "",
+                        "state": "open",
+                        "created_at": "2026-12-02T14:30:00Z",
+                        "user": ["login": "levent", "avatar_url": "https://avatars.githubusercontent.com/u/77?v=4"],
+                        "head": ["ref": head ?? "", "repo": ["full_name": "Akifulutas/neuro"]],
+                        "base": ["ref": "main"],
+                    ])
+                }
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        var store = initialStore
+        let folder = store.createFolder(name: "Neuro")
+        let unreadNote = store.createNote(in: folder.id, title: "Action Potential", content: currentRemoteText, kind: .markdownFile, titleManual: true, select: false)
+        let selfEditedNote = store.createNote(in: folder.id, title: "Synapse", content: "# Synapse\n\nSelf edit.", kind: .markdownFile, titleManual: true, select: false)
+        let sysReadme = store.createNote(in: folder.id, title: "README", content: "# README", kind: .markdownFile, titleManual: true, select: false)
+        let otherFolder = store.createFolder(name: "Local")
+        let otherNote = store.createNote(in: otherFolder.id, title: "Other", content: "# Other", select: true)
+        XCTAssertEqual(store.index.activeNoteId, otherNote.id)
+
+        try engine.baseCache.save(prevSeenText, forSha: prevSeenSha)
+
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: folder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "neuro",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "head_main_42",
+                status: .synced
+            ),
+            noteRemotes: [
+                unreadNote.id: SharedNoteRemote(
+                    path: "action-potential.md",
+                    baseBlobSha: currentRemoteSha,
+                    lastSeenBlobSha: prevSeenSha,
+                    lastEditedByName: "Selin Kaya",
+                    lastEditedByLogin: "selin",
+                    lastEditedAt: Date(timeIntervalSince1970: 1_796_220_000),
+                    lastEditedBySelf: false
+                ),
+                selfEditedNote.id: SharedNoteRemote(
+                    path: "synapse.md",
+                    baseBlobSha: "syn_new",
+                    lastSeenBlobSha: "syn_old",
+                    lastEditedBySelf: true
+                ),
+                sysReadme.id: SharedNoteRemote(
+                    path: "README.md",
+                    baseBlobSha: "readme_new",
+                    lastSeenBlobSha: "readme_old",
+                    lastEditedBySelf: false
+                ),
+            ]
+        )
+
+        // 1. Unread count, hidden exclusion & self-edit exclusion
+        XCTAssertTrue(store.isNoteUnread(unreadNote.id))
+        XCTAssertFalse(store.isNoteUnread(selfEditedNote.id), "Own edits must never count as unread")
+        XCTAssertFalse(store.isNoteUnread(sysReadme.id), "Hidden system files must never count as unread")
+        XCTAssertEqual(store.unreadCount(inFolderId: folder.id), 1)
+        XCTAssertEqual(store.changedSinceLastVisitNoteIds(inFolderId: folder.id), [unreadNote.id])
+
+        // 2. Selecting unread note marks seen while preserving baseline for Show changes!
+        store.selectNote(unreadNote.id)
+        XCTAssertFalse(store.isNoteUnread(unreadNote.id), "Opening an unread note clears its unread dot")
+        XCTAssertEqual(store.unreadCount(inFolderId: folder.id), 0)
+        XCTAssertEqual(store.changedSinceLastVisitNoteIds(inFolderId: folder.id), [unreadNote.id],
+                       "Banner note ID stays active after opening until dismissed")
+
+        store.toggleShowChanges()
+        XCTAssertTrue(store.isShowingChangeHighlights)
+        let changedLines = store.changedLinesSinceLastVisit(forNoteId: unreadNote.id)
+        XCTAssertTrue(changedLines.contains(where: { $0.kind == .added && $0.text.contains("Depolarization opens sodium channels.") }))
+
+        store.dismissChangedSinceLastVisitBanner(forFolderId: folder.id)
+        XCTAssertFalse(store.isShowingChangeHighlights)
+        XCTAssertTrue(store.changedSinceLastVisitNoteIds(inFolderId: folder.id).isEmpty)
+
+        // 3. Editor avatars deduped & lastEditedDisplayInfo localized
+        let avatars = await store.refreshFolderEditorAvatars(folderId: folder.id)
+        XCTAssertEqual(avatars.map(\.login), ["selin", "Akifulutas"])
+        XCTAssertEqual(avatars.first?.initials, "SK")
+        await store.refreshNoteLastEditedAttribution(noteId: unreadNote.id)
+        let attrInfo = try XCTUnwrap(store.lastEditedDisplayInfo(
+            forNoteId: unreadNote.id,
+            referenceDate: Date(timeIntervalSince1970: 1_796_220_300), // +5 min
+            language: .english
+        ))
+        XCTAssertEqual(attrInfo.authorName, "Selin Kaya")
+        XCTAssertEqual(attrInfo.relativeTime, "5 min ago")
+        XCTAssertFalse(attrInfo.isSelf)
+
+        // 4. Mode pill (editing <-> suggesting) persistence & Editor same-repo branch PR (§5.6)
+        XCTAssertEqual(store.availableInteractionModes(forFolderId: folder.id), [.editing, .suggesting])
+        XCTAssertTrue(store.canSwitchInteractionMode(forFolderId: folder.id))
+        store.setInteractionMode(.suggesting, forFolderId: folder.id)
+        XCTAssertEqual(store.interactionMode(forFolderId: folder.id), .suggesting)
+
+        let reloaded = LibraryStore(rootURL: rootURL, preloadActiveNote: true, spaceSyncEngine: engine)
+        XCTAssertEqual(reloaded.interactionMode(forFolderId: folder.id), .suggesting)
+
+        let suggestion = try await reloaded.submitSuggestion(forNoteId: unreadNote.id, message: "Clarify sodium channel timing")
+        XCTAssertEqual(suggestion.number, 19)
+        XCTAssertFalse(forkRequested.current, "Editors in Suggesting mode must create a same-repo branch without forking")
+        XCTAssertEqual(sameRepoBranches.current.count, 1)
+        XCTAssertTrue(sameRepoBranches.current.first?.hasPrefix("refs/heads/claritypad/levent/") == true)
+        XCTAssertFalse(prHeadSent.current?.contains(":") == true, "Same-repo PR head must be branch name without fork owner prefix")
+        let updatedNote = try XCTUnwrap(reloaded.index.notes.first(where: { $0.id == unreadNote.id }))
+        XCTAssertNotNil(updatedNote.remote?.pendingSuggestionSentAt, "Submitting suggestion marks Suggested · waiting timestamp")
+
+        // Reader & contributor modes
+        let readerFolder = reloaded.createFolder(name: "Read Only")
+        let sRead = try attachSharedSpaceMetadata(
+            store: reloaded,
+            folderId: readerFolder.id,
+            config: SharedSpaceConfig(owner: "x", repo: "r", role: .reader, visibility: .public)
+        )
+        XCTAssertEqual(sRead.availableInteractionModes(forFolderId: readerFolder.id), [.viewing])
+        XCTAssertFalse(sRead.canSwitchInteractionMode(forFolderId: readerFolder.id))
+
+        // 5. Named conflict copy (§5.7) across EN/TR/DE + fallback
+        let conflictDate = Date(timeIntervalSince1970: 1_796_169_600) // 2026-12-02 UTC
+        XCTAssertEqual(
+            SpaceSyncEngine.conflictSiblingTitle(for: "Cardiac", authorName: "Ali Demir", date: conflictDate, language: .english),
+            "Cardiac (Ali Demir's copy, 2026-12-02)"
+        )
+        XCTAssertEqual(
+            SpaceSyncEngine.conflictSiblingTitle(for: "Cardiac", authorName: "Ali Demir", date: conflictDate, language: .turkish),
+            "Cardiac (Ali Demir kopyası, 2026-12-02)"
+        )
+        XCTAssertEqual(
+            SpaceSyncEngine.conflictSiblingTitle(for: "Cardiac", authorName: "Ali Demir", date: conflictDate, language: .german),
+            "Cardiac (Kopie von Ali Demir, 2026-12-02)"
+        )
+        XCTAssertEqual(
+            SpaceSyncEngine.conflictSiblingTitle(for: "Cardiac", authorName: nil, date: conflictDate, language: .english),
+            "Cardiac (my version, 2026-12-02)"
+        )
+
+        // 6. WordDiff lossless tokenization, inline changes & >3500 token line fallback
+        let sampleMD = "Hello, world! Resting -70 mV.\nNext line."
+        XCTAssertEqual(WordDiff.tokenize(sampleMD).joined(), sampleMD)
+        let wordTokens = WordDiff.diff(old: "The sodium channel opens slowly.", new: "The potassium channel closes quickly.")
+        XCTAssertTrue(wordTokens.contains(where: { $0.kind == .removed && $0.text.contains("sodium") }))
+        XCTAssertTrue(wordTokens.contains(where: { $0.kind == .added && $0.text.contains("potassium") }))
+        XCTAssertEqual(
+            wordTokens.filter { $0.kind != .added }.map(\.text).joined(),
+            "The sodium channel opens slowly."
+        )
+        XCTAssertEqual(
+            wordTokens.filter { $0.kind != .removed }.map(\.text).joined(),
+            "The potassium channel closes quickly."
+        )
+
+        // Large-doc >3500 token fallback reconstructs both sides accurately
+        let hugeOld = (0..<2000).map { "word\($0)" }.joined(separator: " ")
+        let hugeNew = hugeOld + " appended"
+        let hugeTokens = WordDiff.diff(old: hugeOld, new: hugeNew)
+        XCTAssertEqual(hugeTokens.filter { $0.kind != .added }.map(\.text).joined(), hugeOld)
+        XCTAssertEqual(hugeTokens.filter { $0.kind != .removed }.map(\.text).joined(), hugeNew)
+
+        // 7. Day-grouped version history & plain human summaries + relative times (§5.8)
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let refNow = utcCal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15, minute: 0))!
+        let todayCommit = SpaceCommit(sha: "c1", message: "Update notes.md", authorName: "Ali", authorLogin: "ali", authorAvatarURL: nil, date: refNow.addingTimeInterval(-300))
+        let yesterdayCommit = SpaceCommit(sha: "c2", message: "Merge pull request #7 from selin/claritypad-note", authorName: "Akif", authorLogin: "akif", authorAvatarURL: nil, date: refNow.addingTimeInterval(-86_400))
+        let squashCommit = SpaceCommit(sha: "c2b", message: "Fix wording (#8)", authorName: "Selin", authorLogin: "selin", authorAvatarURL: nil, date: refNow.addingTimeInterval(-86_400))
+        let olderCommit = SpaceCommit(sha: "c3", message: "Restore notes.md from older commit", authorName: "Akif", authorLogin: "akif", authorAvatarURL: nil, date: refNow.addingTimeInterval(-86_400 * 5))
+
+        XCTAssertEqual(todayCommit.humanSummary(language: .english), "Edited")
+        XCTAssertEqual(yesterdayCommit.humanSummary(language: .english), "Suggestion from @selin accepted")
+        XCTAssertEqual(squashCommit.humanSummary(language: .english), "Suggestion from @selin accepted")
+        XCTAssertEqual(olderCommit.humanSummary(language: .english), "Restored earlier version")
+        XCTAssertEqual(olderCommit.humanSummary(language: .german), "Frühere Version wiederhergestellt")
+
+        let enGroups = SpaceCommit.groupByDay([todayCommit, yesterdayCommit, olderCommit], language: .english, referenceDate: refNow, calendar: utcCal)
+        XCTAssertEqual(enGroups.map(\.title).prefix(2).map { $0 }, ["Today", "Yesterday"])
+        XCTAssertEqual(enGroups.count, 3)
+
+        let trGroups = SpaceCommit.groupByDay([todayCommit, yesterdayCommit], language: .turkish, referenceDate: refNow, calendar: utcCal)
+        XCTAssertEqual(trGroups.map(\.title), ["Bugün", "Dün"])
+
+        let deGroups = SpaceCommit.groupByDay([todayCommit, yesterdayCommit], language: .german, referenceDate: refNow, calendar: utcCal)
+        XCTAssertEqual(deGroups.map(\.title), ["Heute", "Gestern"])
+
+        XCTAssertEqual(SpaceRelativeTimeFormatter.format(refNow.addingTimeInterval(-20), relativeTo: refNow, language: .english), "just now")
+        XCTAssertEqual(SpaceRelativeTimeFormatter.format(refNow.addingTimeInterval(-300), relativeTo: refNow, language: .turkish), "5 dk önce")
+        XCTAssertEqual(SpaceRelativeTimeFormatter.format(refNow.addingTimeInterval(-7200), relativeTo: refNow, language: .german), "vor 2 Std.")
+    }
+
+    @MainActor
+    func testUX4UIStructureToolbarOrderHistoryPanelWordDiffAndLocalization() throws {
+        let viewsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD/Views")
+
+        let workspaceSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryWorkspaceView.swift"), encoding: .utf8)
+        let foldersSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"), encoding: .utf8)
+        let notesSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryNotesColumnView.swift"), encoding: .utf8)
+        let stageSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryEditorStageView.swift"), encoding: .utf8)
+        let joinSource = try String(contentsOf: viewsDir.appendingPathComponent("JoinSpaceView.swift"), encoding: .utf8)
+        let historySource = try String(contentsOf: viewsDir.appendingPathComponent("VersionHistorySheet.swift"), encoding: .utf8)
+        let conflictSource = try String(contentsOf: viewsDir.appendingPathComponent("SpaceConflictCompareView.swift"), encoding: .utf8)
+        let suggestionSource = try String(contentsOf: viewsDir.appendingPathComponent("SuggestionReviewView.swift"), encoding: .utf8)
+        let shareSource = try String(contentsOf: viewsDir.appendingPathComponent("ShareSpaceSheet.swift"), encoding: .utf8)
+
+        // 1. Stage toolbar order (§4.1 items 1–5) & zero standalone Save Status on shared notes
+        XCTAssertTrue(workspaceSource.contains("if activeSpace == nil {\n                            toolbarSaveStatus\n                        }"))
+        let toolbarMarkers = [
+            "SpaceSyncStatusToolbarPill(",
+            "SpaceToolbarAvatarsPill(",
+            "SpaceInteractionModeToolbarPill(",
+            "LibraryViewModeButton(",
+            "shareToolbarButton(for: activeNote)",
+        ]
+        var cursor = workspaceSource.startIndex
+        for marker in toolbarMarkers {
+            let found = workspaceSource.range(of: marker, range: cursor..<workspaceSource.endIndex)
+            XCTAssertNotNil(found, "Missing toolbar element '\(marker)' in §4.1 order")
+            if let found { cursor = found.upperBound }
+        }
+
+        // 2. Column 1 & Column 2 awareness, unread dots, headers & badges (§4.2, §4.3)
+        XCTAssertTrue(foldersSource.contains("if unreadCount > 0 {"))
+        XCTAssertTrue(foldersSource.contains("l10n.notesChangedSinceLastVisit(unreadCount)"))
+        XCTAssertTrue(notesSource.contains("l10n.sharedWithPeopleCount(max(1, collaboratorsCount))"))
+        XCTAssertTrue(notesSource.contains(".accessibilityIdentifier(\"notes-shared-folder-header\")"))
+        XCTAssertTrue(notesSource.contains("if isInSharedSpace && note.pendingSuggestionSentAt != nil {"))
+        XCTAssertTrue(notesSource.contains("Text(l10n[.suggestedWaiting])"))
+
+        // 3. Join View 1-button matrix & Folder Home (§5.4, §5.4.1)
+        XCTAssertTrue(joinSource.contains("let resolution = JoinStateActionResolver.resolve(for: preview, isSignedIn: store.isSignedInToGitHub)"))
+        XCTAssertTrue(joinSource.contains("if resolution.showsFolderHome"))
+        XCTAssertTrue(joinSource.contains("l10n.sharedByMeta("))
+        XCTAssertTrue(joinSource.contains("if !preview.hasClarityPadConfig {"))
+        XCTAssertTrue(joinSource.contains("l10n[.notCreatedWithClarityPad]"))
+
+        // 4. Stage banners, last-edited attribution & change highlights (§5.5, §5.6)
+        XCTAssertTrue(workspaceSource.contains("store.lastEditedDisplayInfo(forNoteId: activeNote.id"))
+        XCTAssertTrue(workspaceSource.contains("l10n.lastEditedBy(name: info.authorName, time: info.relativeTime)"))
+        XCTAssertTrue(workspaceSource.contains("let changedIds = store.changedSinceLastVisitNoteIds(inFolderId: activeFolder.id)"))
+        XCTAssertTrue(workspaceSource.contains("l10n.notesChangedSinceLastVisit(changedIds.count)"))
+        XCTAssertTrue(workspaceSource.contains("store.toggleShowChanges()"))
+        XCTAssertTrue(workspaceSource.contains("l10n.suggestionsWaitingBanner(openSuggestions.count)"))
+        XCTAssertTrue(stageSource.contains("var lastEditedCaption: String? = nil"))
+        XCTAssertTrue(stageSource.contains("var highlightedAddedLines: Set<Int> = []"))
+
+        // 5. Right-side Stage Version History panel (§5.8) + named conflict copies (§5.7)
+        XCTAssertTrue(workspaceSource.contains("VersionHistoryStageView("))
+        XCTAssertTrue(historySource.contains("struct VersionHistoryStageView: View"))
+        XCTAssertTrue(historySource.contains("SpaceCommit.groupByDay(entries, language: l10n.language)"))
+        XCTAssertTrue(historySource.contains("selected.humanSummary(language: l10n.language)"))
+        XCTAssertTrue(historySource.contains("l10n[.restoreThisVersion]"))
+        XCTAssertTrue(historySource.contains(".keyboardShortcut(.escape, modifiers: [])"))
+        XCTAssertTrue(historySource.contains("onShowToast?(l10n[.versionRestored])"))
+        XCTAssertTrue(conflictSource.contains("namedRemoteAuthor.map { l10n.bothVersionsKept(by: $0) }"))
+        XCTAssertTrue(conflictSource.contains("namedRemoteAuthor.map { l10n.keepOthersVersion($0) }"))
+
+        // 6. Suggestion review word-level diff, shortcuts A/R/Down & separate-note inside ellipsis (§5.6)
+        XCTAssertTrue(suggestionSource.contains("private struct SpaceWordDiffView: View"))
+        XCTAssertTrue(suggestionSource.contains("WordDiff.diff(old: oldText, new: newText)"))
+        XCTAssertTrue(suggestionSource.contains(".keyboardShortcut(\"a\", modifiers: [])"))
+        XCTAssertTrue(suggestionSource.contains(".keyboardShortcut(\"r\", modifiers: [])"))
+        XCTAssertTrue(suggestionSource.contains(".keyboardShortcut(.downArrow, modifiers: [])"))
+        XCTAssertTrue(suggestionSource.contains("l10n[.acceptAsSeparateNote]"))
+
+        // 7. Ready-made AI Prompt Sheet & words-count warning (§5.10)
+        XCTAssertTrue(shareSource.contains("struct PromptTemplateSheet: View"))
+        XCTAssertTrue(shareSource.contains("Label(l10n[.copyPromptButton], systemImage: \"doc.on.doc\")"))
+        XCTAssertTrue(shareSource.contains("Text(l10n[.promptPasteHint])"))
+        XCTAssertTrue(shareSource.contains("l10n.approxWordsOfContext(pack.estimatedWords)"))
+        XCTAssertTrue(shareSource.contains("Text(l10n[.largeContextWarning])"))
+
+        // 8. UX-4 localization keys & helpers across EN / TR / DE (zero Git jargon, zero legacy nouns)
+        let ux4Keys: [ClarityL10n.Key] = [
+            .restoreThisVersion,
+            .acceptAsSeparateNote,
+            .showChanges,
+            .notCreatedWithClarityPad,
+            .suggestedWaiting,
+            .youAuthorName,
+            .hideChanges,
+            .historyEdited,
+            .copyPromptButton,
+            .promptPasteHint,
+            .promptConvertSourceDesc,
+            .promptContributeDesc,
+            .promptMergeIntoMainDesc,
+            .promptLintSpaceDesc,
+            .noteTypeLabel,
+            .noteStatusLabel,
+        ]
+        let previousLang = ClarityL10n.shared.language
+        defer { ClarityL10n.shared.language = previousLang }
+
+        let forbiddenRegex = try NSRegularExpression(
+            pattern: #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|repository|repositories|fork|forks|forked|token|tokens|relay|sha|sha1|ortak\s+alan|geteilter\s+bereich|space|spaces)\b"#,
+            options: [.caseInsensitive]
+        )
+        for lang in AppLanguage.allCases {
+            ClarityL10n.shared.language = lang
+            let l10n = ClarityL10n.shared
+            var samples = ux4Keys.map { ClarityL10n.string(for: $0, language: lang) }
+            samples.append(contentsOf: [
+                l10n.sharedByMeta(owner: "akif", count: 4, updatedAgo: "5 min ago"),
+                l10n.signInToOpenFolder("Anatomy"),
+                l10n.sharedWithPeopleCount(1),
+                l10n.sharedWithPeopleCount(3),
+                l10n.suggestionsWaitingBanner(2),
+                l10n.suggestionSentTo("Akif"),
+                l10n.restoredVersionFrom("2 Dec"),
+                l10n.suggestionFromAccepted("ali"),
+                l10n.spacePromptDescription(fileName: "convert-source-to-md.md"),
+                l10n.spacePromptDescription(fileName: "contribute.md"),
+                l10n.spacePromptDescription(fileName: "merge-into-main.md"),
+                l10n.spacePromptDescription(fileName: "lint-space.md"),
+            ])
+
+            for sample in samples {
+                XCTAssertFalse(sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let range = NSRange(sample.startIndex..<sample.endIndex, in: sample)
+                if let match = forbiddenRegex.firstMatch(in: sample, options: [], range: range),
+                   let swiftRange = Range(match.range, in: sample) {
+                    XCTFail("Forbidden term '\(sample[swiftRange])' leaked into UX-4 \(lang.rawValue) string: \(sample)")
+                }
+            }
+        }
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

@@ -16,11 +16,39 @@ struct GitHubRepositoryDetail: Equatable, Sendable {
     let name: String
     let fullName: String
     let ownerLogin: String
+    let ownerAvatarURL: String?
     let isPrivate: Bool
     let defaultBranch: String
     let description: String
     let permissions: SharedSpacePermissions?
     let topics: [String]
+    let updatedAt: Date?
+
+    init(
+        id: Int,
+        name: String,
+        fullName: String,
+        ownerLogin: String,
+        ownerAvatarURL: String? = nil,
+        isPrivate: Bool,
+        defaultBranch: String,
+        description: String,
+        permissions: SharedSpacePermissions?,
+        topics: [String],
+        updatedAt: Date? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.fullName = fullName
+        self.ownerLogin = ownerLogin
+        self.ownerAvatarURL = ownerAvatarURL
+        self.isPrivate = isPrivate
+        self.defaultBranch = defaultBranch
+        self.description = description
+        self.permissions = permissions
+        self.topics = topics
+        self.updatedAt = updatedAt
+    }
 
     var repoInfo: SharedSpaceRepoInfo {
         SharedSpaceRepoInfo(isPrivate: isPrivate, permissions: permissions)
@@ -31,6 +59,22 @@ struct GitCommitObject: Equatable, Sendable {
     let sha: String
     let treeSha: String
     let message: String
+    let authorName: String?
+    let authoredAt: Date?
+
+    init(
+        sha: String,
+        treeSha: String,
+        message: String,
+        authorName: String? = nil,
+        authoredAt: Date? = nil
+    ) {
+        self.sha = sha
+        self.treeSha = treeSha
+        self.message = message
+        self.authorName = authorName
+        self.authoredAt = authoredAt
+    }
 }
 
 struct GitHubPRFile: Identifiable, Equatable, Sendable {
@@ -230,12 +274,23 @@ actor GitHubClient {
         let (data, http, _) = try await apiRequest(method: "GET", path: path, useETag: true)
         struct CommitPayload: Decodable {
             struct TreeRef: Decodable { let sha: String }
+            struct PersonRef: Decodable {
+                let name: String?
+                let date: String?
+            }
             let sha: String
             let message: String
             let tree: TreeRef
+            let author: PersonRef?
         }
         let decoded = try decodeJSON(CommitPayload.self, from: data, status: http.statusCode)
-        return GitCommitObject(sha: decoded.sha, treeSha: decoded.tree.sha, message: decoded.message)
+        return GitCommitObject(
+            sha: decoded.sha,
+            treeSha: decoded.tree.sha,
+            message: decoded.message,
+            authorName: decoded.author?.name,
+            authoredAt: parseISO8601(decoded.author?.date)
+        )
     }
 
     func fetchRecursiveTree(owner: String, repo: String, treeSha: String) async throws -> [RemoteTreeEntry] {
@@ -250,8 +305,8 @@ actor GitHubClient {
     }
 
     /// Fetches a UTF-8 file blob.
-    /// For unauthenticated public spaces, prefers `raw.githubusercontent.com/<o>/<r>/<commitSha>/<path>`
-    /// to stay well inside the unauthenticated API rate limit (§5.1).
+    /// For unauthenticated public spaces (or as fallback when `/git/blobs/` is unavailable on a public repo),
+    /// uses `raw.githubusercontent.com/<o>/<r>/<commitSha>/<path>` to stay inside API rate limits (§5.1).
     func fetchBlobText(
         owner: String,
         repo: String,
@@ -263,47 +318,68 @@ actor GitHubClient {
         try requireFeatureEnabled()
 
         let hasToken = (tokenProvider() != nil)
-        if !hasToken, isPublic, let commitSha, let filePath, !commitSha.isEmpty, !filePath.isEmpty {
-            let encodedPath = encodeGitHubPath(filePath)
-            let rawURLString = "\(rawBaseURL.absoluteString)/\(encodeSegment(owner))/\(encodeSegment(repo))/\(encodeSegment(commitSha))/\(encodedPath)"
-            if let url = URL(string: rawURLString) {
-                var request = URLRequest(url: url)
-                request.httpMethod = "GET"
-                request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
-                request.timeoutInterval = 20
-                let (data, response) = try await performURLRequest(request)
-                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                    guard data.count <= SharedSpacesConstants.maxFileBytes else {
-                        throw SharedSpaceError.fileTooLarge(path: filePath, bytes: data.count)
-                    }
-                    return String(decoding: data, as: UTF8.self)
-                }
-            }
+        if !hasToken, isPublic, let commitSha, let filePath, !commitSha.isEmpty, !filePath.isEmpty,
+           let rawText = try await fetchRawPublicBlob(owner: owner, repo: repo, commitSha: commitSha, filePath: filePath) {
+            return rawText
         }
 
         let apiPath = "/repos/\(encodeSegment(owner))/\(encodeSegment(repo))/git/blobs/\(encodeSegment(sha))"
-        let (data, http, _) = try await apiRequest(method: "GET", path: apiPath, useETag: true)
-        struct BlobPayload: Decodable {
-            let content: String?
-            let encoding: String?
-            let size: Int?
-        }
-        let blob = try decodeJSON(BlobPayload.self, from: data, status: http.statusCode)
-        if let size = blob.size, size > SharedSpacesConstants.maxFileBytes {
-            throw SharedSpaceError.fileTooLarge(path: filePath ?? sha, bytes: size)
-        }
-        guard let rawContent = blob.content else { return "" }
-        if blob.encoding == "base64" {
-            let cleaned = rawContent.replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "")
-            guard let decodedData = Data(base64Encoded: cleaned) else {
-                throw SharedSpaceError.unexpectedResponse(http.statusCode, "Unable to decode note content.")
+        do {
+            let (data, http, _) = try await apiRequest(method: "GET", path: apiPath, useETag: true)
+            struct BlobPayload: Decodable {
+                let content: String?
+                let encoding: String?
+                let size: Int?
             }
-            guard decodedData.count <= SharedSpacesConstants.maxFileBytes else {
-                throw SharedSpaceError.fileTooLarge(path: filePath ?? sha, bytes: decodedData.count)
+            let blob = try decodeJSON(BlobPayload.self, from: data, status: http.statusCode)
+            if let size = blob.size, size > SharedSpacesConstants.maxFileBytes {
+                throw SharedSpaceError.fileTooLarge(path: filePath ?? sha, bytes: size)
             }
-            return String(decoding: decodedData, as: UTF8.self)
+            guard let rawContent = blob.content else { return "" }
+            if blob.encoding == "base64" {
+                let cleaned = rawContent.replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\r", with: "")
+                guard let decodedData = Data(base64Encoded: cleaned) else {
+                    throw SharedSpaceError.unexpectedResponse(http.statusCode, "Unable to decode note content.")
+                }
+                guard decodedData.count <= SharedSpacesConstants.maxFileBytes else {
+                    throw SharedSpaceError.fileTooLarge(path: filePath ?? sha, bytes: decodedData.count)
+                }
+                return String(decoding: decodedData, as: UTF8.self)
+            }
+            return rawContent
+        } catch {
+            if case SharedSpaceError.fileTooLarge = error {
+                throw error
+            }
+            if isPublic, let commitSha, let filePath, !commitSha.isEmpty, !filePath.isEmpty,
+               let rawText = try await fetchRawPublicBlob(owner: owner, repo: repo, commitSha: commitSha, filePath: filePath) {
+                return rawText
+            }
+            throw error
         }
-        return rawContent
+    }
+
+    private func fetchRawPublicBlob(
+        owner: String,
+        repo: String,
+        commitSha: String,
+        filePath: String
+    ) async throws -> String? {
+        let encodedPath = encodeGitHubPath(filePath)
+        let rawURLString = "\(rawBaseURL.absoluteString)/\(encodeSegment(owner))/\(encodeSegment(repo))/\(encodeSegment(commitSha))/\(encodedPath)"
+        guard let url = URL(string: rawURLString) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 20
+        let (data, response) = try await performURLRequest(request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            return nil
+        }
+        guard data.count <= SharedSpacesConstants.maxFileBytes else {
+            throw SharedSpaceError.fileTooLarge(path: filePath, bytes: data.count)
+        }
+        return String(decoding: data, as: UTF8.self)
     }
 
     // MARK: - Git Data API (Atomic 3-Request Write)
@@ -991,7 +1067,10 @@ actor GitHubClient {
 
     private func decodeRepository(from data: Data, status: Int) throws -> GitHubRepositoryDetail {
         struct RepoPayload: Decodable {
-            struct OwnerRef: Decodable { let login: String }
+            struct OwnerRef: Decodable {
+                let login: String
+                let avatar_url: String?
+            }
             let id: Int
             let name: String
             let full_name: String
@@ -1001,18 +1080,23 @@ actor GitHubClient {
             let description: String?
             let permissions: SharedSpacePermissions?
             let topics: [String]?
+            let pushed_at: String?
+            let updated_at: String?
         }
         let p = try decodeJSON(RepoPayload.self, from: data, status: status)
+        let resolvedUpdatedAt = parseISO8601(p.pushed_at) ?? parseISO8601(p.updated_at)
         return GitHubRepositoryDetail(
             id: p.id,
             name: p.name,
             fullName: p.full_name,
             ownerLogin: p.owner.login,
+            ownerAvatarURL: p.owner.avatar_url,
             isPrivate: p.private,
             defaultBranch: p.default_branch ?? SharedSpacesConstants.defaultBranch,
             description: p.description ?? "",
             permissions: p.permissions,
-            topics: p.topics ?? []
+            topics: p.topics ?? [],
+            updatedAt: resolvedUpdatedAt
         )
     }
 

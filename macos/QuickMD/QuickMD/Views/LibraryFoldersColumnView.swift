@@ -43,6 +43,7 @@ struct LibraryFoldersColumnView: View {
     let onMoveNoteToFolder: (String, String) -> Void
     var syncingFolderIds: Set<String> = []
     var openSuggestionCounts: [String: Int] = [:]
+    var unreadCounts: [String: Int] = [:]
     var onCreateNoteInFolder: ((String) -> Void)? = nil
     var onShareFolderAsSpace: ((String) -> Void)? = nil
     var onManageSpace: ((String) -> Void)? = nil
@@ -186,6 +187,7 @@ struct LibraryFoldersColumnView: View {
             folder: folder,
             count: folderCounts[folder.id, default: 0],
             openSuggestionsCount: openSuggestionCounts[folder.id, default: 0],
+            unreadCount: unreadCounts[folder.id, default: 0],
             isSelected: !isAllView && activeFolderId == folder.id,
             canDelete: canDeleteFolder(folder.id),
             isRenaming: renamingFolderId == folder.id,
@@ -280,6 +282,7 @@ private struct FolderRowView: View {
     let folder: LibraryFolder
     let count: Int
     let openSuggestionsCount: Int
+    let unreadCount: Int
     let isSelected: Bool
     let canDelete: Bool
     let isRenaming: Bool
@@ -365,6 +368,13 @@ private struct FolderRowView: View {
                         .padding(.vertical, 1)
                         .background(palette.accent, in: Capsule())
                         .help(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount))
+                }
+                if unreadCount > 0 {
+                    Circle()
+                        .fill(palette.folderBlue)
+                        .frame(width: 7, height: 7)
+                        .help(l10n.notesChangedSinceLastVisit(unreadCount))
+                        .accessibilityLabel(l10n.notesChangedSinceLastVisit(unreadCount))
                 }
             }
 

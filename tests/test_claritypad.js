@@ -5818,6 +5818,371 @@ function runAllTests(htmlFilePath) {
       `zIdx=${authAboveShareCssOk}, sugMenu=${sugMenuShownOk}, sugClr=${sugDeclineClearedOk}, cls=${pureClassifierOk}, reqP=${reqParserOk}, pasteE=${pasteExtractOk}, msg=${localizedMsgOk}, stageBtn=${stageShareLocalOk}, shareOpen=${shareOpenLocalOk}, silent=${silentShareOk}, foot=${firstFootnoteDismissedOk}, lookup=${lookupCardShownOk}, eMatch=${emailMatchCardOk}, mailto=${emailMailtoFallbackOk}, pubStg=${publicConfirmStagedOk}, pubOk=${publicConfirmedAndSharedOk}, ownerReq=${ownerSawRequestNoAutoInviteOk}, ign=${ignoredWithoutInviteOk}, add=${ownerAddedRequesterOk}, pasteIgn=${pasteIgnoredPlainOk}, pasteShw=${pasteShownToastOk}, needAcc=${needAccessRenderedOk}, reqSent=${requestSentPersistedOk}, autoJoin=${joinedAutoOk}, sideInv=${sidebarPendingShownOk}, sideDec=${sidebarDeclinedOk}`
     );
 
+    // 26.12 UX-4 Join Matrix, Stage Toolbar, Unread/Show Changes, Mode Pill Suggesting, Named Conflicts, Right History Drawer, Confirm Sheets & AI Detail
+    const joinMatrixCases = [
+      { input: { signedIn: false, alreadyJoined: false, visibility: "public", derivedRole: "reader", hasPendingInvitation: false }, primary: "addToMyNotes", secondary: "signInToSuggest", home: true },
+      { input: { signedIn: false, alreadyJoined: false, visibility: "private", derivedRole: "no_access", hasPendingInvitation: false }, primary: "continueWithGitHub", secondary: null, home: false },
+      { input: { signedIn: true, alreadyJoined: false, visibility: "private", derivedRole: "invited", hasPendingInvitation: true }, primary: "joinFolder", secondary: "declineInvitation", home: true },
+      { input: { signedIn: true, alreadyJoined: false, visibility: "private", derivedRole: "no_access", hasPendingInvitation: false }, primary: "requestAccess", secondary: "signInWithAnotherAccount", home: false },
+      { input: { signedIn: true, alreadyJoined: false, visibility: "public", derivedRole: "contributor", hasPendingInvitation: false }, primary: "addToMyNotes", secondary: null, home: true, sug: true },
+      { input: { signedIn: true, alreadyJoined: true, visibility: "private", derivedRole: "editor", hasPendingInvitation: false }, primary: "open", secondary: null, home: false }
+    ];
+    const joinMatrixOk = joinMatrixCases.every(c => {
+      const r = spInert.resolveJoinStateAction(c.input);
+      return r.primary === c.primary && r.secondary === c.secondary && r.showFolderHome === c.home && (c.sug ? r.showSuggestingNote === true : true);
+    });
+
+    const hiddenSysPathOk =
+      spInert.isHiddenSystemNotePath("README.md") === true &&
+      spInert.isHiddenSystemNotePath("readme.md") === true &&
+      spInert.isHiddenSystemNotePath("INDEX.md") === true &&
+      spInert.isHiddenSystemNotePath("AGENTS.md") === true &&
+      spInert.isHiddenSystemNotePath("CLAUDE.md") === true &&
+      spInert.isHiddenSystemNotePath(".claritypad/space.json") === true &&
+      spInert.isHiddenSystemNotePath(".claritypad/prompts/contribute.md") === true &&
+      spInert.isHiddenSystemNotePath("docs/README.md") === false &&
+      spInert.isHiddenSystemNotePath("topics/synapse.md") === false;
+
+    const wdiffTokens = spInert.wordDiff("Hello old world!", "Hello bright new world!");
+    const wdiffOldRecon = wdiffTokens.filter(t => t.kind !== "add").map(t => t.text).join("");
+    const wdiffNewRecon = wdiffTokens.filter(t => t.kind !== "del").map(t => t.text).join("");
+    const bigOld = Array.from({ length: 1900 }, (_, i) => `word${i}`).join(" ");
+    const bigNew = Array.from({ length: 1900 }, (_, i) => (i === 950 ? "editedword" : `word${i}`)).join(" ");
+    const bigDiffTokens = spInert.wordDiff(bigOld, bigNew);
+    const wdiffOk =
+      wdiffOldRecon === "Hello old world!" &&
+      wdiffNewRecon === "Hello bright new world!" &&
+      wdiffTokens.some(t => t.kind === "del" && t.text.includes("old")) &&
+      wdiffTokens.some(t => t.kind === "add" && t.text.includes("bright")) &&
+      spInert.renderWordDiffHtml("a b", "a c").includes("<ins class=\"space-wdiff-add\">") &&
+      spInert.renderWordDiffHtml("a b", "a c").includes("<del class=\"space-wdiff-del\">") &&
+      bigDiffTokens.filter(t => t.kind !== "add").map(t => t.text).join("") === bigOld &&
+      bigDiffTokens.filter(t => t.kind !== "del").map(t => t.text).join("") === bigNew;
+
+    const nowFixed = new Date("2026-12-03T12:00:00Z").getTime();
+    const groupedHist = spInert.groupHistoryCommitsByDay([
+      { sha: "c1", date: "2026-12-03T11:30:00Z", message: "Suggestion from @ali accepted" },
+      { sha: "c2", date: "2026-12-02T16:00:00Z", message: "Restore Heartbeat" },
+      { sha: "c3", date: "2026-11-28T10:00:00Z", message: "Update Heartbeat" }
+    ], "en", nowFixed);
+    const historyPureOk =
+      groupedHist.length === 3 &&
+      groupedHist[0].label === "Today" &&
+      groupedHist[1].label === "Yesterday" &&
+      spInert.formatHistorySummary("Suggestion from @ali accepted", "en") === "Suggestion from @ali accepted" &&
+      spInert.formatHistorySummary("Restore Heartbeat", "en", "2026-12-02T16:00:00Z").startsWith("Restored version from") &&
+      spInert.formatHistorySummary("Update Heartbeat", "en") === "Edited" &&
+      spInert.formatHistorySummary("Update Heartbeat", "tr") === "Düzenlendi" &&
+      spInert.formatHistorySummary("Update Heartbeat", "de") === "Bearbeitet";
+
+    // Full UX-4 Sandbox Verification
+    let ux4RepoFiles = new Map([
+      [".claritypad/space.json", JSON.stringify({ schema: 1, name: "Cardiology", language: "en" })],
+      ["README.md", "# Cardiology\n"],
+      ["INDEX.md", "# Index\n"],
+      ["docs/README.md", "---\ntitle: Course Docs\ntype: summary\n---\n\n# Course Docs\n\nSyllabus overview.\n"],
+      ["lectures/heart.md", "---\ntitle: Heart\ntype: lecture-notes\n---\n\n# Heart\n\nInitial ventricle paragraph.\n"]
+    ]);
+    let ux4CommitSha = "ux4c1";
+    let ux4TreeSha = "ux4t1";
+    let ux4CommitAuthor = { login: "Akifulutas", name: "Akif", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4", date: "2026-12-03T10:00:00Z" };
+    let ux4OpenPrs = [];
+    let ux4CreatedBranches = [];
+    let ux4DeleteRepoAttempted = false;
+    let ux4CollaboratorRemoved = null;
+    let ux4RepoVisibilityPrivate = true;
+    const ux4CreatedForks = [];
+    const ux4CommitHistory = [
+      { sha: "ux4c2", commit: { message: "Suggestion from @bob accepted", author: { name: "Bob Smith", date: "2026-12-03T11:30:00Z" } }, author: { login: "bob", avatar_url: "https://avatars.githubusercontent.com/u/44?v=4" } },
+      { sha: "ux4c1", commit: { message: "Restore Heart", author: { name: "Akif", date: "2026-12-02T10:00:00Z" } }, author: { login: "Akifulutas", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4" } }
+    ];
+    const ux4BlobByCommit = {
+      "ux4c2": "# Heart\n\nUpdated by Bob!\n",
+      "ux4c1": "# Heart\n\nInitial ventricle paragraph.\n"
+    };
+
+    const makeUx4Fetch = (viewerLogin) => async (url, init = {}) => {
+      const parsed = new URL(String(url));
+      const p = parsed.pathname;
+      const method = String((init && init.method) || "GET").toUpperCase();
+      const jsonRes = (status, body) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => null },
+        text: async () => (status === 204 || status === 304) ? "" : JSON.stringify(body),
+        json: async () => body
+      });
+      if (p === "/user") {
+        return jsonRes(200, { login: viewerLogin, name: viewerLogin === "editor1" ? "Editor One" : "Akif", avatar_url: `https://avatars.githubusercontent.com/u/${viewerLogin === "editor1" ? "22" : "11"}?v=4` });
+      }
+      if (p === "/user/repository_invitations") return jsonRes(200, []);
+      if (p === "/repos/Akifulutas/cardiology" && method === "DELETE") {
+        ux4DeleteRepoAttempted = true;
+        return jsonRes(204, null);
+      }
+      if (p === "/repos/Akifulutas/cardiology" && method === "PATCH") {
+        const b = JSON.parse(init.body || "{}");
+        if (typeof b.private === "boolean") ux4RepoVisibilityPrivate = b.private;
+        return jsonRes(200, { name: "cardiology", full_name: "Akifulutas/cardiology", owner: { login: "Akifulutas" }, private: ux4RepoVisibilityPrivate, default_branch: "main", permissions: { admin: true, push: true, pull: true } });
+      }
+      if (p === "/repos/Akifulutas/cardiology" && method === "GET") {
+        return jsonRes(200, {
+          name: "cardiology",
+          full_name: "Akifulutas/cardiology",
+          owner: { login: "Akifulutas", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4" },
+          private: ux4RepoVisibilityPrivate,
+          default_branch: "main",
+          pushed_at: "2026-12-03T11:30:00Z",
+          permissions: { admin: viewerLogin === "Akifulutas", push: true, pull: true }
+        });
+      }
+      if (p === "/repos/Akifulutas/cardiology/collaborators" && method === "GET") {
+        return jsonRes(200, [
+          { login: "Akifulutas", avatar_url: "https://avatars.githubusercontent.com/u/11?v=4" },
+          { login: "editor1", avatar_url: "https://avatars.githubusercontent.com/u/22?v=4" },
+          { login: "bob", avatar_url: "https://avatars.githubusercontent.com/u/44?v=4" }
+        ]);
+      }
+      if (p === "/repos/Akifulutas/cardiology/invitations" && method === "GET") return jsonRes(200, []);
+      if (p.startsWith("/repos/Akifulutas/cardiology/collaborators/") && method === "DELETE") {
+        ux4CollaboratorRemoved = decodeURIComponent(p.split("/collaborators/")[1]);
+        return jsonRes(204, null);
+      }
+      if (p === "/repos/Akifulutas/cardiology/forks" && method === "POST") {
+        ux4CreatedForks.push(p);
+        return jsonRes(202, { name: "cardiology", owner: { login: viewerLogin } });
+      }
+      if (p === "/repos/Akifulutas/cardiology/git/ref/heads/main" && method === "GET") {
+        return jsonRes(200, { ref: "refs/heads/main", object: { sha: ux4CommitSha } });
+      }
+      if (p === "/repos/Akifulutas/cardiology/git/refs" && method === "POST") {
+        const b = JSON.parse(init.body || "{}");
+        ux4CreatedBranches.push(b.ref);
+        return jsonRes(201, { ref: b.ref, object: { sha: b.sha } });
+      }
+      if (p.startsWith("/repos/Akifulutas/cardiology/git/commits/") && method === "GET") {
+        return jsonRes(200, {
+          sha: ux4CommitSha,
+          tree: { sha: ux4TreeSha },
+          author: { login: ux4CommitAuthor.login, name: ux4CommitAuthor.name, avatar_url: ux4CommitAuthor.avatar_url },
+          commit: { author: { name: ux4CommitAuthor.name, date: ux4CommitAuthor.date } }
+        });
+      }
+      if (p.startsWith("/repos/Akifulutas/cardiology/git/trees/") && method === "GET") {
+        const tree = Array.from(ux4RepoFiles.entries()).map(([fp, c]) => ({
+          path: fp,
+          mode: "100644",
+          type: "blob",
+          sha: spInert.computeGitBlobSha1(c),
+          size: Buffer.byteLength(c, "utf8")
+        }));
+        return jsonRes(200, { sha: ux4TreeSha, tree, truncated: false });
+      }
+      if (p.startsWith("/repos/Akifulutas/cardiology/git/blobs/")) {
+        const reqSha = p.split("/git/blobs/")[1];
+        for (const [, c] of ux4RepoFiles.entries()) {
+          if (spInert.computeGitBlobSha1(c) === reqSha) {
+            return jsonRes(200, { content: Buffer.from(c, "utf8").toString("base64"), encoding: "base64" });
+          }
+        }
+        return jsonRes(404, { message: "Not Found" });
+      }
+      if (p === "/repos/Akifulutas/cardiology/git/trees" && method === "POST") {
+        return jsonRes(201, { sha: "ux4branchtree1" });
+      }
+      if (p === "/repos/Akifulutas/cardiology/git/commits" && method === "POST") {
+        return jsonRes(201, { sha: "ux4branchcommit1" });
+      }
+      if (p.startsWith("/repos/Akifulutas/cardiology/git/refs/heads/") && method === "PATCH") {
+        return jsonRes(200, { object: { sha: "ux4branchcommit1" } });
+      }
+      if (p === "/repos/Akifulutas/cardiology/commits") {
+        return jsonRes(200, ux4CommitHistory);
+      }
+      if (p.startsWith("/repos/Akifulutas/cardiology/contents/")) {
+        const ref = parsed.searchParams.get("ref") || "ux4c2";
+        const txt = ux4BlobByCommit[ref] || "# Heart\n\nFallback content.\n";
+        return jsonRes(200, { encoding: "base64", content: Buffer.from(txt, "utf8").toString("base64") });
+      }
+      if (p === "/repos/Akifulutas/cardiology/pulls" && method === "GET") {
+        return jsonRes(200, ux4OpenPrs.slice());
+      }
+      if (p === "/repos/Akifulutas/cardiology/pulls" && method === "POST") {
+        const b = JSON.parse(init.body || "{}");
+        const pr = {
+          number: ux4OpenPrs.length + 1,
+          title: b.title,
+          user: { login: viewerLogin, avatar_url: "https://avatars.githubusercontent.com/u/22?v=4" },
+          created_at: "2026-12-03T11:45:00Z",
+          head: { sha: "ux4branchcommit1", repo: { name: "cardiology", owner: { login: "Akifulutas" } } },
+          mergeable: true
+        };
+        ux4OpenPrs.push(pr);
+        return jsonRes(201, pr);
+      }
+      if (/^\/repos\/Akifulutas\/cardiology\/pulls\/\d+\/files$/.test(p)) {
+        return jsonRes(200, [{ filename: "lectures/heart.md" }]);
+      }
+      if (/^\/repos\/Akifulutas\/cardiology\/pulls\/\d+$/.test(p) && method === "GET") {
+        return jsonRes(200, ux4OpenPrs[0] || { mergeable: true });
+      }
+      if (/^\/repos\/Akifulutas\/cardiology\/pulls\/\d+$/.test(p) && method === "PATCH") {
+        const prNum = Number(p.split("/").pop());
+        ux4OpenPrs = ux4OpenPrs.filter(x => x.number !== prNum);
+        return jsonRes(200, { number: prNum, state: "closed" });
+      }
+      return jsonRes(200, {});
+    };
+
+    const ux4Vm = bootSpacesSandbox({
+      mockIdb: createMockIndexedDb({ stores: new Map(), keyPaths: new Map(), contentGets: [] }),
+      fetchFn: makeUx4Fetch("editor1"),
+      testConfig: { enabled: true, clientId: "Ov23li6YBCBkquBUgdR1", apiBaseUrl: "http://127.0.0.1:9999", relayUrl: "http://127.0.0.1:9998", pollIntervalMs: 60000 }
+    });
+    for (let i = 0; i < 60 && !ux4Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spUx4 = ux4Vm.sb.window.__claritySpaces;
+    await spUx4.deviceFlowAuth.saveSession("gho_ux4_editor", { login: "editor1", name: "Editor One", avatarUrl: "https://avatars.githubusercontent.com/u/22?v=4" });
+
+    // Local note first: sync status text + avatars + mode pill stay hidden, #saveDot visible
+    const localNotesFld = ux4Vm.sb.createFolder("Personal", { select: true });
+    ux4Vm.sb.createNote(localNotesFld.id, { title: "Local Diary", content: "# Diary\n", select: true });
+    const localToolbarCleanOk =
+      ux4Vm.sb.document.getElementById("spaceSyncDot").hidden === true &&
+      ux4Vm.sb.document.getElementById("stageEditorAvatarsBtn").hidden === true &&
+      ux4Vm.sb.document.getElementById("stageModeWrap").hidden === true &&
+      ux4Vm.sb.document.getElementById("saveDot").style.display === "";
+
+    // Editor opens join preview & joins shared folder; nested docs/README.md surfaces while root README/INDEX stay hidden
+    await ux4Vm.sb.openSpaceJoinPreview({ provider: "github", owner: "Akifulutas", repo: "cardiology", notePath: null, requesterLogin: null });
+    const joinPreviewHomeOk =
+      ux4Vm.sb.document.getElementById("joinPreviewAddBtn").hidden === false &&
+      ux4Vm.sb.document.getElementById("joinPreviewAcceptInviteBtn").hidden === true &&
+      ux4Vm.sb.document.getElementById("joinPreviewNoConfigHint").hidden === true &&
+      ux4Vm.sb.document.getElementById("joinPreviewMeta").textContent.includes("@Akifulutas");
+    await ux4Vm.sb.confirmJoinPreviewSpace(false);
+
+    const cardFldLive = vm.runInContext("workspaceState.folders", ux4Vm.sb).find(f => f.sharedSpace && f.sharedSpace.repo === "cardiology");
+    const heartNoteLive = vm.runInContext("workspaceState.notes", ux4Vm.sb).find(n => n.folderId === cardFldLive.id && n.remote && n.remote.path === "lectures/heart.md");
+    const docsReadmeLive = vm.runInContext("workspaceState.notes", ux4Vm.sb).find(n => n.folderId === cardFldLive.id && n.remote && n.remote.path === "docs/README.md");
+    await ux4Vm.sb.selectNote(docsReadmeLive.id);
+    await spUx4.spaceSync.refreshFolderCollaborationMeta(cardFldLive.id);
+
+    const sharedToolbarOk =
+      Boolean(cardFldLive && heartNoteLive && docsReadmeLive) &&
+      ux4Vm.sb.document.getElementById("spaceSyncDot").hidden === false &&
+      ux4Vm.sb.document.getElementById("spaceSyncStatusText").textContent === "Synced" &&
+      ux4Vm.sb.document.getElementById("stageEditorAvatarsBtn").hidden === false &&
+      ux4Vm.sb.document.getElementById("stageModeWrap").hidden === false &&
+      ux4Vm.sb.document.getElementById("stageModeLabel").textContent === "Editing" &&
+      ux4Vm.sb.document.getElementById("saveDot").style.display === "none" &&
+      spUx4.isSharedNoteUnread(heartNoteLive) === false;
+
+    // Simulate remote update by @bob ("Bob Smith") while editor is reading docs/README.md -> unread dot + Show changes + Last edited by
+    ux4CommitAuthor = { login: "bob", name: "Bob Smith", avatar_url: "https://avatars.githubusercontent.com/u/44?v=4", date: "2026-12-03T11:30:00Z" };
+    ux4CommitSha = "ux4c2";
+    ux4TreeSha = "ux4t2";
+    ux4RepoFiles.set("lectures/heart.md", "---\ntitle: Heart\ntype: lecture-notes\n---\n\n# Heart\n\nInitial ventricle paragraph.\n\nAdded pacemaker conduction paragraph by Bob.\n");
+    await spUx4.spaceSync.pullSpace(cardFldLive.id, { silent: true });
+
+    const unreadAfterPullOk =
+      spUx4.isSharedNoteUnread(heartNoteLive) === true &&
+      ux4Vm.sb.document.getElementById("spaceChangedSinceBanner").hidden === false &&
+      ux4Vm.sb.document.getElementById("spaceChangedSinceText").textContent.includes("1");
+
+    await ux4Vm.sb.selectNote(heartNoteLive.id);
+    const unreadClearedOnOpenOk =
+      spUx4.isSharedNoteUnread(heartNoteLive) === false &&
+      ux4Vm.sb.document.getElementById("spaceLastEditedLine").hidden === false &&
+      ux4Vm.sb.document.getElementById("spaceLastEditedLine").textContent.includes("Bob");
+
+    spUx4.toggleShowSharedChanges();
+    await new Promise(r => setTimeout(r, 10));
+    const showChangesToggleOk =
+      spUx4.runtime.showChangesMode === true &&
+      ux4Vm.sb.document.getElementById("preview").classList.contains("show-changes-mode") &&
+      ux4Vm.sb.document.getElementById("spaceShowChangesBtn").textContent === "Hide changes";
+    spUx4.toggleShowSharedChanges();
+
+    // Editor switches Mode pill -> Suggesting -> sends suggestion via SAME-REPO branch (zero forks!) -> pending pill
+    spUx4.chooseSharedFolderMode("suggesting");
+    const switchedSuggestingOk =
+      spUx4.getFolderInteractionMode(cardFldLive) === "suggesting" &&
+      ux4Vm.sb.document.getElementById("stageModeLabel").textContent === "Suggesting";
+    ux4Vm.sb.saveNoteContent(heartNoteLive.id, "---\ntitle: Heart\ntype: lecture-notes\n---\n\n# Heart\n\nEditor suggested valve addition.\n");
+    spUx4.runtime.contributorDirtyNotes.add(heartNoteLive.id);
+    const sentEditorSug = await spUx4.spaceSync.submitContributorSuggestion(heartNoteLive.id, "Add valve notes");
+    const sameRepoSuggestingOk =
+      sentEditorSug.sameRepo === true &&
+      ux4CreatedForks.length === 0 &&
+      ux4CreatedBranches.some(b => b.startsWith("refs/heads/claritypad/editor1/")) &&
+      Boolean(heartNoteLive.remote.pendingSuggestionSentAt);
+
+    // Owner pull detects open PR -> Suggestions waiting banner -> Split Review modal w/ word diff & shortcut R rejects
+    await spUx4.spaceSync.pullSpace(cardFldLive.id, { silent: true });
+    const sugBannerOk =
+      cardFldLive.sharedSpace.openSuggestionsCount === 1 &&
+      ux4Vm.sb.document.getElementById("spaceSuggestionsWaitingBanner").hidden === false;
+    spUx4.openSuggestionsModal(cardFldLive.id);
+    await new Promise(r => setTimeout(r, 20));
+    const splitReviewOk =
+      ux4Vm.sb.document.getElementById("suggestionsBackdrop").classList.contains("open") &&
+      ux4Vm.sb.document.getElementById("suggestionsWordDiff").innerHTML.includes("space-wdiff");
+    await spUx4.rejectSelectedSuggestionInModal();
+    const rejectClearedOk = cardFldLive.sharedSpace.openSuggestionsCount === 0 && ux4OpenPrs.length === 0;
+
+    // Right-Side Version History Drawer grouped by day + previous-commit diff + restore toast
+    await spUx4.openVersionHistoryModal(heartNoteLive.id);
+    await new Promise(r => setTimeout(r, 20));
+    const historyPanelOk =
+      html.includes('id="versionHistoryBackdrop"') &&
+      /class="[^"]*space-right-drawer-backdrop[^"]*"[^>]*id="versionHistoryBackdrop"/.test(html) &&
+      ux4Vm.sb.document.getElementById("versionHistoryList").children.some(c => c.getAttribute && c.getAttribute("data-day-group"));
+    spUx4.closeVersionHistoryModal();
+
+    // Named conflict copy (§5.7) when @bob edits same note incompatibly while local dirty copy differs
+    spUx4.chooseSharedFolderMode("editing");
+    ux4Vm.sb.saveNoteContent(heartNoteLive.id, "---\ntitle: Heart\ntype: lecture-notes\n---\n\nLine A local\nLine B\n");
+    ux4CommitAuthor = { login: "bob", name: "Bob Smith", avatar_url: "https://avatars.githubusercontent.com/u/44?v=4", date: "2026-12-03T11:50:00Z" };
+    ux4CommitSha = "ux4c3";
+    ux4TreeSha = "ux4t3";
+    ux4RepoFiles.set("lectures/heart.md", "---\ntitle: Heart\ntype: lecture-notes\n---\n\nLine A remote Bob\nLine B\n");
+    await spUx4.spaceSync.pullSpace(cardFldLive.id, { silent: true });
+    await ux4Vm.sb.openSpaceConflictCompare(heartNoteLive.id);
+    const namedConflictOk =
+      heartNoteLive.conflictRemoteAuthorName === "Bob Smith" &&
+      ux4Vm.sb.document.getElementById("spaceConflictBannerText").textContent.includes("Bob Smith") &&
+      ux4Vm.sb.document.getElementById("conflictTheirsLabel").textContent === "Bob Smith's version" &&
+      ux4Vm.sb.document.getElementById("conflictKeepTheirsBtn").textContent === "Keep Bob Smith's version";
+    await ux4Vm.sb.resolveActiveSpaceConflict("mine");
+
+    // Use with AI: words count + Prompt detail card + Copy prompt button
+    await ux4Vm.sb.openCopyForAiModal(cardFldLive.id, null);
+    const copyAiWordsOk = /≈ \d+ words of context/.test(ux4Vm.sb.document.getElementById("copyAiTokenCount").textContent || "");
+    ux4Vm.sb.closeCopyForAiModal();
+    ux4Vm.sb.openSpacePromptsModal(cardFldLive.id);
+    const promptDetailOk =
+      ux4Vm.sb.document.getElementById("spacePromptDetailCard").hidden === false &&
+      ux4Vm.sb.document.getElementById("spacePromptCopyBtn").textContent === "Copy prompt" &&
+      ux4Vm.sb.document.getElementById("spacePromptPasteHint").textContent.includes("AI app");
+    ux4Vm.sb.closeSpacePromptsModal();
+
+    // §5.9 Leave Folder confirmation sheet -> deletes local + calls best-effort collaborator DELETE, NEVER deletes repo!
+    spUx4.requestLeaveSharedFolderUi(cardFldLive.id);
+    const leaveSheetShownOk =
+      ux4Vm.sb.document.getElementById("spaceConfirmBackdrop").classList.contains("open") &&
+      ux4Vm.sb.document.getElementById("spaceConfirmExtraRow").hidden === true;
+    await spUx4.confirmActiveSpaceDialogAction();
+    await new Promise(r => setTimeout(r, 15));
+    const leftCleanZeroRepoDeleteOk =
+      !vm.runInContext("workspaceState.folders", ux4Vm.sb).some(f => f.id === cardFldLive.id) &&
+      ux4CollaboratorRemoved === "editor1" &&
+      ux4DeleteRepoAttempted === false;
+
+    test("UX-4 Join Matrix, Awareness, Unread/Show Changes, Mode Pill Suggesting, Named Conflicts, Right History Drawer, Confirm Sheets & Use with AI",
+      joinMatrixOk && hiddenSysPathOk && wdiffOk && historyPureOk && localToolbarCleanOk && joinPreviewHomeOk && sharedToolbarOk && unreadAfterPullOk && unreadClearedOnOpenOk && showChangesToggleOk && switchedSuggestingOk && sameRepoSuggestingOk && sugBannerOk && splitReviewOk && rejectClearedOk && historyPanelOk && namedConflictOk && copyAiWordsOk && promptDetailOk && leaveSheetShownOk && leftCleanZeroRepoDeleteOk,
+      `joinM=${joinMatrixOk}, hidSys=${hiddenSysPathOk}, wdiff=${wdiffOk}, histPure=${historyPureOk}, localBar=${localToolbarCleanOk}, joinHome=${joinPreviewHomeOk}, shBar=${sharedToolbarOk}, unread=${unreadAfterPullOk}, clrRead=${unreadClearedOnOpenOk}, showChg=${showChangesToggleOk}, modeSug=${switchedSuggestingOk}, sameRepo=${sameRepoSuggestingOk}, sugBan=${sugBannerOk}, splitRev=${splitReviewOk}, rejClr=${rejectClearedOk}, histPan=${historyPanelOk}, conflict=${namedConflictOk}, aiWords=${copyAiWordsOk}, aiPrompt=${promptDetailOk}, leaveDlg=${leaveSheetShownOk}, leaveOk=${leftCleanZeroRepoDeleteOk}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

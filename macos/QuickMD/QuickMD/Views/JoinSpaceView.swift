@@ -149,39 +149,54 @@ struct JoinSpaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Preview Body
+    // MARK: - Preview Body (§5.4 State Matrix & §5.4.1 Folder Home)
 
     private func previewBody(_ preview: SpaceJoinPreview) -> some View {
-        VStack(spacing: 0) {
-            // Space Summary Banner
+        let resolution = JoinStateActionResolver.resolve(for: preview, isSignedIn: store.isSignedInToGitHub)
+
+        return VStack(spacing: 0) {
+            // Folder Home Banner
             HStack(alignment: .center, spacing: 14) {
+                ownerAvatarBadge(ownerLogin: preview.ownerLogin, avatarURL: preview.ownerAvatarNSURL)
+
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(preview.displayName)
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
 
-                        Text(preview.visibility == .public ? l10n[.publicReadOnlyBadge] : l10n[.visibilityPrivate])
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(preview.visibility == .public ? palette.accentText : palette.textSecondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(preview.visibility == .public ? palette.accentSurface : palette.glassPanel, in: Capsule())
-                    }
-
-                    HStack(spacing: 6) {
-                        Text(preview.target.fullName)
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(palette.textMuted)
-                        if preview.noteCount > 0 {
-                            Text("·").foregroundStyle(palette.textMuted)
-                            Text(l10n.notesCount(preview.noteCount))
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(palette.textSecondary)
+                        if resolution.showsSuggestingBadge {
+                            Text(l10n[.modeSuggesting])
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(palette.accentText)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(palette.accentSurface, in: Capsule())
+                        } else {
+                            Text(preview.visibility == .public ? l10n[.publicReadOnlyBadge] : l10n[.visibilityPrivate])
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(preview.visibility == .public ? palette.accentText : palette.textSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(preview.visibility == .public ? palette.accentSurface : palette.glassPanel, in: Capsule())
                         }
                     }
 
-                    if !preview.description.isEmpty {
+                    Text(
+                        l10n.sharedByMeta(
+                            owner: preview.ownerLogin,
+                            count: preview.noteCount,
+                            updatedAgo: preview.updatedAt.map { SpaceRelativeTimeFormatter.format($0, language: l10n.language) }
+                        )
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.textSecondary)
+
+                    if !preview.hasClarityPadConfig {
+                        Text(l10n[.notCreatedWithClarityPad])
+                            .font(.system(size: 11))
+                            .foregroundStyle(palette.textMuted)
+                    } else if !preview.description.isEmpty {
                         Text(preview.description)
                             .font(.system(size: 12))
                             .foregroundStyle(palette.textSecondary)
@@ -191,7 +206,9 @@ struct JoinSpaceView: View {
 
                 Spacer()
 
-                actionControls(for: preview)
+                if resolution.showsFolderHome {
+                    actionControls(for: preview, resolution: resolution)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -232,8 +249,8 @@ struct JoinSpaceView: View {
 
             Divider().overlay(palette.border)
 
-            if preview.role == .noAccess && preview.pendingInvitation == nil {
-                privateAccessCard(preview)
+            if !resolution.showsFolderHome {
+                privateAccessCard(preview, resolution: resolution)
             } else {
                 publicNotesPreviewSplit(preview)
             }
@@ -241,51 +258,70 @@ struct JoinSpaceView: View {
     }
 
     @ViewBuilder
-    private func actionControls(for preview: SpaceJoinPreview) -> some View {
-        HStack(spacing: 8) {
-            if preview.isAlreadyInLibrary {
+    private func actionControls(for preview: SpaceJoinPreview, resolution: JoinStateResolution) -> some View {
+        HStack(spacing: 10) {
+            if let secondary = resolution.secondary {
+                switch secondary {
+                case .signInToSuggest:
+                    Button(l10n[.signInToSuggest]) {
+                        store.requestSignIn(for: .join(target: preview.target))
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.accentText)
+
+                case .declineInvitation:
+                    if let invitation = preview.pendingInvitation {
+                        Button(l10n[.declineInvitation]) {
+                            Task {
+                                isJoining = true
+                                do {
+                                    try await store.declinePendingInvitation(invitation)
+                                    await reinspectCurrentTarget()
+                                } catch {
+                                    joinError = error.localizedDescription
+                                }
+                                isJoining = false
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                        .disabled(isJoining)
+                    }
+
+                case .signInWithAnotherAccount:
+                    Button(l10n[.signInWithAnotherAccount]) {
+                        store.signOutGitHub()
+                        store.requestSignIn(for: .join(target: preview.target))
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                }
+            }
+
+            switch resolution.primary {
+            case .open:
                 Button(l10n[.openSpace]) {
                     Task { await performJoin(preview: preview, acceptInvitation: false) }
                 }
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
                 .disabled(isJoining)
-            } else if let invitation = preview.pendingInvitation {
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await performJoin(preview: preview, acceptInvitation: true) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isJoining { ProgressView().controlSize(.mini) }
-                            Text(l10n[.acceptInvitation])
-                        }
-                    }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
-                    .disabled(isJoining)
 
-                    Button(l10n[.declineInvitation]) {
-                        Task {
-                            isJoining = true
-                            do {
-                                try await store.declinePendingInvitation(invitation)
-                                await reinspectCurrentTarget()
-                            } catch {
-                                joinError = error.localizedDescription
-                            }
-                            isJoining = false
-                        }
+            case .joinFolder:
+                Button {
+                    Task { await performJoin(preview: preview, acceptInvitation: true) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isJoining { ProgressView().controlSize(.mini) }
+                        Text(l10n[.joinFolder])
                     }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 32))
-                    .disabled(isJoining)
                 }
-            } else if preview.role != .noAccess {
-                if !store.isSignedInToGitHub && preview.visibility == .public {
-                    Button(l10n[.signIn]) {
-                        store.requestSignIn(for: .join(target: preview.target))
-                    }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 32))
-                    .help(l10n[.signInToSuggest])
-                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+                .disabled(isJoining)
 
+            case .addToMyNotes:
                 Button {
                     Task { await performJoin(preview: preview, acceptInvitation: false) }
                 } label: {
@@ -296,27 +332,40 @@ struct JoinSpaceView: View {
                 }
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
                 .disabled(isJoining)
+
+            case .continueWithGitHub:
+                Button(l10n[.continueGitHub]) {
+                    store.requestSignIn(for: .join(target: preview.target))
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 32))
+
+            case .requestAccess:
+                EmptyView()
             }
         }
     }
 
-    private func privateAccessCard(_ preview: SpaceJoinPreview) -> some View {
+    private func privateAccessCard(_ preview: SpaceJoinPreview, resolution: JoinStateResolution) -> some View {
         VStack(spacing: 14) {
             Spacer()
 
             VStack(spacing: 14) {
-                ownerAvatarBadge(ownerLogin: preview.target.owner)
+                ownerAvatarBadge(ownerLogin: preview.ownerLogin, avatarURL: preview.ownerAvatarNSURL)
 
-                Text(l10n.needAccessToFolder(preview.displayName))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(palette.textPrimary)
-                    .multilineTextAlignment(.center)
+                Text(
+                    resolution.primary == .continueWithGitHub
+                        ? l10n.signInToOpenFolder(preview.displayName)
+                        : l10n.needAccessToFolder(preview.displayName)
+                )
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+                .multilineTextAlignment(.center)
 
-                Text("@\(preview.target.owner)")
+                Text("@\(preview.ownerLogin)")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(palette.textMuted)
 
-                if let account = store.githubAccount {
+                if resolution.primary == .requestAccess, let account = store.githubAccount {
                     let requestLink = preview.target.webRequestAccessURLString(requesterLogin: account.login)
                     let requestMessage = SpaceTemplates.localizedRequestAccessMessage(
                         owner: "@\(preview.target.owner)",
@@ -411,7 +460,7 @@ struct JoinSpaceView: View {
     }
 
     @ViewBuilder
-    private func ownerAvatarBadge(ownerLogin: String) -> some View {
+    private func ownerAvatarBadge(ownerLogin: String, avatarURL: URL? = nil) -> some View {
         let fallback = Circle()
             .fill(palette.accentSurface)
             .frame(width: 44, height: 44)
@@ -421,8 +470,8 @@ struct JoinSpaceView: View {
                     .foregroundStyle(palette.accentText)
             }
 
-        if store.isSignedInToGitHub, let url = URL(string: "https://github.com/\(ownerLogin).png?size=88") {
-            AsyncImage(url: url) { phase in
+        if let resolvedURL = avatarURL ?? (store.isSignedInToGitHub ? URL(string: "https://github.com/\(ownerLogin).png?size=88") : nil) {
+            AsyncImage(url: resolvedURL) { phase in
                 if case .success(let image) = phase {
                     image.resizable().scaledToFill()
                 } else {
@@ -474,6 +523,12 @@ struct JoinSpaceView: View {
                                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                                             .foregroundStyle(palette.textPrimary)
                                             .lineLimit(1)
+                                        if let subtitlePath = note.subtitlePath {
+                                            Text(subtitlePath)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(palette.textMuted)
+                                                .lineLimit(1)
+                                        }
                                         if !note.summary.isEmpty {
                                             Text(note.summary)
                                                 .font(.system(size: 11))

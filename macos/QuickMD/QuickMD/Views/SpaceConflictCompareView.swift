@@ -18,6 +18,13 @@ struct SpaceConflictCompareView: View {
         ClarityGlassPalette.resolve(colorScheme: colorScheme)
     }
 
+    private var namedRemoteAuthor: String? {
+        guard let raw = conflict.remoteAuthorName?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        return raw
+    }
+
     private var diffLines: (localChanged: Set<Int>, remoteChanged: Set<Int>) {
         let diff = MyersDiff.lineDiff(old: conflict.remoteContent, new: conflict.localContent)
         var localSet = Set<Int>()
@@ -50,7 +57,7 @@ struct SpaceConflictCompareView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(palette.textPrimary)
                         .lineLimit(1)
-                    Text(l10n[.conflictCompareSubtitle])
+                    Text(namedRemoteAuthor.map { l10n.bothVersionsKept(by: $0) } ?? l10n[.conflictCompareSubtitle])
                         .font(.system(size: 11.5))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -93,7 +100,7 @@ struct SpaceConflictCompareView: View {
                 )
 
                 comparePane(
-                    title: l10n[.remoteVersionHeader],
+                    title: namedRemoteAuthor ?? l10n[.remoteVersionHeader],
                     accent: Color.green,
                     markdown: conflict.remoteContent,
                     highlightedLines: highlights.remoteChanged
@@ -103,7 +110,7 @@ struct SpaceConflictCompareView: View {
 
             Divider().overlay(palette.border)
 
-            // Action footer: Keep mine / Keep theirs / Keep both
+            // Action footer: Keep mine / Keep {name}'s / Keep both
             HStack(spacing: 10) {
                 Button(l10n[.cancel]) { dismiss() }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
@@ -121,7 +128,7 @@ struct SpaceConflictCompareView: View {
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
                 .disabled(isResolving)
 
-                Button(l10n[.keepTheirs]) {
+                Button(namedRemoteAuthor.map { l10n.keepOthersVersion($0) } ?? l10n[.keepTheirs]) {
                     Task { await resolve(.keepTheirs) }
                 }
                 .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))

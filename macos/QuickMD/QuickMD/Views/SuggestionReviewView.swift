@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Phase 3: Suggestion Review View (Rendered Side-by-Side / Inline Diff + Accept / Decline / Separate Note)
+// MARK: - §5.6 Google-Docs-Style Suggestion Review (Left List + Word-Level Inline Diff + ✓ Accept / ✗ Reject + A/R/↓)
 
 struct SuggestionReviewView: View {
     let folderId: String
@@ -13,13 +13,14 @@ struct SuggestionReviewView: View {
     @Environment(\.dismiss) private var dismiss
 
     enum DiffLayoutMode: String, CaseIterable {
-        case sideBySide
         case inline
+        case sideBySide
     }
 
-    @State private var files: [SpaceSuggestionFile] = []
+    @State private var selectedSuggestionId: String = ""
+    @State private var filesBySuggestionId: [String: [SpaceSuggestionFile]] = [:]
     @State private var selectedFilePath: String?
-    @State private var diffMode: DiffLayoutMode = .sideBySide
+    @State private var diffMode: DiffLayoutMode = .inline
     @State private var isLoadingFiles: Bool = false
     @State private var isSubmittingAction: Bool = false
     @State private var errorMessage: String?
@@ -36,6 +37,24 @@ struct SuggestionReviewView: View {
         space?.role.canAcceptSuggestions == true
     }
 
+    private var allSuggestions: [SpaceSuggestion] {
+        let cached = store.spaceSuggestions[folderId] ?? []
+        if cached.isEmpty { return [suggestion] }
+        if cached.contains(where: { $0.id == suggestion.id }) { return cached }
+        return [suggestion] + cached
+    }
+
+    private var activeSuggestion: SpaceSuggestion {
+        if !selectedSuggestionId.isEmpty, let match = allSuggestions.first(where: { $0.id == selectedSuggestionId }) {
+            return match
+        }
+        return allSuggestions.first ?? suggestion
+    }
+
+    private var files: [SpaceSuggestionFile] {
+        filesBySuggestionId[activeSuggestion.id] ?? activeSuggestion.files
+    }
+
     private var activeFile: SpaceSuggestionFile? {
         if let selectedFilePath, let match = files.first(where: { $0.path == selectedFilePath }) {
             return match
@@ -45,7 +64,7 @@ struct SuggestionReviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
+            // Top bar
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: "text.badge.plus")
                     .font(.system(size: 16, weight: .medium))
@@ -53,12 +72,12 @@ struct SuggestionReviewView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(suggestion.title)
+                        Text(activeSuggestion.title)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(1)
 
-                        if suggestion.isOfflineFile {
+                        if activeSuggestion.isOfflineFile {
                             Text(l10n[.offlineSuggestionBadge])
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(palette.accentText)
@@ -69,13 +88,13 @@ struct SuggestionReviewView: View {
                     }
 
                     HStack(spacing: 6) {
-                        Text("@\(suggestion.authorLogin)")
+                        Text("@\(activeSuggestion.authorLogin)")
                             .fontWeight(.medium)
                         Text("·")
-                        Text(l10n.relativeTimestamp(suggestion.createdAt))
-                        if !suggestion.message.isEmpty && suggestion.message != suggestion.title {
+                        Text(SpaceRelativeTimeFormatter.format(activeSuggestion.createdAt, language: l10n.language))
+                        if !activeSuggestion.message.isEmpty && activeSuggestion.message != activeSuggestion.title {
                             Text("·")
-                            Text(suggestion.message)
+                            Text(activeSuggestion.message)
                                 .lineLimit(1)
                         }
                     }
@@ -86,8 +105,8 @@ struct SuggestionReviewView: View {
                 Spacer()
 
                 Picker("", selection: $diffMode) {
-                    Text(l10n[.diffSideBySide]).tag(DiffLayoutMode.sideBySide)
                     Text(l10n[.diffInline]).tag(DiffLayoutMode.inline)
+                    Text(l10n[.diffSideBySide]).tag(DiffLayoutMode.sideBySide)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -99,11 +118,12 @@ struct SuggestionReviewView: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
 
-            if suggestion.hasConflict {
+            if activeSuggestion.hasConflict {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.orange)
@@ -131,55 +151,62 @@ struct SuggestionReviewView: View {
                 .background(palette.destructive.opacity(0.10))
             }
 
-            if files.count > 1 {
+            Divider().overlay(palette.border)
+
+            // Left list + right diff
+            HStack(spacing: 0) {
+                suggestionsLeftRail
+                    .frame(width: 248)
+                    .background(palette.glassPanel.opacity(0.5))
+
                 Divider().overlay(palette.border)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(files) { file in
-                            let isSelected = activeFile?.path == file.path
-                            Button(file.path) {
-                                selectedFilePath = file.path
+
+                VStack(spacing: 0) {
+                    if files.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(files) { file in
+                                    let isSelected = activeFile?.path == file.path
+                                    Button(file.path) {
+                                        selectedFilePath = file.path
+                                    }
+                                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isActive: isSelected, height: 24))
+                                }
                             }
-                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isActive: isSelected, height: 24))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                        }
+                        .background(palette.glassPanel.opacity(0.35))
+                        Divider().overlay(palette.border)
+                    }
+
+                    Group {
+                        if isLoadingFiles && files.isEmpty {
+                            VStack { Spacer(); ProgressView().controlSize(.regular); Spacer() }
+                        } else if let file = activeFile {
+                            diffBody(for: file)
+                        } else {
+                            VStack {
+                                Spacer()
+                                Text(l10n[.noOpenSuggestions])
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(palette.textMuted)
+                                Spacer()
+                            }
                         }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .background(palette.glassPanel.opacity(0.5))
             }
 
             Divider().overlay(palette.border)
 
-            // Main diff area
-            Group {
-                if isLoadingFiles && files.isEmpty {
-                    VStack(spacing: 10) {
-                        Spacer()
-                        ProgressView().controlSize(.regular)
-                        Spacer()
-                    }
-                } else if let file = activeFile {
-                    diffBody(for: file)
-                } else {
-                    VStack {
-                        Spacer()
-                        Text(l10n[.noOpenSuggestions])
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.textMuted)
-                        Spacer()
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider().overlay(palette.border)
-
-            // Footer controls
+            // Footer: Close | [✗ Reject] [✓ Accept] [⋯ -> Accept as separate note]
             HStack(spacing: 10) {
                 Button(l10n[.closePreview]) { dismiss() }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
                     .disabled(isSubmittingAction)
+                    .keyboardShortcut(.escape, modifiers: [])
 
                 Spacer()
 
@@ -191,40 +218,140 @@ struct SuggestionReviewView: View {
                     Button {
                         Task { await decline() }
                     } label: {
-                        Text(l10n[.declineSuggestion])
-                            .foregroundStyle(palette.destructive)
+                        HStack(spacing: 4) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(l10n[.declineSuggestion])
+                        }
+                        .foregroundStyle(palette.destructive)
                     }
                     .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
                     .disabled(isSubmittingAction)
+                    .keyboardShortcut("r", modifiers: [])
 
-                    if suggestion.hasConflict {
-                        Button(l10n[.acceptAsSeparateNote]) {
-                            Task { await accept(asSeparateNote: true) }
+                    Button {
+                        Task { await accept(asSeparateNote: false) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(l10n[.acceptSuggestion])
                         }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
-                        .disabled(isSubmittingAction)
-                    } else {
-                        Button(l10n[.saveAsSeparateNote]) {
-                            Task { await accept(asSeparateNote: true) }
-                        }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 30))
-                        .disabled(isSubmittingAction)
-
-                        Button(l10n[.acceptSuggestion]) {
-                            Task { await accept(asSeparateNote: false) }
-                        }
-                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
-                        .disabled(isSubmittingAction)
                     }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+                    .disabled(isSubmittingAction || activeSuggestion.hasConflict)
+                    .keyboardShortcut("a", modifiers: [])
+
+                    Menu {
+                        Button(activeSuggestion.hasConflict ? l10n[.acceptAsSeparateNote] : l10n[.saveAsSeparateNote]) {
+                            Task { await accept(asSeparateNote: true) }
+                        }
+                        .disabled(isSubmittingAction)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: 28, height: 28)
+                            .background(palette.glassPanel, in: Circle())
+                            .overlay {
+                                Circle().strokeBorder(palette.border, lineWidth: 0.75)
+                            }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .accessibilityLabel(l10n[.moreOptions])
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 900, height: 590)
+        .background {
+            // §5.6: ↓ selects the next open suggestion cleanly.
+            Button("") { selectNextSuggestion() }
+                .keyboardShortcut(.downArrow, modifiers: [])
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .frame(width: 960, height: 610)
         .background(palette.canvas)
-        .task {
-            await loadFiles()
+        .onAppear {
+            selectedSuggestionId = suggestion.id
+        }
+        .task(id: activeSuggestion.id) {
+            await loadFiles(for: activeSuggestion)
+        }
+    }
+
+    private var suggestionsLeftRail: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(allSuggestions) { item in
+                    let isSelected = item.id == activeSuggestion.id
+                    Button {
+                        selectedSuggestionId = item.id
+                        selectedFilePath = nil
+                        errorMessage = nil
+                    } label: {
+                        HStack(alignment: .top, spacing: 9) {
+                            suggestionAvatar(item)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .lineLimit(1)
+                                if !item.message.isEmpty && item.message != item.title {
+                                    Text(item.message)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(palette.textSecondary)
+                                        .lineLimit(1)
+                                }
+                                Text("@\(item.authorLogin) · \(SpaceRelativeTimeFormatter.format(item.createdAt, language: l10n.language))")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(palette.textMuted)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            isSelected ? palette.neutralSelectionFill : Color.clear,
+                            in: .rect(cornerRadius: 8, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    @ViewBuilder
+    private func suggestionAvatar(_ item: SpaceSuggestion) -> some View {
+        let initial = String(item.authorLogin.prefix(2)).uppercased()
+        let fallback = Circle()
+            .fill(palette.accentSurface)
+            .frame(width: 26, height: 26)
+            .overlay {
+                Text(initial.isEmpty ? "?" : initial)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(palette.accentText)
+            }
+
+        if let urlStr = item.authorAvatarURL, let url = URL(string: urlStr), store.isSignedInToGitHub {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image.resizable().scaledToFill()
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: 26, height: 26)
+            .clipShape(Circle())
+        } else {
+            fallback
         }
     }
 
@@ -232,11 +359,7 @@ struct SuggestionReviewView: View {
     private func diffBody(for file: SpaceSuggestionFile) -> some View {
         switch diffMode {
         case .inline:
-            SpaceInlineRenderedDiffView(
-                oldText: file.baseContent,
-                newText: file.proposedContent,
-                showLineDiff: false
-            )
+            SpaceWordDiffView(oldText: file.baseContent, newText: file.proposedContent)
 
         case .sideBySide:
             let diff = MyersDiff.lineDiff(old: file.baseContent, new: file.proposedContent)
@@ -252,7 +375,7 @@ struct SuggestionReviewView: View {
                         highlightedLines: removedLines,
                         highlightTint: Color.red
                     )
-                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
                 }
 
                 VStack(spacing: 0) {
@@ -263,7 +386,7 @@ struct SuggestionReviewView: View {
                         highlightedLines: addedLines,
                         highlightTint: Color.green
                     )
-                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -286,17 +409,31 @@ struct SuggestionReviewView: View {
         .background(palette.glassPanel.opacity(0.6))
     }
 
-    private func loadFiles() async {
-        if !suggestion.files.isEmpty {
-            files = suggestion.files
-            selectedFilePath = suggestion.files.first?.path
+    private func selectNextSuggestion() {
+        let list = allSuggestions
+        guard list.count > 1,
+              let idx = list.firstIndex(where: { $0.id == activeSuggestion.id }) else {
+            return
+        }
+        let nextIdx = (idx + 1) % list.count
+        selectedSuggestionId = list[nextIdx].id
+        selectedFilePath = nil
+        errorMessage = nil
+    }
+
+    private func loadFiles(for targetSuggestion: SpaceSuggestion) async {
+        if !targetSuggestion.files.isEmpty {
+            filesBySuggestionId[targetSuggestion.id] = targetSuggestion.files
+            if selectedFilePath == nil {
+                selectedFilePath = targetSuggestion.files.first?.path
+            }
             return
         }
         isLoadingFiles = true
         errorMessage = nil
         do {
-            let loaded = try await store.loadSuggestionFiles(folderId: folderId, suggestion: suggestion)
-            files = loaded
+            let loaded = try await store.loadSuggestionFiles(folderId: folderId, suggestion: targetSuggestion)
+            filesBySuggestionId[targetSuggestion.id] = loaded
             selectedFilePath = loaded.first?.path
         } catch {
             errorMessage = error.localizedDescription
@@ -306,13 +443,14 @@ struct SuggestionReviewView: View {
 
     private func accept(asSeparateNote: Bool) async {
         guard !isSubmittingAction else { return }
+        let target = activeSuggestion
         isSubmittingAction = true
         errorMessage = nil
         do {
-            try await store.acceptSuggestion(folderId: folderId, suggestion: suggestion, asSeparateNote: asSeparateNote)
+            try await store.acceptSuggestion(folderId: folderId, suggestion: target, asSeparateNote: asSeparateNote)
             onShowToast?(l10n[.suggestionAccepted])
             isSubmittingAction = false
-            dismiss()
+            advanceOrDismiss(afterRemoving: target.id)
         } catch {
             isSubmittingAction = false
             errorMessage = error.localizedDescription
@@ -321,17 +459,74 @@ struct SuggestionReviewView: View {
 
     private func decline() async {
         guard !isSubmittingAction else { return }
+        let target = activeSuggestion
         isSubmittingAction = true
         errorMessage = nil
         do {
-            try await store.declineSuggestion(folderId: folderId, suggestion: suggestion)
+            try await store.declineSuggestion(folderId: folderId, suggestion: target)
             onShowToast?(l10n[.suggestionDeclined])
             isSubmittingAction = false
-            dismiss()
+            advanceOrDismiss(afterRemoving: target.id)
         } catch {
             isSubmittingAction = false
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func advanceOrDismiss(afterRemoving id: String) {
+        let remaining = (store.spaceSuggestions[folderId] ?? []).filter { $0.id != id }
+        if let next = remaining.first {
+            selectedSuggestionId = next.id
+            selectedFilePath = nil
+        } else {
+            dismiss()
+        }
+    }
+}
+
+/// Google-Docs-style inline word-level diff view (`WordDiff.diff`) showing green insertions and red strikethrough deletions.
+private struct SpaceWordDiffView: View {
+    let oldText: String
+    let newText: String
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var palette: ClarityGlassPalette {
+        ClarityGlassPalette.resolve(colorScheme: colorScheme)
+    }
+
+    private var attributedDiff: AttributedString {
+        let tokens = WordDiff.diff(old: oldText, new: newText)
+        var result = AttributedString()
+        for token in tokens {
+            var part = AttributedString(token.text)
+            switch token.kind {
+            case .unchanged:
+                part.foregroundColor = Color(nsColor: palette.isDark ? .labelColor : .labelColor)
+            case .added:
+                part.foregroundColor = .green
+                part.backgroundColor = Color.green.opacity(palette.isDark ? 0.22 : 0.14)
+            case .removed:
+                part.foregroundColor = .red
+                part.strikethroughStyle = .single
+                part.strikethroughColor = .red
+                part.backgroundColor = Color.red.opacity(palette.isDark ? 0.20 : 0.12)
+            }
+            result.append(part)
+        }
+        return result
+    }
+
+    var body: some View {
+        ScrollView {
+            Text(attributedDiff)
+                .font(.system(size: 13.5))
+                .lineSpacing(5)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+        }
+        .background(palette.canvas)
     }
 }
 
