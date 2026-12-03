@@ -1,0 +1,23 @@
+{
+  "name": "ClarityPad",
+  "short_name": "ClarityPad",
+  "description": "Read and write notes together. Works with ChatGPT, Claude and Gemini.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#3584F2",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

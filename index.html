@@ -2,14 +2,31 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ClarityPad — The Apple-grade Math & Markdown Notebook for AI Outputs</title>
-  <meta name="description" content="Intelligent notebook converting messy formulas, bare LaTeX commands, and mangled tables from ChatGPT, Claude, Gemini, and DeepSeek into publication-quality notes with a Liquid Glass interface." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ClarityPad</title>
+  <meta name="description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ClarityPad — shared notes" />
+  <meta property="og:description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta property="og:image" content="https://akifulutas.github.io/claritypad/og-card.png" />
+  <meta property="og:url" content="https://akifulutas.github.io/claritypad/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ClarityPad — shared notes" />
+  <meta name="twitter:description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta name="twitter:image" content="https://akifulutas.github.io/claritypad/og-card.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="ClarityPad" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1E1E1E" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/png" href="Minimal%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: light)" />
   <link rel="icon" type="image/png" href="Dark%20Mode%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/png" href="Minimal%20Fraction%20Document%20Icon.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="Minimal%20Fraction%20Document%20Icon.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png" />
 
   <!-- External Libraries for Math, Markdown, Diagrams & Syntax Highlighting -->
   <script id="marked-script" src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
@@ -2984,7 +3001,51 @@
       color: var(--text-secondary);
     }
 
-    /* Responsive */
+    /* Responsive & Touch UX Rules */
+    .mobile-nav-only,
+    .mobile-compose-fab,
+    .mobile-stage-menu,
+    .pwa-install-banner,
+    .join-mobile-note-bar {
+      display: none;
+    }
+
+    .mobile-nav-back-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--accent-text);
+      font-size: 15px;
+      font-weight: 560;
+      padding: 6px 8px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 150px;
+      box-shadow: none;
+    }
+    .mobile-nav-back-btn > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mobile-large-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    @media(hover: none), (pointer: coarse), (max-width: 820px) {
+      .sidebar-row .row-actions,
+      .sidebar-row.note-item .row-actions,
+      .sidebar-row.folder-item .row-actions {
+        opacity: 1 !important;
+        pointer-events: auto !important;
+      }
+    }
+
     @media(max-width: 1140px) {
       :root {
         --folders-col-w: 188px;
@@ -2998,30 +3059,179 @@
       }
     }
 
+    /* Phone Navigation Stack (<= 820px portrait or landscape phone) */
     @media(max-width: 820px) {
-      .app-shell { display: block; height: auto; min-height: 100vh; padding: 0; }
-      .workspace-stage { padding: 0; min-height: 100vh; }
-      .stage-floating-header { padding: 8px 10px; }
+      .app-shell { display: block; height: auto; min-height: 100dvh; padding: 0; }
+      .workspace-stage { padding: 0; min-height: 100dvh; }
+      .stage-floating-header {
+        position: sticky;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: auto;
+        min-height: 52px;
+        padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
+        background: var(--glass-surface);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border-bottom: 1px solid var(--glass-border);
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .stage-top-left,
+      .stage-top-right {
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: 100%;
+      }
+      #viewModeBtn,
+      #findToggleBtn,
+      #outlineBtn {
+        display: none !important;
+      }
+      .mobile-nav-only {
+        display: inline-flex;
+      }
+      .mobile-nav-only[hidden] {
+        display: none !important;
+      }
+      .tahoe-circle-btn,
+      .row-action-btn,
+      #mobileStageMoreBtn,
+      #stageSidebarToggleBtn,
+      #mobileNoteBackBtn,
+      #mobileBackToFoldersBtn,
+      #mobileEditDoneBtn,
+      .stage-share-btn,
+      .backup-pill,
+      .auth-primary-btn,
+      .auth-disclosure-btn,
+      .sidebar-row,
+      .row-menu button,
+      .space-join-note-btn {
+        min-height: 44px;
+      }
+      .tahoe-circle-btn,
+      #mobileStageMoreBtn,
+      #stageSidebarToggleBtn,
+      .sidebar-row .row-action-btn {
+        min-width: 44px;
+        min-height: 44px;
+      }
+      input,
+      textarea,
+      .sidebar-search-input,
+      .space-text-input,
+      .space-inline-input,
+      #findInput,
+      #cmdInput {
+        font-size: 16px !important;
+      }
+      textarea {
+        font-size: max(16px, calc(15px * var(--doc-font-scale))) !important;
+        min-height: calc(100dvh - 58px);
+        padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+      }
       .library-sidebar {
         position: fixed;
-        top: 10px;
-        left: 10px;
-        bottom: 10px;
-        width: min(350px, calc(100vw - 20px));
-        border-radius: 20px;
-        border: 1px solid var(--glass-border-strong);
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: 100vw;
+        border-radius: 0;
+        border: 0;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
         flex-direction: column;
         z-index: 95;
         background: var(--col-notes-bg);
         box-shadow: var(--shadow-floating);
       }
-      .sidebar-folders-pane {
-        width: 100%;
-        max-height: 40%;
+      .app-shell[data-mobile-screen="all"] .library-sidebar {
+        top: 8px;
+        left: 8px;
+        right: auto;
+        bottom: 8px;
+        width: min(356px, calc(100vw - 16px));
+        border-radius: 20px;
+        border: 1px solid var(--glass-border-strong);
       }
-      .sidebar-col-divider {
+      .app-shell[data-mobile-screen="folders"] .sidebar-folders-pane {
+        width: 100%;
+        max-height: none;
+        height: 100%;
+        flex: 1;
+      }
+      .app-shell[data-mobile-screen="folders"] .sidebar-notes-pane,
+      .app-shell[data-mobile-screen="folders"] .sidebar-col-divider,
+      .app-shell[data-mobile-screen="folders"] #libraryToggleBtn {
+        display: none !important;
+      }
+      .app-shell[data-mobile-screen="folders"] .folders-col-header {
+        height: auto;
+        min-height: 54px;
+        padding: 6px 12px;
+      }
+      .app-shell[data-mobile-screen="folders"] .mobile-large-title {
+        display: inline-block;
+        margin-left: 4px;
+      }
+      .app-shell[data-mobile-screen="notes"] .sidebar-folders-pane,
+      .app-shell[data-mobile-screen="notes"] .sidebar-col-divider,
+      .app-shell[data-mobile-screen="notes"] #notesSidebarToggleBtn {
+        display: none !important;
+      }
+      .app-shell[data-mobile-screen="notes"] .sidebar-notes-pane {
+        width: 100%;
+        height: 100%;
+        flex: 1;
+      }
+      .app-shell[data-mobile-screen="notes"] .notes-col-header {
+        height: auto;
+        min-height: 54px;
+        padding: 6px 10px;
+      }
+      .app-shell[data-mobile-screen="notes"] .chrome-notes-title {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .app-shell[data-mobile-screen="all"] .sidebar-folders-pane {
+        width: 100%;
+        max-height: 44%;
+      }
+      .app-shell[data-mobile-screen="all"] .sidebar-col-divider {
         width: 100%;
         height: 1px;
+      }
+      .app-shell[data-mobile-screen="all"] .mobile-large-title,
+      .app-shell[data-mobile-screen="all"] #mobileBackToFoldersBtn,
+      .app-shell[data-mobile-screen="note"] #mobileBackToFoldersBtn {
+        display: none !important;
+      }
+      .mobile-compose-fab {
+        position: fixed;
+        right: calc(18px + env(safe-area-inset-right, 0px));
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        background: var(--accent);
+        color: #FFFFFF;
+        box-shadow: 0 10px 26px rgba(53, 132, 242, 0.36);
+        z-index: 98;
+        align-items: center;
+        justify-content: center;
+      }
+      .mobile-compose-fab:not([hidden]) {
+        display: inline-flex;
+      }
+      .mobile-compose-fab .ui-icon {
+        width: 22px;
+        height: 22px;
       }
       .sidebar-backdrop {
         display: block;
@@ -3033,24 +3243,192 @@
         -webkit-backdrop-filter: blur(4px);
       }
       .workspace-stage .wrap,
-      .wrap { grid-template-columns: 1fr; height: auto; min-height: 100vh; padding: 0; gap: 0; }
+      .wrap { grid-template-columns: 1fr; height: auto; min-height: calc(100dvh - 54px); padding: 0; gap: 0; }
+      .workspace-stage .wrap:not(.reading-only) { padding-top: 0; }
       .workspace-stage .workspace-empty-state,
-      .workspace-stage .folder-empty-state { min-height: 100vh; padding: 24px 12px; }
+      .workspace-stage .folder-empty-state { min-height: 100dvh; padding: 24px 12px; }
       .pane.input-pane { border-right: 0; border-bottom: 1px solid var(--glass-border); }
-      textarea { min-height: 45vh; padding: 52px 16px 24px; }
-      .preview { padding: 52px 18px 64px; }
-      .wrap:not(.reading-only) .preview { padding: 24px 18px 60px; }
-      .modal-backdrop, .backup-backdrop { padding: 12px; }
-      .modal-card { padding: 16px; border-radius: 20px; max-height: 92vh; overflow-y: auto; }
+      .preview { padding: 18px 18px calc(72px + env(safe-area-inset-bottom, 0px)); }
+      .wrap:not(.reading-only) .preview { padding: 20px 18px calc(72px + env(safe-area-inset-bottom, 0px)); }
+      .space-note-banners { padding: 10px 14px 0; }
+      .modal-backdrop, .backup-backdrop, .cmd-backdrop {
+        align-items: flex-end;
+        justify-content: center;
+        padding: 0;
+      }
+      .modal-card, .backup-panel, .cmd-panel, .space-right-drawer {
+        width: 100%;
+        max-width: 100vw;
+        margin: 0;
+        border-radius: 22px 22px 0 0;
+        max-height: 88dvh;
+        overflow-y: auto;
+        padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+        box-sizing: border-box;
+      }
+      .modal-card::before, .backup-panel::before {
+        content: "";
+        display: block;
+        width: 36px;
+        height: 4px;
+        border-radius: 9999px;
+        background: var(--glass-border-strong);
+        margin: 0 auto 8px;
+      }
+      #githubAuthModal .backup-header { margin-bottom: 6px; padding-bottom: 6px; }
+      #githubAuthModal .auth-sheet-hero { padding: 4px 0 8px; gap: 8px; }
+      #githubAuthModal .auth-disclosures { margin-top: 6px; padding-top: 6px; gap: 4px; }
+      .mobile-stage-menu:not([hidden]) {
+        display: flex;
+        position: fixed;
+        right: 12px;
+        top: calc(54px + env(safe-area-inset-top, 0px));
+        width: min(260px, calc(100vw - 24px));
+        z-index: 105;
+      }
+      .pwa-install-banner:not([hidden]) {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        z-index: 102;
+        padding: 10px 12px;
+        border-radius: 16px;
+        background: var(--glass-surface-raised);
+        border: 1px solid var(--glass-border-strong);
+        box-shadow: var(--shadow-floating);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+      }
+      .pwa-install-copy {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+        font-size: 13px;
+      }
+      .pwa-install-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
       .preview-container.show-outline .outline-drawer {
-        position: absolute;
+        position: fixed;
         right: 0;
-        top: 0;
+        top: calc(52px + env(safe-area-inset-top, 0px));
         bottom: 0;
-        z-index: 30;
-        padding-top: 52px;
+        z-index: 60;
+        padding-top: 12px;
         background: var(--glass-surface-raised);
         box-shadow: var(--shadow-floating);
+      }
+    }
+
+    /* Tablet 2-Column Layout (768-1180px portrait/landscape: Notes | Note + Slide-Over Folders) */
+    @media(min-width: 768px) and (max-width: 1180px) and (min-height: 520px) {
+      :root {
+        --notes-only-col-w: 288px;
+      }
+      .app-shell {
+        display: flex;
+        height: 100vh;
+        flex-direction: row;
+      }
+      .workspace-stage {
+        min-height: 0;
+      }
+      .mobile-nav-only,
+      .mobile-compose-fab,
+      .pwa-install-banner,
+      .join-mobile-note-bar {
+        display: none !important;
+      }
+      #viewModeBtn,
+      #findToggleBtn,
+      #outlineBtn {
+        display: inline-flex !important;
+      }
+      .stage-floating-header {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--col-top-h);
+        padding: 0 14px;
+        background: transparent;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        border-bottom: 0;
+        flex-wrap: nowrap;
+      }
+      .workspace-stage .wrap {
+        height: 100%;
+        min-height: 0;
+      }
+      .workspace-stage .wrap:not(.reading-only) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        padding-top: var(--col-top-h);
+      }
+      .library-sidebar {
+        position: static;
+        width: var(--notes-only-col-w);
+        max-width: var(--notes-only-col-w);
+        height: 100%;
+        border-radius: 0;
+        border: 0;
+        border-right: 1px solid var(--glass-border);
+        flex-direction: row;
+        box-shadow: none;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+      .sidebar-col-divider,
+      .sidebar-folders-pane {
+        display: none !important;
+      }
+      .sidebar-notes-pane {
+        display: flex !important;
+        width: 100%;
+      }
+      #notesSidebarToggleBtn {
+        display: inline-flex !important;
+      }
+      .app-shell[data-tablet-folders="open"] .sidebar-folders-pane {
+        display: flex !important;
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: min(260px, 80vw);
+        max-height: none;
+        z-index: 96;
+        border-right: 1px solid var(--glass-border-strong);
+        box-shadow: var(--shadow-floating);
+      }
+      .sidebar-backdrop:not([hidden]) {
+        display: block !important;
+        position: fixed;
+        inset: 0;
+        z-index: 92;
+        background: rgba(0, 0, 0, 0.24);
+      }
+      .modal-backdrop, .backup-backdrop, .cmd-backdrop {
+        align-items: center;
+        padding: 18px;
+      }
+      .modal-card, .backup-panel, .cmd-panel {
+        width: auto;
+        max-width: min(680px, 92vw);
+        border-radius: 20px;
+      }
+      .modal-card::before, .backup-panel::before {
+        display: none;
       }
     }
 
@@ -4185,6 +4563,47 @@
       .space-join-layout, .space-history-grid, .space-conflict-grid {
         grid-template-columns: 1fr;
       }
+      .space-join-stage {
+        padding: 12px 12px calc(108px + env(safe-area-inset-bottom, 0px));
+        height: auto;
+        min-height: 100dvh;
+      }
+      .space-join-card {
+        padding: 16px;
+        border-radius: 16px;
+      }
+      .space-join-card > .space-join-header .space-banner-actions {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 52;
+        padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+        background: var(--glass-surface-raised);
+        border-top: 1px solid var(--glass-border-strong);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .space-join-card > .space-join-header .space-banner-actions > button {
+        width: 100%;
+        justify-content: center;
+      }
+      .space-join-stage:not(.mobile-join-note-open) #joinPreviewArticle {
+        display: none;
+      }
+      .space-join-stage.mobile-join-note-open #joinPreviewNoteList,
+      .space-join-stage.mobile-join-note-open .space-join-header > div:first-child,
+      .space-join-stage.mobile-join-note-open #joinPreviewSuggestingBadge,
+      .space-join-stage.mobile-join-note-open #joinPreviewNoConfigHint {
+        display: none !important;
+      }
+      .space-join-stage.mobile-join-note-open .join-mobile-note-bar:not([hidden]) {
+        display: flex;
+        align-items: center;
+      }
     }
 
     @media print {
@@ -4229,6 +4648,7 @@
           <button type="button" id="settingsBtn" class="tahoe-circle-btn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
+          <span class="mobile-large-title mobile-nav-only" id="mobileFoldersLargeTitle" data-i18n="folders">Folders</span>
           <div class="folders-col-actions">
             <button type="button" id="newFolderBtn" class="tahoe-circle-btn" data-tooltip="New Folder (Shift+Cmd+N)" aria-label="New Folder" hidden>
               <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
@@ -4239,7 +4659,7 @@
           </div>
         </div>
         <div class="sidebar-scroll">
-          <button type="button" class="sidebar-row all-notes-row" id="allNotesBtn" data-folder-filter="all" onclick="selectAllNotesView()">
+          <button type="button" class="sidebar-row all-notes-row" id="allNotesBtn" data-folder-filter="all" onclick="selectAllNotesView({ fromUserAction: true })">
             <svg class="ui-icon sidebar-row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span class="sidebar-row-label" data-i18n="allNotes">All Notes</span>
             <span class="sidebar-row-count" id="allNotesCountLabel">0</span>
@@ -4274,6 +4694,10 @@
       <!-- Column 2: Notes List Rail -->
       <section class="sidebar-notes-pane" aria-label="Notes">
         <div class="sidebar-col-header notes-col-header">
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileBackToFoldersBtn" onclick="navigateMobileScreen('folders', { pushHistory: true })" aria-label="Back to Folders">
+            <span aria-hidden="true">‹</span>
+            <span data-i18n="folders">Folders</span>
+          </button>
           <button type="button" id="notesSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar()" data-tooltip="Hide Notes List (Cmd+\)" aria-label="Toggle Notes Sidebar" hidden>
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
@@ -4311,6 +4735,10 @@
           <button type="button" id="stageSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar(true)" data-tooltip="Show Sidebar (Cmd+\)" aria-label="Show Sidebar">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileNoteBackBtn" onclick="navigateMobileScreen('notes', { pushHistory: true })" aria-label="Back to Notes">
+            <span aria-hidden="true">‹</span>
+            <span id="mobileNoteBackLabel">Notes</span>
+          </button>
         </div>
 
         <div class="stage-top-right" id="stageTopRightControls" hidden>
@@ -4345,8 +4773,11 @@
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
           </button>
           <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="openShareDialogForActiveNote()" hidden>Share</button>
+          <button type="button" class="backup-pill primary mobile-nav-only" id="mobileEditDoneBtn" data-i18n="doneBtn" onclick="setEditorLayout('reader', { persist: true, syncButtons: true })" hidden>Done</button>
+          <button type="button" class="tahoe-circle-btn mobile-nav-only" id="mobileStageMoreBtn" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); toggleMobileStageMoreMenu()">⋯</button>
         </div>
       </div>
+      <div class="row-menu mobile-stage-menu" id="mobileStageMoreMenu" role="menu" aria-label="Note actions" hidden></div>
 
       <section class="empty-state workspace-empty-state" id="workspaceEmptyState" hidden>
         <button type="button" class="tahoe-circle-btn" id="emptySettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings" style="position:absolute;top:11px;right:14px;z-index:46;">
@@ -4370,6 +4801,12 @@
 
       <section class="space-join-stage" id="spaceJoinPreviewStage" hidden>
         <div class="space-join-card">
+          <div class="join-mobile-note-bar mobile-nav-only" id="joinPreviewMobileNoteBar" hidden>
+            <button type="button" class="mobile-nav-back-btn" id="joinPreviewBackToNotesBtn" onclick="closeJoinPreviewMobileNote()">
+              <span aria-hidden="true">‹</span>
+              <span id="joinPreviewBackLabel">Notes</span>
+            </button>
+          </div>
           <div class="space-join-header">
             <div>
               <h2 class="space-join-title" id="joinPreviewTitle" data-i18n="sharedFolder">Shared folder</h2>
@@ -4492,6 +4929,19 @@
           </div>
         </section>
       </main>
+    </div>
+    <button type="button" class="mobile-compose-fab" id="mobileComposeFabBtn" onclick="createNewNoteDirectly(getActiveTargetFolderId())" aria-label="New Note" hidden>
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    </button>
+    <div class="pwa-install-banner" id="pwaInstallHintBanner" role="region" aria-label="Install ClarityPad" hidden>
+      <div class="pwa-install-copy">
+        <strong id="pwaInstallTitle" data-i18n="pwaInstallTitle">Add ClarityPad to your Home Screen</strong>
+        <span class="backup-meta-line" id="pwaInstallSubtext" data-i18n="pwaInstallIosHint">Tap Share ↗ then "Add to Home Screen".</span>
+      </div>
+      <div class="pwa-install-actions">
+        <button type="button" class="backup-pill primary" id="pwaInstallActionBtn" data-i18n="installBtn" onclick="triggerPwaInstallPrompt()" hidden>Install</button>
+        <button type="button" class="tahoe-circle-btn" id="pwaInstallDismissBtn" aria-label="Close" onclick="dismissPwaInstallHint()">✕</button>
+      </div>
     </div>
   </div>
   <input type="file" id="fileInput" accept=".md,.markdown,.mkd,.txt,text/markdown,text/plain" multiple hidden />
@@ -6420,7 +6870,16 @@
         noteType_other: "Other",
         noteStatus_draft: "Draft",
         noteStatus_needs_review: "Needs review",
-        noteStatus_reviewed: "Reviewed"
+        noteStatus_reviewed: "Reviewed",
+        backBtn: "Back",
+        editBtn: "Edit",
+        doneBtn: "Done",
+        findMenuLabel: "Find",
+        contentsMenuLabel: "Contents",
+        noteActionsLabel: "Note actions",
+        pwaInstallTitle: "Add ClarityPad to your Home Screen",
+        pwaInstallIosHint: "Tap Share ↗ then \"Add to Home Screen\".",
+        installBtn: "Install"
       },
       tr: {
         allNotes: "Tüm Notlar",
@@ -6691,7 +7150,16 @@
         noteType_other: "Diğer",
         noteStatus_draft: "Taslak",
         noteStatus_needs_review: "İnceleme bekliyor",
-        noteStatus_reviewed: "İncelendi"
+        noteStatus_reviewed: "İncelendi",
+        backBtn: "Geri",
+        editBtn: "Düzenle",
+        doneBtn: "Bitti",
+        findMenuLabel: "Bul",
+        contentsMenuLabel: "İçindekiler",
+        noteActionsLabel: "Not işlemleri",
+        pwaInstallTitle: "ClarityPad’i Ana Ekrana ekle",
+        pwaInstallIosHint: "Paylaş ↗ düğmesine basıp \"Ana Ekrana Ekle\"yi seç.",
+        installBtn: "Yükle"
       },
       de: {
         allNotes: "Alle Notizen",
@@ -6962,7 +7430,16 @@
         noteType_other: "Sonstiges",
         noteStatus_draft: "Entwurf",
         noteStatus_needs_review: "Prüfung nötig",
-        noteStatus_reviewed: "Geprüft"
+        noteStatus_reviewed: "Geprüft",
+        backBtn: "Zurück",
+        editBtn: "Bearbeiten",
+        doneBtn: "Fertig",
+        findMenuLabel: "Suchen",
+        contentsMenuLabel: "Inhalt",
+        noteActionsLabel: "Notiz-Aktionen",
+        pwaInstallTitle: "ClarityPad zum Home-Bildschirm hinzufügen",
+        pwaInstallIosHint: "Teilen ↗ antippen und „Zum Home-Bildschirm“ wählen.",
+        installBtn: "Installieren"
       }
     };
 
@@ -7062,6 +7539,12 @@
       if (outlineBtn && outlineBtn.style && typeof outlineBtn.hidden === "boolean") {
         outlineBtn.hidden = false;
         outlineBtn.style.display = "";
+      }
+      const mobileEditDoneBtn = document.getElementById("mobileEditDoneBtn");
+      if (mobileEditDoneBtn && typeof mobileEditDoneBtn.hidden === "boolean") {
+        const isMobile = typeof isMobileViewport === "function" && isMobileViewport();
+        const hasActiveNote = Boolean(typeof workspaceState === "object" && workspaceState && workspaceState.activeNoteId);
+        mobileEditDoneBtn.hidden = !(isMobile && hasActiveNote && mode !== "reader");
       }
     }
 
@@ -11136,6 +11619,7 @@
         renderPreview();
         refreshStorageEstimate(false);
         if (typeof window !== "undefined") window.__clarityPadReady = true;
+        if (typeof initPwaAndMobileRoutes === "function") initPwaAndMobileRoutes();
         if (typeof initSharedSpaces === "function") void initSharedSpaces();
         if (typeof location !== "undefined" && location && location.protocol) {
           showToast("⚠️ IndexedDB unavailable — using localStorage fallback (~5–10 MB limit).", 5000);
@@ -11157,6 +11641,7 @@
       syncWorkspaceView();
       renderPreview();
       if (typeof window !== "undefined") window.__clarityPadReady = true;
+      if (typeof initPwaAndMobileRoutes === "function") initPwaAndMobileRoutes();
       if (typeof initSharedSpaces === "function") void initSharedSpaces();
 
       // Request persistent storage & update storage estimate without blocking startup
@@ -11197,17 +11682,135 @@
     }
 
     let mobileSidebarOpen = false;
+    let mobileNavScreen = "note"; // "folders" | "notes" | "note" | "all"
+    let tabletFoldersDrawerOpen = false;
+    let tabletSidebarCollapsed = false;
+    let deferredInstallPrompt = null;
+    let mobileVisitCounted = false;
     let draggingNoteId = null;
     let activeInlineRename = null;
     let openRowMenuNoteId = null;
     let openMovePopoverNoteId = null;
 
     function isMobileViewport() {
-      return typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 820;
+      if (typeof window === "undefined" || typeof window.innerWidth !== "number") return false;
+      const w = window.innerWidth;
+      const h = typeof window.innerHeight === "number" ? window.innerHeight : 900;
+      return w <= 767 || (w <= 820 && h < 520);
+    }
+
+    function isTabletViewport() {
+      if (typeof window === "undefined" || typeof window.innerWidth !== "number") return false;
+      const w = window.innerWidth;
+      return !isMobileViewport() && w >= 768 && w <= 1180;
+    }
+
+    function parseMobileHashRoute(rawHash) {
+      const h = String(rawHash || "").trim();
+      if (h.startsWith("#space=")) {
+        return { type: "space", raw: h };
+      }
+      if (h.startsWith("#/f/")) {
+        const rawId = h.slice(4);
+        let folderId = rawId;
+        try { folderId = decodeURIComponent(rawId); } catch (_) {}
+        return { type: "folder", folderId };
+      }
+      if (h.startsWith("#/n/")) {
+        const rawId = h.slice(4);
+        let noteId = rawId;
+        try { noteId = decodeURIComponent(rawId); } catch (_) {}
+        return { type: "note", noteId };
+      }
+      if (h === "#/" || h === "#") {
+        return { type: "folders" };
+      }
+      return { type: "root" };
+    }
+
+    function buildMobileScreenRouteUpdate({ screen, folderId = null, noteId = null, currentHash = "", currentHref = "" } = {}) {
+      const h = String(currentHash || "");
+      const preserveSpace = h.startsWith("#space=");
+      const state = {
+        clarityMobileScreen: screen || "note",
+        folderId: folderId || null,
+        noteId: noteId || null
+      };
+      if (preserveSpace) {
+        return {
+          state,
+          hash: h,
+          url: currentHref || undefined,
+          preservedSpace: true
+        };
+      }
+      let nextHash = "";
+      if (screen === "notes") {
+        nextHash = `#/f/${encodeURIComponent(folderId || "all")}`;
+      } else if (screen === "note" && noteId) {
+        nextHash = `#/n/${encodeURIComponent(noteId)}`;
+      }
+      let base = "";
+      if (currentHref) {
+        base = String(currentHref).split("#")[0];
+      } else if (typeof location !== "undefined" && location && location.pathname) {
+        base = `${location.pathname}${location.search || ""}`;
+      }
+      return {
+        state,
+        hash: nextHash,
+        url: nextHash ? `${base}${nextHash}` : (base || undefined),
+        preservedSpace: false
+      };
+    }
+
+    function shouldShowPwaInstallHint({ isMobile, visitCount, isStandalone, dismissed, hasBeforeInstallPrompt } = {}) {
+      if (!isMobile || isStandalone || dismissed) return false;
+      return Boolean(hasBeforeInstallPrompt || Number(visitCount) >= 2);
+    }
+
+    function pushMobileRouteState(screen, folderId, noteId) {
+      const hist = (typeof window !== "undefined" && window && window.history)
+        ? window.history
+        : (typeof history !== "undefined" ? history : null);
+      if (!hist || typeof hist.pushState !== "function") return;
+      try {
+        const curHash = (typeof location !== "undefined" && location && location.hash) ? location.hash : "";
+        const curHref = (typeof location !== "undefined" && location && location.href) ? location.href : "";
+        const upd = buildMobileScreenRouteUpdate({
+          screen,
+          folderId,
+          noteId,
+          currentHash: curHash,
+          currentHref: curHref
+        });
+        hist.pushState(upd.state, "", upd.url);
+      } catch (_) {}
+    }
+
+    function navigateMobileScreen(screen, opts = {}) {
+      const next = (screen === "folders" || screen === "notes" || screen === "all" || screen === "note")
+        ? screen
+        : "note";
+      closeMobileStageMoreMenu();
+      mobileNavScreen = next;
+      mobileSidebarOpen = next !== "note";
+      if (opts && opts.pushHistory && isMobileViewport()) {
+        const fId = opts.folderId || (workspaceState && workspaceState.ui && workspaceState.ui.sidebarView === "all" ? "all" : (workspaceState && workspaceState.activeFolderId)) || "all";
+        const nId = opts.noteId || (workspaceState && workspaceState.activeNoteId) || null;
+        pushMobileRouteState(next, fId, nId);
+      }
+      if (typeof syncWorkspaceView === "function" && !(opts && opts.skipSync)) {
+        syncWorkspaceView();
+      }
     }
 
     function getSidebarMode() {
       if (isMobileViewport()) return mobileSidebarOpen ? "all-open" : "collapsed";
+      if (isTabletViewport()) {
+        if (tabletSidebarCollapsed) return "collapsed";
+        return tabletFoldersDrawerOpen ? "all-open" : "notes-only";
+      }
       if (!workspaceState || !workspaceState.ui) return "all-open";
       const mode = workspaceState.ui.sidebarMode;
       if (mode === "all-open" || mode === "notes-only" || mode === "collapsed") {
@@ -11222,7 +11825,23 @@
 
     function updateSidebarToggleUi(isWorkspaceEmpty, sidebarOpen) {
       const mode = getSidebarMode();
+      const isMobile = isMobileViewport();
+      const isTablet = isTabletViewport();
       const hasActiveNote = Boolean(workspaceState && workspaceState.activeNoteId);
+
+      const appShellEl = document.getElementById("appShell");
+      if (appShellEl && typeof appShellEl.setAttribute === "function" && typeof appShellEl.removeAttribute === "function") {
+        if (isMobile) {
+          appShellEl.setAttribute("data-mobile-screen", mobileNavScreen);
+          appShellEl.removeAttribute("data-tablet-folders");
+        } else if (isTablet) {
+          appShellEl.removeAttribute("data-mobile-screen");
+          appShellEl.setAttribute("data-tablet-folders", tabletFoldersDrawerOpen ? "open" : "closed");
+        } else {
+          appShellEl.removeAttribute("data-mobile-screen");
+          appShellEl.removeAttribute("data-tablet-folders");
+        }
+      }
 
       const sidebarEl = document.getElementById("librarySidebar");
       if (sidebarEl && sidebarEl.classList && typeof sidebarEl.classList.toggle === "function") {
@@ -11252,7 +11871,7 @@
 
       const notesToggleBtn = document.getElementById("notesSidebarToggleBtn");
       if (notesToggleBtn && notesToggleBtn.style && typeof notesToggleBtn.hidden === "boolean") {
-        const showNotesToggle = Boolean(mode === "notes-only");
+        const showNotesToggle = Boolean(mode === "notes-only" || (isTablet && !tabletSidebarCollapsed));
         notesToggleBtn.hidden = !showNotesToggle;
         notesToggleBtn.style.display = showNotesToggle ? "" : "none";
       }
@@ -11264,11 +11883,38 @@
         stageLeft.style.display = showStageLeft ? "" : "none";
       }
 
+      const mobileBackLabel = document.getElementById("mobileNoteBackLabel");
+      if (mobileBackLabel && workspaceState) {
+        const isAllView = Boolean(workspaceState.ui && workspaceState.ui.sidebarView === "all");
+        const activeFolder = Array.isArray(workspaceState.folders)
+          ? workspaceState.folders.find(f => f.id === workspaceState.activeFolderId)
+          : null;
+        mobileBackLabel.textContent = isAllView ? t("allNotes") : (activeFolder ? activeFolder.name : t("notesLabel"));
+      }
+
       const stageRight = document.getElementById("stageTopRightControls");
       if (stageRight && stageRight.style && typeof stageRight.hidden === "boolean") {
         const showStageRight = Boolean(!isWorkspaceEmpty && hasActiveNote);
         stageRight.hidden = !showStageRight;
         stageRight.style.display = showStageRight ? "" : "none";
+      }
+
+      const mobileEditDoneBtn = document.getElementById("mobileEditDoneBtn");
+      if (mobileEditDoneBtn && typeof mobileEditDoneBtn.hidden === "boolean") {
+        const isEditingMobile = Boolean(isMobile && !isWorkspaceEmpty && hasActiveNote && typeof getEditorLayout === "function" && getEditorLayout() !== "reader");
+        mobileEditDoneBtn.hidden = !isEditingMobile;
+      }
+
+      const mobileMoreBtn = document.getElementById("mobileStageMoreBtn");
+      if (mobileMoreBtn && typeof mobileMoreBtn.hidden === "boolean") {
+        mobileMoreBtn.hidden = !(isMobile && !isWorkspaceEmpty && hasActiveNote);
+      }
+
+      const composeFab = document.getElementById("mobileComposeFabBtn");
+      if (composeFab && typeof composeFab.hidden === "boolean") {
+        const joinActive = Boolean(typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive());
+        const showFab = Boolean(isMobile && !isWorkspaceEmpty && !joinActive && (mobileNavScreen === "folders" || mobileNavScreen === "notes"));
+        composeFab.hidden = !showFab;
       }
 
       const emptySettingsBtn = document.getElementById("emptySettingsBtn");
@@ -11285,8 +11931,26 @@
       }
       closeRowActionMenu();
       closeMoveNotePopover();
+      closeMobileStageMoreMenu();
       if (isMobileViewport()) {
-        mobileSidebarOpen = typeof force === "boolean" ? force : !mobileSidebarOpen;
+        const nextOpen = typeof force === "boolean" ? force : !mobileSidebarOpen;
+        mobileSidebarOpen = nextOpen;
+        mobileNavScreen = nextOpen ? "all" : "note";
+      } else if (isTabletViewport()) {
+        if (force === true) {
+          tabletSidebarCollapsed = false;
+          tabletFoldersDrawerOpen = true;
+        } else if (force === false) {
+          if (tabletFoldersDrawerOpen) tabletFoldersDrawerOpen = false;
+          else tabletSidebarCollapsed = true;
+        } else {
+          if (tabletSidebarCollapsed) {
+            tabletSidebarCollapsed = false;
+            tabletFoldersDrawerOpen = false;
+          } else {
+            tabletFoldersDrawerOpen = !tabletFoldersDrawerOpen;
+          }
+        }
       } else {
         let nextMode;
         if (typeof force === "boolean") {
@@ -11365,7 +12029,10 @@
           sidebarEl.style.top = "";
         }
         if (backdropEl && backdropEl.style && typeof backdropEl.hidden === "boolean") {
-          const showBackdrop = Boolean(sidebarOpen && isMobileViewport());
+          const showBackdrop = Boolean(
+            (isMobileViewport() && sidebarOpen && mobileNavScreen === "all") ||
+            (isTabletViewport() && tabletFoldersDrawerOpen)
+          );
           backdropEl.hidden = !showBackdrop;
           backdropEl.style.display = showBackdrop ? "" : "none";
         }
@@ -11376,6 +12043,303 @@
       }
       if (typeof syncSharedSpacesChrome === "function") {
         syncSharedSpacesChrome();
+      }
+    }
+
+    function syncResponsiveViewportMode() {
+      if (!workspaceState) return;
+      if (isMobileViewport()) {
+        if (!mobileSidebarOpen) mobileNavScreen = "note";
+      } else {
+        mobileSidebarOpen = false;
+        mobileNavScreen = "note";
+      }
+      syncWorkspaceView();
+    }
+
+    function closeMobileStageMoreMenu() {
+      const menu = document.getElementById("mobileStageMoreMenu");
+      const btn = document.getElementById("mobileStageMoreBtn");
+      if (menu) menu.hidden = true;
+      if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", "false");
+    }
+
+    function toggleMobileStageMoreMenu(force) {
+      const menu = document.getElementById("mobileStageMoreMenu");
+      const btn = document.getElementById("mobileStageMoreBtn");
+      if (!menu) return;
+      const open = typeof force === "boolean" ? force : Boolean(menu.hidden);
+      if (!open) {
+        closeMobileStageMoreMenu();
+        return;
+      }
+      buildMobileStageMoreMenu(menu);
+      menu.hidden = false;
+      if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", "true");
+    }
+
+    function buildMobileStageMoreMenu(menu) {
+      if (!menu || typeof document.createElement !== "function") return;
+      menu.innerHTML = "";
+      const activeNote = workspaceState && workspaceState.activeNoteId
+        ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
+        : null;
+      const activeFolder = activeNote && Array.isArray(workspaceState.folders)
+        ? workspaceState.folders.find(f => f.id === activeNote.folderId)
+        : null;
+      const isEditing = typeof getEditorLayout === "function" && getEditorLayout() !== "reader";
+
+      const addBtn = (label, onClick, actionName) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.setAttribute("role", "menuitem");
+        if (actionName) b.setAttribute("data-action", actionName);
+        b.textContent = label;
+        b.addEventListener("click", e => {
+          e.stopPropagation();
+          closeMobileStageMoreMenu();
+          onClick();
+        });
+        menu.appendChild(b);
+      };
+
+      addBtn(isEditing ? t("doneBtn") : t("editBtn"), () => {
+        setEditorLayout(isEditing ? "reader" : "split", { persist: true, syncButtons: true, focusEditor: !isEditing });
+      }, isEditing ? "mobile-done" : "mobile-edit");
+      addBtn(t("findMenuLabel"), () => { if (typeof toggleFindBar === "function") toggleFindBar(); }, "mobile-find");
+      addBtn(t("contentsMenuLabel"), () => { if (typeof toggleOutline === "function") toggleOutline(); }, "mobile-contents");
+
+      if (activeFolder && activeFolder.sharedSpace && activeNote && typeof openVersionHistoryModal === "function") {
+        addBtn(t("versionHistory"), () => openVersionHistoryModal(activeNote.id), "mobile-history");
+      }
+
+      const spacesActive = Boolean(typeof isSharedSpacesEnabled === "function" && isSharedSpacesEnabled());
+      if (spacesActive && activeFolder && typeof appendExpandableMenuSubmenu === "function") {
+        const mkSubItem = (label, action, fn) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.setAttribute("role", "menuitem");
+          item.setAttribute("data-action", action);
+          item.textContent = label;
+          item.addEventListener("click", e => {
+            e.stopPropagation();
+            closeMobileStageMoreMenu();
+            fn();
+          });
+          return item;
+        };
+        appendExpandableMenuSubmenu(menu, {
+          toggleAction: "mobile-use-with-ai",
+          label: t("useWithAI"),
+          items: [
+            mkSubItem(t("copyForAI"), "copy-for-ai", () => { if (typeof openCopyForAiModal === "function") openCopyForAiModal(activeFolder.id); }),
+            mkSubItem(t("promptTemplates"), "prompts", () => { if (typeof openSpacePromptsModal === "function") openSpacePromptsModal(activeFolder.id); }),
+            mkSubItem(t("pasteAIAnswer"), "paste-ai", () => { if (typeof openPasteAiModal === "function") openPasteAiModal(activeFolder.id); })
+          ]
+        });
+        const sendItems = [
+          mkSubItem(t("markdownFile"), "send-copy-md", () => { if (activeNote) downloadNoteMarkdownById(activeNote.id); }),
+          mkSubItem(t("pdfFile"), "send-copy-pdf", () => { if (activeNote) void printNotePdfById(activeNote.id); })
+        ];
+        if (activeFolder.sharedSpace && activeNote) {
+          sendItems.push(mkSubItem(t("suggestionFileNoAccount"), "send-copy-suggestion", () => {
+            if (typeof exportNoteSuggestionFileById === "function") exportNoteSuggestionFileById(activeNote.id);
+          }));
+        }
+        appendExpandableMenuSubmenu(menu, {
+          toggleAction: "mobile-send-copy",
+          label: t("sendCopy"),
+          items: sendItems
+        });
+      } else if (activeNote) {
+        addBtn(t("sendCopy") + " (.md)", () => downloadNoteMarkdownById(activeNote.id), "mobile-send-md");
+      }
+    }
+
+    function openJoinPreviewMobileNote(noteTitle) {
+      const stage = document.getElementById("spaceJoinPreviewStage");
+      const bar = document.getElementById("joinPreviewMobileNoteBar");
+      const lbl = document.getElementById("joinPreviewBackLabel");
+      if (!stage || !isMobileViewport()) return;
+      if (lbl && typeof spaceRuntime === "object" && spaceRuntime && spaceRuntime.joinPreview) {
+        lbl.textContent = spaceRuntime.joinPreview.spaceDisplayName || t("notesLabel");
+      }
+      if (stage.classList) stage.classList.add("mobile-join-note-open");
+      if (bar) bar.hidden = false;
+      const hist = (typeof window !== "undefined" && window && window.history)
+        ? window.history
+        : (typeof history !== "undefined" ? history : null);
+      if (hist && typeof hist.pushState === "function") {
+        try {
+          const href = (typeof location !== "undefined" && location && location.href) ? location.href : undefined;
+          hist.pushState({ clarityJoinNotePath: noteTitle || "note" }, "", href);
+        } catch (_) {}
+      }
+    }
+
+    function closeJoinPreviewMobileNote() {
+      const stage = document.getElementById("spaceJoinPreviewStage");
+      const bar = document.getElementById("joinPreviewMobileNoteBar");
+      if (stage && stage.classList) stage.classList.remove("mobile-join-note-open");
+      if (bar) bar.hidden = true;
+    }
+
+    function dismissPwaInstallHint() {
+      safeSetStorage("claritypad.pwaHintDismissed", "1");
+      const banner = document.getElementById("pwaInstallHintBanner");
+      if (banner) banner.hidden = true;
+    }
+
+    async function triggerPwaInstallPrompt() {
+      if (!deferredInstallPrompt) return;
+      try {
+        await deferredInstallPrompt.prompt();
+      } catch (_) {}
+      deferredInstallPrompt = null;
+      dismissPwaInstallHint();
+    }
+
+    function refreshPwaInstallHintVisibility() {
+      const banner = document.getElementById("pwaInstallHintBanner");
+      if (!banner) return;
+      const isMobile = isMobileViewport();
+      const count = Number(safeGetStorage("claritypad.mobileVisitCount") || "0") || 0;
+      const dismissed = safeGetStorage("claritypad.pwaHintDismissed") === "1";
+      let isStandalone = false;
+      try {
+        isStandalone = Boolean(
+          (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+          (typeof navigator !== "undefined" && navigator.standalone === true)
+        );
+      } catch (_) {}
+      const show = shouldShowPwaInstallHint({
+        isMobile,
+        visitCount: count,
+        isStandalone,
+        dismissed,
+        hasBeforeInstallPrompt: Boolean(deferredInstallPrompt)
+      });
+      banner.hidden = !show;
+      const subEl = document.getElementById("pwaInstallSubtext");
+      const actBtn = document.getElementById("pwaInstallActionBtn");
+      if (subEl) subEl.hidden = Boolean(deferredInstallPrompt);
+      if (actBtn) actBtn.hidden = !deferredInstallPrompt;
+    }
+
+    let mobileAndPwaListenersAttached = false;
+
+    function handleMobileRouteChangeFromBrowser(poppedState) {
+      if (typeof closeMobileStageMoreMenu === "function") closeMobileStageMoreMenu();
+      const jpStage = document.getElementById("spaceJoinPreviewStage");
+      if (jpStage && jpStage.classList && jpStage.classList.contains("mobile-join-note-open") && !(poppedState && poppedState.clarityJoinNotePath)) {
+        closeJoinPreviewMobileNote();
+        return;
+      }
+      const h = (typeof location !== "undefined" && location && location.hash) ? location.hash : "";
+      const route = parseMobileHashRoute(h);
+      if (route.type === "space") {
+        if (isMobileViewport() && poppedState && poppedState.clarityMobileScreen) {
+          navigateMobileScreen(poppedState.clarityMobileScreen, { pushHistory: false });
+        }
+        return;
+      }
+      if (!isMobileViewport()) return;
+      if (route.type === "folder") {
+        if (route.folderId === "all") void selectAllNotesView({ openNotesScreen: true, skipHistory: true });
+        else void selectFolder(route.folderId, { openNotesScreen: true, skipHistory: true });
+      } else if (route.type === "note") {
+        void selectNote(route.noteId, { skipHistory: true });
+      } else if (poppedState && poppedState.clarityMobileScreen) {
+        navigateMobileScreen(poppedState.clarityMobileScreen, { pushHistory: false });
+      } else if (mobileNavScreen !== "note") {
+        navigateMobileScreen("folders", { pushHistory: false });
+      }
+    }
+
+    function setupMobileAndPwaListeners() {
+      if (mobileAndPwaListenersAttached || typeof window === "undefined") return;
+      mobileAndPwaListenersAttached = true;
+
+      if (typeof window.addEventListener === "function") {
+        window.addEventListener("popstate", (e) => handleMobileRouteChangeFromBrowser(e && e.state));
+        window.addEventListener("hashchange", () => {
+          const h = (typeof location !== "undefined" && location && location.hash) ? location.hash : "";
+          if (!String(h).startsWith("#space=")) {
+            handleMobileRouteChangeFromBrowser(null);
+          }
+        });
+        window.addEventListener("resize", () => syncResponsiveViewportMode());
+        window.addEventListener("beforeinstallprompt", (e) => {
+          try { if (e && typeof e.preventDefault === "function") e.preventDefault(); } catch (_) {}
+          deferredInstallPrompt = e || null;
+          refreshPwaInstallHintVisibility();
+        });
+        window.addEventListener("keydown", (e) => {
+          if (e && e.key === "Escape") {
+            const mMenu = document.getElementById("mobileStageMoreMenu");
+            if (mMenu && !mMenu.hidden) {
+              closeMobileStageMoreMenu();
+            }
+          }
+        });
+      }
+
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        let edgeSwipeStart = null;
+        document.addEventListener("touchstart", (e) => {
+          if (!isMobileViewport() || !e || !e.touches || e.touches.length !== 1) return;
+          const t0 = e.touches[0];
+          if (!t0 || t0.clientX > 28) { edgeSwipeStart = null; return; }
+          if (document.querySelector(".backup-backdrop.open, .modal-backdrop.open, .cmd-backdrop.open")) {
+            edgeSwipeStart = null;
+            return;
+          }
+          edgeSwipeStart = { x: t0.clientX, y: t0.clientY, time: Date.now() };
+        }, { passive: true });
+        document.addEventListener("touchend", (e) => {
+          if (!edgeSwipeStart || !e || !e.changedTouches || e.changedTouches.length !== 1) {
+            edgeSwipeStart = null;
+            return;
+          }
+          const t1 = e.changedTouches[0];
+          const dx = t1.clientX - edgeSwipeStart.x;
+          const dy = t1.clientY - edgeSwipeStart.y;
+          const dt = Date.now() - edgeSwipeStart.time;
+          edgeSwipeStart = null;
+          if (dx > 64 && Math.abs(dy) < 48 && dt < 650 && isMobileViewport()) {
+            const jpStage = document.getElementById("spaceJoinPreviewStage");
+            if (jpStage && jpStage.classList && jpStage.classList.contains("mobile-join-note-open")) {
+              closeJoinPreviewMobileNote();
+            } else if (mobileNavScreen === "note" && !(typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive())) {
+              navigateMobileScreen("notes", { pushHistory: true });
+            } else if (mobileNavScreen === "notes" && !(typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive())) {
+              navigateMobileScreen("folders", { pushHistory: true });
+            }
+          }
+        }, { passive: true });
+      }
+    }
+
+    function initPwaAndMobileRoutes() {
+      if (typeof window === "undefined") return;
+      setupMobileAndPwaListeners();
+      if (isMobileViewport() && !mobileVisitCounted) {
+        mobileVisitCounted = true;
+        const prev = Number(safeGetStorage("claritypad.mobileVisitCount") || "0") || 0;
+        safeSetStorage("claritypad.mobileVisitCount", String(prev + 1));
+      }
+      refreshPwaInstallHintVisibility();
+
+      // Apply initial #/f/{id} or #/n/{id} mobile route if present without #space=
+      const curHash = (typeof location !== "undefined" && location && location.hash) ? location.hash : "";
+      const route = parseMobileHashRoute(curHash);
+      if (isMobileViewport()) {
+        if (route.type === "folder") {
+          if (route.folderId === "all") void selectAllNotesView({ openNotesScreen: true, skipHistory: true });
+          else void selectFolder(route.folderId, { openNotesScreen: true, skipHistory: true });
+        } else if (route.type === "note") {
+          void selectNote(route.noteId, { skipHistory: true });
+        }
       }
     }
 
@@ -11440,18 +12404,25 @@
       return true;
     }
 
-    async function selectAllNotesView() {
+    async function selectAllNotesView(opts = {}) {
       flushActiveNoteSave();
       closeAllNoteSwipes();
+      if (isTabletViewport()) tabletFoldersDrawerOpen = false;
       if (!workspaceState.ui) {
         workspaceState.ui = { sidebarOpen: true, sidebarMode: "all-open", sidebarView: "all", mathAlignMode: "left", strictMarkdownMode: true, readingOnly: true, editorLayout: "reader" };
       } else {
         workspaceState.ui.sidebarView = "all";
       }
+      if (isMobileViewport() && (opts.openNotesScreen || (opts.fromUserAction && mobileNavScreen === "folders"))) {
+        navigateMobileScreen("notes", { pushHistory: !opts.skipHistory, folderId: "all", skipSync: true });
+        saveWorkspaceIndex();
+        syncWorkspaceView();
+        return;
+      }
       if (!workspaceState.activeNoteId && workspaceState.notes.length > 0) {
         const newest = workspaceState.notes.slice().sort((a, b) => (b.updatedAt - a.updatedAt))[0];
         if (newest) {
-          await selectNote(newest.id, { preserveAllView: true });
+          await selectNote(newest.id, { preserveAllView: true, skipMobileScreen: Boolean(opts.skipMobileScreen) });
           return;
         }
       }
@@ -11461,7 +12432,7 @@
       syncWorkspaceView();
     }
 
-    async function selectFolder(folderId) {
+    async function selectFolder(folderId, opts = {}) {
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!folder) return;
       flushActiveNoteSave();
@@ -11481,13 +12452,20 @@
         if (typeof onLeavingSharedNote === "function") onLeavingSharedNote(leavingNote.id);
       }
       closeAllNoteSwipes();
-      if (isMobileViewport()) mobileSidebarOpen = false;
+      if (isTabletViewport()) tabletFoldersDrawerOpen = false;
+      const stayInMobileNotes = isMobileViewport() && (opts.openNotesScreen || (opts.fromUserAction && mobileNavScreen === "folders"));
+      if (stayInMobileNotes) {
+        navigateMobileScreen("notes", { pushHistory: !opts.skipHistory, folderId: folder.id, skipSync: true });
+      } else if (isMobileViewport()) {
+        mobileSidebarOpen = false;
+        mobileNavScreen = "note";
+      }
       if (workspaceState.ui) workspaceState.ui.sidebarView = "folder";
       workspaceState.activeFolderId = folder.id;
       if (typeof onSharedFolderSelected === "function") onSharedFolderSelected(folder.id, leavingFolderId);
       const currentActive = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId && n.folderId === folder.id);
       if (currentActive) {
-        await selectNote(currentActive.id);
+        await selectNote(currentActive.id, { skipMobileScreen: stayInMobileNotes, skipHistory: stayInMobileNotes || Boolean(opts.skipHistory) });
         return;
       }
       const folderNotesList = workspaceState.notes
@@ -11498,7 +12476,7 @@
         : folderNotesList;
       const firstNote = visibleFolderNotes[0] || folderNotesList[0] || null;
       if (firstNote) {
-        await selectNote(firstNote.id);
+        await selectNote(firstNote.id, { skipMobileScreen: stayInMobileNotes, skipHistory: stayInMobileNotes || Boolean(opts.skipHistory) });
         return;
       }
       activeSelectionSequence++;
@@ -11725,7 +12703,10 @@
 
       if (shouldSelect) {
         activeSelectionSequence++;
-        if (isMobileViewport()) mobileSidebarOpen = false;
+        if (isMobileViewport()) {
+          mobileSidebarOpen = false;
+          mobileNavScreen = "note";
+        }
         if (!lastClearedNoteId) {
           lastClearedContent = "";
           lastClearedFileName = "";
@@ -11882,7 +12863,14 @@
         onLeavingSharedNote(leavingNote.id);
       }
       closeAllNoteSwipes();
-      if (isMobileViewport()) mobileSidebarOpen = false;
+      if (isMobileViewport() && !(opts && opts.skipMobileScreen)) {
+        navigateMobileScreen("note", {
+          pushHistory: Boolean(opts && opts.fromUserAction && !opts.skipHistory),
+          folderId: note.folderId,
+          noteId: note.id,
+          skipSync: true
+        });
+      }
       if (!lastClearedNoteId) {
         lastClearedContent = "";
         lastClearedFileName = "";
@@ -12742,7 +13730,7 @@
       li.addEventListener("click", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         if (e.detail >= 2) return;
-        selectFolder(folderId);
+        selectFolder(folderId, { fromUserAction: true });
       });
       li.addEventListener("dblclick", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
@@ -12757,7 +13745,7 @@
           startInlineRename("folder", folderId);
         } else if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          selectFolder(folderId);
+          selectFolder(folderId, { fromUserAction: true });
         }
       });
 
@@ -13014,7 +14002,7 @@
           return;
         }
         if (e.detail >= 2) return;
-        selectNote(noteId);
+        selectNote(noteId, { fromUserAction: true });
       });
       li.addEventListener("contextmenu", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("input")) return;
@@ -13036,7 +14024,7 @@
           startInlineRename("note", noteId);
         } else if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          selectNote(noteId);
+          selectNote(noteId, { fromUserAction: true });
         }
       });
 
@@ -15387,16 +16375,19 @@
 
     document.addEventListener("click", () => {
       closeMoreMenu();
+      if (typeof closeMobileStageMoreMenu === "function") closeMobileStageMoreMenu();
     });
     const moreMenuEl = document.getElementById("moreMenu");
     if (moreMenuEl) moreMenuEl.addEventListener("click", e => e.stopPropagation());
+    const mobileMoreMenuEl = document.getElementById("mobileStageMoreMenu");
+    if (mobileMoreMenuEl) mobileMoreMenuEl.addEventListener("click", e => e.stopPropagation());
 
     let activeFileName = "";
 
     function setActiveFileName(name) {
       activeFileName = name || "";
       if (typeof document.title === "string") {
-        document.title = activeFileName ? `${activeFileName} — ClarityPad` : "ClarityPad — The Apple-grade Math & Markdown Notebook for AI Outputs";
+        document.title = activeFileName ? `${activeFileName} — ClarityPad` : "ClarityPad";
       }
     }
 
@@ -28001,9 +28992,12 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           if (listEl) {
             listEl.innerHTML = "";
             const initialNote = (target.notePath && info.notes.find(n => n.path === target.notePath)) || info.notes[0];
-            const showPreviewNote = async (noteItem, btnEl) => {
+            const showPreviewNote = async (noteItem, btnEl, openOpts = {}) => {
               listEl.querySelectorAll(".space-join-note-btn").forEach(b => b.classList.remove("active"));
               if (btnEl) btnEl.classList.add("active");
+              if (openOpts && openOpts.userClick && typeof openJoinPreviewMobileNote === "function") {
+                openJoinPreviewMobileNote(noteItem.title);
+              }
               if (articleEl) articleEl.textContent = "Loading…";
               const text = await githubClient.getBlobText(target.owner, target.repo, noteItem.sha, {
                 path: noteItem.path,
@@ -28018,7 +29012,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               btn.type = "button";
               btn.className = "space-join-note-btn";
               btn.textContent = noteItem.subtitlePath ? `${noteItem.subtitlePath}/${noteItem.title}` : noteItem.title;
-              btn.onclick = () => void showPreviewNote(noteItem, btn);
+              btn.onclick = () => void showPreviewNote(noteItem, btn, { userClick: true });
               li.appendChild(btn);
               listEl.appendChild(li);
               if (initialNote && noteItem.path === initialNote.path) {
@@ -28102,6 +29096,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     function closeJoinPreviewStage() {
       stopWaitingForRequestAccessPoller();
+      if (typeof closeJoinPreviewMobileNote === "function") closeJoinPreviewMobileNote();
       spaceRuntime.joinPreview = null;
       try {
         if (typeof location !== "undefined" && location && String(location.hash || "").startsWith("#space=")) {
@@ -28931,6 +29926,19 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         acceptSelectedSuggestionInModal,
         rejectSelectedSuggestionInModal,
         stepSelectedSuggestionInModal,
+        isMobileViewport,
+        isTabletViewport,
+        parseMobileHashRoute,
+        buildMobileScreenRouteUpdate,
+        shouldShowPwaInstallHint,
+        navigateMobileScreen,
+        openMobileStageMoreMenu: () => toggleMobileStageMoreMenu(true),
+        closeMobileStageMoreMenu,
+        openJoinPreviewMobileNote,
+        closeJoinPreviewMobileNote,
+        dismissPwaInstallHint,
+        refreshPwaInstallHintVisibility,
+        initPwaAndMobileRoutes,
         deviceFlowAuth,
         githubClient,
         spaceSync,
@@ -28963,6 +29971,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       renderPreview();
       refreshStorageEstimate(false);
       if (typeof window !== "undefined") window.__clarityPadReady = true;
+      if (typeof initPwaAndMobileRoutes === "function") initPwaAndMobileRoutes();
       if (typeof initSharedSpaces === "function") void initSharedSpaces();
     }
   </script>

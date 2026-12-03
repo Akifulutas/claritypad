@@ -4179,7 +4179,7 @@ function runAllTests(htmlFilePath) {
     // =========================================================================
     console.log(`\n[Suite 26: Shared Spaces — Parity Fixtures, Inert Gate, Zero Git Jargon, Sync, Suggestions & AI Hand-Off]`);
 
-    function bootSpacesSandbox({ seedLs = {}, mockIdb = null, fetchFn = null, testConfig = null, locationOverrides = {} } = {}) {
+    function bootSpacesSandbox({ seedLs = {}, mockIdb = null, fetchFn = null, testConfig = null, locationOverrides = {}, windowOverrides = {} } = {}) {
       const lsData = { ...seedLs };
       const lsApi = {
         get length() { return Object.keys(lsData).length; },
@@ -4295,8 +4295,12 @@ function runAllTests(htmlFilePath) {
         requestAnimationFrame: (fn) => setTimeout(fn, 0),
         addEventListener: () => {},
         innerWidth: 1280,
-        innerHeight: 800
+        innerHeight: 800,
+        ...windowOverrides
       };
+      if (windowOverrides && windowOverrides.localStorage) {
+        Object.assign(lsApi, windowOverrides.localStorage);
+      }
       if (testConfig) win.__CLARITYPAD_SPACES_TEST_CONFIG__ = testConfig;
       const sb = {
         window: win,
@@ -6181,6 +6185,203 @@ function runAllTests(htmlFilePath) {
     test("UX-4 Join Matrix, Awareness, Unread/Show Changes, Mode Pill Suggesting, Named Conflicts, Right History Drawer, Confirm Sheets & Use with AI",
       joinMatrixOk && hiddenSysPathOk && wdiffOk && historyPureOk && localToolbarCleanOk && joinPreviewHomeOk && sharedToolbarOk && unreadAfterPullOk && unreadClearedOnOpenOk && showChangesToggleOk && switchedSuggestingOk && sameRepoSuggestingOk && sugBannerOk && splitReviewOk && rejectClearedOk && historyPanelOk && namedConflictOk && copyAiWordsOk && promptDetailOk && leaveSheetShownOk && leftCleanZeroRepoDeleteOk,
       `joinM=${joinMatrixOk}, hidSys=${hiddenSysPathOk}, wdiff=${wdiffOk}, histPure=${historyPureOk}, localBar=${localToolbarCleanOk}, joinHome=${joinPreviewHomeOk}, shBar=${sharedToolbarOk}, unread=${unreadAfterPullOk}, clrRead=${unreadClearedOnOpenOk}, showChg=${showChangesToggleOk}, modeSug=${switchedSuggestingOk}, sameRepo=${sameRepoSuggestingOk}, sugBan=${sugBannerOk}, splitRev=${splitReviewOk}, rejClr=${rejectClearedOk}, histPan=${historyPanelOk}, conflict=${namedConflictOk}, aiWords=${copyAiWordsOk}, aiPrompt=${promptDetailOk}, leaveDlg=${leaveSheetShownOk}, leaveOk=${leftCleanZeroRepoDeleteOk}`
+    );
+
+    // 26.13 UX-5 Phone & Tablet Responsive Stack, Routes, PWA Manifest/Install Hint & OG Tags
+    const repoDir = path.dirname(path.resolve(htmlFilePath));
+    const manifestPath = path.join(repoDir, "manifest.webmanifest");
+    const icon192Path = path.join(repoDir, "icons", "icon-192.png");
+    const icon512Path = path.join(repoDir, "icons", "icon-512.png");
+    const ogCardPath = path.join(repoDir, "og-card.png");
+
+    let manifestValid = false;
+    try {
+      const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      manifestValid =
+        m.name === "ClarityPad" &&
+        m.short_name === "ClarityPad" &&
+        m.display === "standalone" &&
+        m.start_url === "." &&
+        Array.isArray(m.icons) &&
+        m.icons.some(ic => ic.src === "icons/icon-192.png" && ic.sizes === "192x192") &&
+        m.icons.some(ic => ic.src === "icons/icon-512.png" && ic.sizes === "512x512");
+    } catch (_) { manifestValid = false; }
+
+    const readPngDims = (p) => {
+      if (!fs.existsSync(p)) return null;
+      const b = fs.readFileSync(p);
+      if (b.length < 24 || b.toString("ascii", 1, 4) !== "PNG") return null;
+      return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+    };
+    const d192 = readPngDims(icon192Path);
+    const d512 = readPngDims(icon512Path);
+    const dOg = readPngDims(ogCardPath);
+    const assetsOk =
+      manifestValid &&
+      d192 && d192.w === 192 && d192.h === 192 &&
+      d512 && d512.w === 512 && d512.h === 512 &&
+      dOg && dOg.w === 1200 && dOg.h === 630;
+
+    const headAndCssOk =
+      html.includes("<title>ClarityPad</title>") &&
+      html.includes('viewport-fit=cover') &&
+      html.includes('property="og:title" content="ClarityPad — shared notes"') &&
+      html.includes('property="og:description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini."') &&
+      html.includes('property="og:image" content="https://akifulutas.github.io/claritypad/og-card.png"') &&
+      html.includes('property="og:url" content="https://akifulutas.github.io/claritypad/"') &&
+      html.includes('name="twitter:card" content="summary_large_image"') &&
+      html.includes('rel="manifest" href="manifest.webmanifest"') &&
+      html.includes('name="apple-mobile-web-app-capable" content="yes"') &&
+      !html.includes("serviceWorker.register") &&
+      html.includes("@media(max-width: 820px)") &&
+      html.includes("@media(min-width: 768px) and (max-width: 1180px)") &&
+      html.includes("env(safe-area-inset-bottom") &&
+      html.includes("min-height: 44px") &&
+      html.includes("font-size: 16px") &&
+      !html.includes("10.5px") &&
+      !html.includes("<select");
+
+    const pushedHistoryRecords = [];
+    const phoneStorage = new Map();
+    const ux5PhoneVm = bootSpacesSandbox({
+      seedLs: { "claritypad.dev.sharedSpaces": "1" },
+      locationOverrides: { hash: "#space=gh:alice/study&request=@bob", href: "https://akifulutas.github.io/claritypad/#space=gh:alice/study&request=@bob" },
+      windowOverrides: {
+        innerWidth: 375,
+        innerHeight: 812,
+        matchMedia: () => ({ matches: false, addEventListener: () => {}, addListener: () => {} }),
+        history: {
+          pushState: (state, title, url) => pushedHistoryRecords.push({ state, url }),
+          replaceState: () => {}
+        },
+        localStorage: {
+          getItem: (k) => (phoneStorage.has(k) ? phoneStorage.get(k) : null),
+          setItem: (k, v) => { phoneStorage.set(k, String(v)); },
+          removeItem: (k) => { phoneStorage.delete(k); }
+        }
+      },
+      fetchFn: async () => ({ ok: true, status: 200, headers: new Map(), json: async () => ({}), text: async () => "" })
+    });
+    const sp5 = ux5PhoneVm.sb.window.__claritySpaces;
+
+    const routesPureOk =
+      sp5.isMobileViewport() === true &&
+      sp5.isTabletViewport() === false &&
+      sp5.parseMobileHashRoute("#/f/fld_abc").type === "folder" &&
+      sp5.parseMobileHashRoute("#/f/fld_abc").folderId === "fld_abc" &&
+      sp5.parseMobileHashRoute("#/n/nte_xyz").type === "note" &&
+      sp5.parseMobileHashRoute("#/n/nte_xyz").noteId === "nte_xyz" &&
+      sp5.parseMobileHashRoute("#space=gh:a/b&request=@x").type === "space" &&
+      sp5.buildMobileScreenRouteUpdate({ screen: "notes", folderId: "fld_1", currentHash: "" }).hash === "#/f/fld_1" &&
+      sp5.buildMobileScreenRouteUpdate({ screen: "note", noteId: "nte_2", currentHash: "" }).hash === "#/n/nte_2" &&
+      sp5.buildMobileScreenRouteUpdate({
+        screen: "notes",
+        folderId: "fld_1",
+        currentHash: "#space=gh:alice/study&request=@bob",
+        currentHref: "https://akifulutas.github.io/claritypad/#space=gh:alice/study&request=@bob"
+      }).preservedSpace === true &&
+      sp5.buildMobileScreenRouteUpdate({
+        screen: "notes",
+        folderId: "fld_1",
+        currentHash: "#space=gh:alice/study&request=@bob",
+        currentHref: "https://akifulutas.github.io/claritypad/#space=gh:alice/study&request=@bob"
+      }).hash === "#space=gh:alice/study&request=@bob";
+
+    const pwaHintPureOk =
+      sp5.shouldShowPwaInstallHint({ isMobile: false, visitCount: 5, isStandalone: false, dismissed: false }) === false &&
+      sp5.shouldShowPwaInstallHint({ isMobile: true, visitCount: 1, isStandalone: false, dismissed: false }) === false &&
+      sp5.shouldShowPwaInstallHint({ isMobile: true, visitCount: 2, isStandalone: false, dismissed: false }) === true &&
+      sp5.shouldShowPwaInstallHint({ isMobile: true, visitCount: 3, isStandalone: true, dismissed: false }) === false &&
+      sp5.shouldShowPwaInstallHint({ isMobile: true, visitCount: 3, isStandalone: false, dismissed: true }) === false &&
+      sp5.shouldShowPwaInstallHint({ isMobile: true, visitCount: 1, isStandalone: false, dismissed: false, hasBeforeInstallPrompt: true }) === true;
+
+    // Seed workspace on phone & test 3-screen stack + 2nd-visit install hint + More menu (Edit/Done, NO Split)
+    const fMob = ux5PhoneVm.sb.createFolder("Mobile Bio", { select: false });
+    const nMob = ux5PhoneVm.sb.createNote(fMob.id, { title: "Synapse", content: "# Synapse\n\nSignal transmission.", select: true });
+    ux5PhoneVm.sb.setActiveFileName("");
+    const defaultTitleOk = ux5PhoneVm.sb.document.title === "ClarityPad";
+    ux5PhoneVm.sb.setActiveFileName("Synapse");
+    const activeTitleOk = ux5PhoneVm.sb.document.title === "Synapse — ClarityPad";
+
+    sp5.initPwaAndMobileRoutes();
+    const visit1HiddenOk = ux5PhoneVm.sb.document.getElementById("pwaInstallHintBanner").hidden === true;
+    // Simulate 2nd mobile visit -> banner shown, then dismissible
+    ux5PhoneVm.sb.localStorage.setItem("claritypad.mobileVisitCount", "2");
+    sp5.refreshPwaInstallHintVisibility();
+    const visit2ShownOk = ux5PhoneVm.sb.document.getElementById("pwaInstallHintBanner").hidden === false;
+    sp5.dismissPwaInstallHint();
+    const pwaDismissedOk = ux5PhoneVm.sb.document.getElementById("pwaInstallHintBanner").hidden === true;
+
+    // Screen 3 -> Screen 2 -> Screen 1 -> select folder -> Screen 2 -> select note -> Screen 3 + #space= preserved in pushState
+    sp5.navigateMobileScreen("notes", { pushHistory: true, folderId: fMob.id });
+    const screenNotesOk =
+      ux5PhoneVm.sb.document.getElementById("appShell").getAttribute("data-mobile-screen") === "notes" &&
+      ux5PhoneVm.sb.document.getElementById("mobileComposeFabBtn").hidden === false &&
+      pushedHistoryRecords.some(r => String(r.url || "").includes("#space=gh:alice/study&request=@bob"));
+    sp5.navigateMobileScreen("folders", { pushHistory: true });
+    const screenFoldersOk =
+      ux5PhoneVm.sb.document.getElementById("appShell").getAttribute("data-mobile-screen") === "folders" &&
+      ux5PhoneVm.sb.document.getElementById("mobileComposeFabBtn").hidden === false;
+    await ux5PhoneVm.sb.selectFolder(fMob.id, { fromUserAction: true });
+    const tapFolderGoesNotesOk =
+      ux5PhoneVm.sb.document.getElementById("appShell").getAttribute("data-mobile-screen") === "notes";
+    await ux5PhoneVm.sb.selectNote(nMob.id, { fromUserAction: true });
+    const tapNoteGoesNoteOk =
+      ux5PhoneVm.sb.document.getElementById("appShell").getAttribute("data-mobile-screen") === "note" &&
+      ux5PhoneVm.sb.document.getElementById("mobileComposeFabBtn").hidden === true &&
+      ux5PhoneVm.sb.document.getElementById("mobileNoteBackLabel").textContent === "Mobile Bio" &&
+      ux5PhoneVm.sb.document.getElementById("mobileEditDoneBtn").hidden === true;
+
+    sp5.openMobileStageMoreMenu();
+    const collectMockText = (el) => {
+      if (!el) return "";
+      const own = `${el.textContent || ""} ${el.innerHTML || ""}`;
+      const ch = Array.isArray(el.children) ? el.children.map(collectMockText).join(" ") : "";
+      return `${own} ${ch}`.trim();
+    };
+    const mobileMenuEl = ux5PhoneVm.sb.document.getElementById("mobileStageMoreMenu");
+    const mobileMenuText = collectMockText(mobileMenuEl);
+    const mobileMenuOk =
+      mobileMenuEl.hidden === false &&
+      mobileMenuEl.children.length >= 4 &&
+      mobileMenuText.includes("Edit") &&
+      mobileMenuText.includes("Find") &&
+      mobileMenuText.includes("Contents") &&
+      !mobileMenuText.includes("Split");
+    ux5PhoneVm.sb.setEditorLayout("split", { persist: false, syncButtons: true });
+    const mobileEditDoneShownOk = ux5PhoneVm.sb.document.getElementById("mobileEditDoneBtn").hidden === false;
+    ux5PhoneVm.sb.setEditorLayout("reader", { persist: false, syncButtons: true });
+    const mobileEditDoneHiddenOk = ux5PhoneVm.sb.document.getElementById("mobileEditDoneBtn").hidden === true;
+
+    // Tablet 900x1024: 2 columns (notes-only) + slide-over Folders drawer toggle & dismiss on folder select
+    const ux5TabletVm = bootSpacesSandbox({
+      windowOverrides: {
+        innerWidth: 900,
+        innerHeight: 1024,
+        matchMedia: () => ({ matches: false, addEventListener: () => {}, addListener: () => {} })
+      }
+    });
+    const spTab = ux5TabletVm.sb.window.__claritySpaces;
+    const tFld = ux5TabletVm.sb.createFolder("Tablet Notes", { select: false });
+    ux5TabletVm.sb.createNote(tFld.id, { title: "Lecture 1", content: "# Lecture 1", select: true });
+    const tabletDefaultOk =
+      spTab.isMobileViewport() === false &&
+      spTab.isTabletViewport() === true &&
+      ux5TabletVm.sb.getSidebarMode() === "notes-only" &&
+      ux5TabletVm.sb.document.getElementById("appShell").getAttribute("data-tablet-folders") === "closed";
+    ux5TabletVm.sb.toggleLibrarySidebar();
+    const tabletDrawerOpenOk =
+      ux5TabletVm.sb.getSidebarMode() === "all-open" &&
+      ux5TabletVm.sb.document.getElementById("appShell").getAttribute("data-tablet-folders") === "open" &&
+      ux5TabletVm.sb.document.getElementById("sidebarBackdrop").hidden === false;
+    await ux5TabletVm.sb.selectFolder(tFld.id);
+    const tabletDrawerClosedOnSelectOk =
+      ux5TabletVm.sb.getSidebarMode() === "notes-only" &&
+      ux5TabletVm.sb.document.getElementById("appShell").getAttribute("data-tablet-folders") === "closed";
+
+    test("UX-5 Phone & Tablet Stack, Hash Routes (#space= safe), 56px Compose/Bottom Sheets, PWA 2nd-Visit Hint, Manifest/Icons & OG Card",
+      assetsOk && headAndCssOk && routesPureOk && pwaHintPureOk && defaultTitleOk && activeTitleOk && visit1HiddenOk && visit2ShownOk && pwaDismissedOk && screenNotesOk && screenFoldersOk && tapFolderGoesNotesOk && tapNoteGoesNoteOk && mobileMenuOk && mobileEditDoneShownOk && mobileEditDoneHiddenOk && tabletDefaultOk && tabletDrawerOpenOk && tabletDrawerClosedOnSelectOk,
+      `assets=${assetsOk}, headCss=${headAndCssOk}, routes=${routesPureOk}, pwaPure=${pwaHintPureOk}, defTitle=${defaultTitleOk}, actTitle=${activeTitleOk}, v1Hide=${visit1HiddenOk}, v2Show=${visit2ShownOk}, pwaDis=${pwaDismissedOk}, scrNotes=${screenNotesOk}, scrFld=${screenFoldersOk}, fldTap=${tapFolderGoesNotesOk}, nteTap=${tapNoteGoesNoteOk}, mMenu=${mobileMenuOk}, mEdit=${mobileEditDoneShownOk}, mDone=${mobileEditDoneHiddenOk}, tabDef=${tabletDefaultOk}, tabOpen=${tabletDrawerOpenOk}, tabClose=${tabletDrawerClosedOnSelectOk}`
     );
 
     console.log(`\n======================================================`);
