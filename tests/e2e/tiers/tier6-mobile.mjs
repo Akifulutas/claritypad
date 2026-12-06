@@ -427,13 +427,19 @@ export function buildTier6Tests() {
               ogStatus: ogRes?.status || 0,
             };
           });
+          const swResStatus = await phoneCtx.page.evaluate(async () => {
+            const res = await fetch('sw.js').catch(() => null);
+            const txt = res && res.ok ? await res.text() : '';
+            return { status: res?.status || 0, bypassesGitHub: txt.includes('api.github.com') && txt.includes('BYPASS_HOSTS') };
+          });
           assert.equal(metaCheck.title, 'ClarityPad', 'Default <title> must be shortened to ClarityPad');
           assert.equal(metaCheck.manifestHref, 'manifest.webmanifest');
           assert.equal(metaCheck.ogTitle, 'ClarityPad — shared notes');
           assert.ok(metaCheck.ogDesc.includes('ChatGPT, Claude and Gemini'));
           assert.ok(metaCheck.ogImg.endsWith('/og-card.png'));
           assert.equal(metaCheck.appleCap, 'yes');
-          assert.equal(metaCheck.swCount, 0, 'Must NOT register a service worker');
+          assert.equal(swResStatus.status, 200, 'NEXT-2: sw.js must be served cleanly');
+          assert.equal(swResStatus.bypassesGitHub, true, 'NEXT-2: sw.js must explicitly bypass api.github.com');
           assert.equal(metaCheck.manifestStatus, 200);
           assert.equal(metaCheck.manifestJson?.display, 'standalone');
           assert.equal(metaCheck.ogStatus, 200);

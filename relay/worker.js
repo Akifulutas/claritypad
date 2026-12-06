@@ -4,6 +4,9 @@
 const DEFAULT_ALLOWED_CLIENT_ID = 'Ov23li6YBCBkquBUgdR1';
 const MAX_BODY_BYTES = 4096;
 const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code';
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 30;
+const ipRateBuckets = new Map();
 
 const ALLOWED_PATHS = new Set([
   '/login/device/code',
@@ -15,10 +18,27 @@ const ALLOWED_KEYS_BY_PATH = {
   '/login/oauth/access_token': new Set(['client_id', 'device_code', 'grant_type']),
 };
 
-function isAllowedOrigin(origin) {
+function isAllowedOrigin(origin, env) {
   if (!origin) return true; // Non-browser clients (curl/native)
-  if (origin === 'https://akifulutas.github.io' || origin === 'null') return true;
+  if (origin === 'https://akifulutas.github.io') return true;
+  if (origin === 'null' && env && env.ALLOW_NULL_ORIGIN === 'true') return true;
   return /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin);
+}
+
+function checkRateLimit(clientKey, nowMs = Date.now()) {
+  const key = clientKey || 'unknown';
+  let bucket = ipRateBuckets.get(key);
+  if (!bucket || nowMs - bucket.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    bucket = { windowStart: nowMs, count: 0 };
+  }
+  bucket.count += 1;
+  ipRateBuckets.set(key, bucket);
+  if (ipRateBuckets.size > 2048) {
+    for (const [k, b] of ipRateBuckets.entries()) {
+      if (nowMs - b.windowStart >= RATE_LIMIT_WINDOW_MS) ipRateBuckets.delete(k);
+    }
+  }
+  return bucket.count <= RATE_LIMIT_MAX_REQUESTS;
 }
 
 function corsHeaders(origin) {
@@ -28,6 +48,8 @@ function corsHeaders(origin) {
     'Access-Control-Allow-Headers': 'Content-Type, Accept',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
   };
 }
 
@@ -156,8 +178,11 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
 
-    if (origin !== null && !isAllowedOrigin(origin)) {
-      return new Response('Forbidden origin', { status: 403 });
+    if (origin !== null && !isAllowedOrigin(origin, env)) {
+      return new Response('Forbidden origin', {
+        status: 403,
+        headers: { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
+      });
     }
 
     if (request.method === 'OPTIONS') {
@@ -170,6 +195,15 @@ export default {
 
     if (!ALLOWED_PATHS.has(url.pathname)) {
       return new Response('Not Found', { status: 404, headers: corsHeaders(origin) });
+    }
+
+    const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'local';
+    if (!checkRateLimit(clientIp)) {
+      const headers = new Headers(corsHeaders(origin));
+      headers.set('Content-Type', 'application/json; charset=utf-8');
+      headers.set('Cache-Control', 'no-store');
+      headers.set('Retry-After', '60');
+      return new Response(JSON.stringify({ error: 'rate_limit_exceeded' }), { status: 429, headers });
     }
 
     const { tooLarge, bytes } = await readBoundedBytes(request, MAX_BODY_BYTES);

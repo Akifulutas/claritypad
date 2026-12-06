@@ -2901,26 +2901,14 @@ struct SpaceUnifiedShareHubButton: View {
 
             Divider().overlay(palette.border)
 
-            HStack(spacing: 8) {
-                if let shareURLString, !shareURLString.isEmpty {
-                    Button {
-                        isHubPresented = false
-                        onCopyLink(shareURLString)
-                    } label: {
-                        Label(l10n[.copyLink], systemImage: "link")
-                    }
-                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
-                }
-
-                Button {
-                    isHubPresented = false
-                    onOpenShareDialog()
-                } label: {
-                    Label(l10n[.createSpace], systemImage: "person.2")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+            Button {
+                isHubPresented = false
+                onOpenShareDialog()
+            } label: {
+                Label(l10n[.createSpace], systemImage: "person.2")
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
         }
         .padding(14)
         .frame(width: 276)

@@ -6232,7 +6232,7 @@ function runAllTests(htmlFilePath) {
       html.includes('name="twitter:card" content="summary_large_image"') &&
       html.includes('rel="manifest" href="manifest.webmanifest"') &&
       html.includes('name="apple-mobile-web-app-capable" content="yes"') &&
-      !html.includes("serviceWorker.register") &&
+      html.includes("serviceWorker.register(\"./sw.js\")") &&
       html.includes("@media(max-width: 820px)") &&
       html.includes("@media(min-width: 768px) and (max-width: 1180px)") &&
       html.includes("env(safe-area-inset-bottom") &&
@@ -6532,6 +6532,35 @@ function runAllTests(htmlFilePath) {
     test("UX-6 Coach Marks (max 1/session), Empty Shared Folder Card, 6-Section Guide, Plain-Language Error Matrix & A11y/Contrast",
       coachPureOk && guideAllLocalesOk && bootEmptyNoGuideOk && s1ShareCoachShownOk && s1PersistedAndCappedOk && emptySharedCardOk && s2SharedCoachShownOk && examPromptOpensOk && errorMatrixPureOk && detailsToggleOk && detailsExpandedOk && removedBannerOk && keepAsLocalWorkedOk && a11yOk,
       `coachPure=${coachPureOk}, guide=${guideAllLocalesOk}, bootNoGuide=${bootEmptyNoGuideOk}, s1Coach=${s1ShareCoachShownOk}, s1Cap=${s1PersistedAndCappedOk}, emptyCard=${emptySharedCardOk}, s2Coach=${s2SharedCoachShownOk}, exam=${examPromptOpensOk}, errPure=${errorMatrixPureOk}, det=${detailsToggleOk}/${detailsExpandedOk}, remBan=${removedBannerOk}, keepLoc=${keepAsLocalWorkedOk}, a11y=${a11yOk}`
+    );
+
+    // NEXT-1 / NEXT-2 / NEXT-4: Relay Security Hardening, Offline PWA sw.js, BroadcastChannel Multi-Tab Sync & CI Workflow
+    const workerSrc = fs.readFileSync(path.join(repoDir, "relay", "worker.js"), "utf8");
+    const swSrc = fs.readFileSync(path.join(repoDir, "sw.js"), "utf8");
+    const ciSrc = fs.readFileSync(path.join(repoDir, ".github", "workflows", "ci.yml"), "utf8");
+    const relayHardenedOk =
+      !workerSrc.includes("origin === 'https://akifulutas.github.io' || origin === 'null'") &&
+      workerSrc.includes("ALLOW_NULL_ORIGIN") &&
+      workerSrc.includes("X-Content-Type-Options") &&
+      workerSrc.includes("Referrer-Policy") &&
+      workerSrc.includes("rate_limit_exceeded") &&
+      workerSrc.includes("status: 429");
+    const swOfflineSafeOk =
+      swSrc.includes("claritypad-shell-v1") &&
+      swSrc.includes("api.github.com") &&
+      swSrc.includes("raw.githubusercontent.com") &&
+      swSrc.includes("avatars.githubusercontent.com") &&
+      swSrc.includes("cdn.jsdelivr.net") &&
+      html.includes("navigator.serviceWorker.register(\"./sw.js\")");
+    const multiTabBroadcastOk =
+      html.includes('new BroadcastChannel("claritypad-workspace-sync")') &&
+      html.includes("notifyOtherTabsWorkspaceUpdated()");
+    const ciWorkflowOk =
+      ciSrc.includes("npm test") &&
+      ciSrc.includes("gitleaks");
+    test("NEXT-1/2/4 Relay Hardening (no default null origin + rate limit), Offline PWA sw.js (GitHub API bypass), BroadcastChannel Multi-Tab Sync & CI",
+      relayHardenedOk && swOfflineSafeOk && multiTabBroadcastOk && ciWorkflowOk,
+      `relay=${relayHardenedOk}, sw=${swOfflineSafeOk}, multiTab=${multiTabBroadcastOk}, ci=${ciWorkflowOk}`
     );
 
     console.log(`\n======================================================`);

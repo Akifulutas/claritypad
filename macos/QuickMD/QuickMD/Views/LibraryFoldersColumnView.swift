@@ -429,9 +429,6 @@ private struct FolderRowView: View {
                 if let onManageSpace {
                     Button(l10n[.shareEllipsis], action: onManageSpace)
                 }
-                if let onCopySpaceLink {
-                    Button(l10n[.copyLink], action: onCopySpaceLink)
-                }
                 if openSuggestionsCount > 0, let onReviewSuggestions {
                     Button(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), action: onReviewSuggestions)
                 }
