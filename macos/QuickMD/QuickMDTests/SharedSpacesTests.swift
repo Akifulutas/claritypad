@@ -4749,21 +4749,26 @@ final class SharedSpacesTests: XCTestCase {
         let suggestionSource = try String(contentsOf: viewsDir.appendingPathComponent("SuggestionReviewView.swift"), encoding: .utf8)
         let shareSource = try String(contentsOf: viewsDir.appendingPathComponent("ShareSpaceSheet.swift"), encoding: .utf8)
 
-        // 1. Stage toolbar order (§4.1 items 1–5) & zero standalone Save Status on shared notes
+        // 1. Unified 1-Control Stage toolbar (NEXT-0: Sync/Mode/People/Share consolidated into single Hub) & zero standalone Save Status on shared notes
         XCTAssertTrue(workspaceSource.contains("if activeSpace == nil {\n                            toolbarSaveStatus\n                        }"))
+        XCTAssertFalse(workspaceSource.contains("SpaceSyncStatusToolbarPill("))
+        XCTAssertFalse(workspaceSource.contains("SpaceToolbarAvatarsPill("))
+        XCTAssertFalse(workspaceSource.contains("SpaceInteractionModeToolbarPill("))
         let toolbarMarkers = [
-            "SpaceSyncStatusToolbarPill(",
-            "SpaceToolbarAvatarsPill(",
-            "SpaceInteractionModeToolbarPill(",
             "LibraryViewModeButton(",
             "shareToolbarButton(for: activeNote)",
         ]
         var cursor = workspaceSource.startIndex
         for marker in toolbarMarkers {
             let found = workspaceSource.range(of: marker, range: cursor..<workspaceSource.endIndex)
-            XCTAssertNotNil(found, "Missing toolbar element '\(marker)' in §4.1 order")
+            XCTAssertNotNil(found, "Missing toolbar element '\(marker)' in unified toolbar order")
             if let found { cursor = found.upperBound }
         }
+        XCTAssertTrue(workspaceSource.contains("SpaceUnifiedShareHubButton("))
+        XCTAssertTrue(shareSource.contains("struct SpaceUnifiedShareHubButton"))
+        // Sidebar account chip must never nest AsyncImage inside AppKit Menu label (causes unclipped full-res avatar)
+        XCTAssertTrue(foldersSource.contains("isAccountPopoverPresented"))
+        XCTAssertTrue(foldersSource.contains(".clipped()\n            .clipShape(Circle())"))
 
         // 2. Column 1 & Column 2 awareness, unread dots, headers & badges (§4.2, §4.3)
         XCTAssertTrue(foldersSource.contains("if unreadCount > 0 {"))

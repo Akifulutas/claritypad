@@ -442,18 +442,6 @@ private struct FolderRowView: View {
                     if let onCopySpaceForAI {
                         Button(l10n[.copyForAI], action: onCopySpaceForAI)
                     }
-                    if !prompts.isEmpty, let onCopyPrompt {
-                        Menu(l10n[.promptsMenu]) {
-                            ForEach(prompts) { prompt in
-                                Button(l10n.spacePromptDisplayName(fileName: prompt.name)) {
-                                    onCopyPrompt(prompt)
-                                }
-                            }
-                        }
-                    }
-                    if let onPasteAIOutput {
-                        Button(l10n[.pasteAIOutputAsNote], action: onPasteAIOutput)
-                    }
                     if let onCopySpaceFolderPath {
                         Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
                     }
@@ -561,6 +549,7 @@ private struct SidebarAccountChipView: View {
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered: Bool = false
+    @State private var isAccountPopoverPresented: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -570,12 +559,8 @@ private struct SidebarAccountChipView: View {
 
             Group {
                 if let account {
-                    Menu {
-                        Text(l10n.signedInAs(account.login))
-                        Divider()
-                        Button(l10n[.manageOnGitHub], action: onManageGitHubAccount)
-                        Divider()
-                        Button(l10n[.signOut], role: .destructive, action: onSignOut)
+                    Button {
+                        isAccountPopoverPresented.toggle()
                     } label: {
                         HStack(spacing: 8) {
                             avatarView(for: account)
@@ -598,8 +583,52 @@ private struct SidebarAccountChipView: View {
                             in: .rect(cornerRadius: 8, style: .continuous)
                         )
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $isAccountPopoverPresented, arrowEdge: .top) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                avatarView(for: account)
+                                Text(l10n.signedInAs(account.login))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(palette.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.top, 2)
+
+                            Divider().overlay(palette.border)
+
+                            Button {
+                                isAccountPopoverPresented = false
+                                onManageGitHubAccount()
+                            } label: {
+                                Label(l10n[.manageOnGitHub], systemImage: "arrow.up.right.square")
+                                    .font(.system(size: 12.5))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 5)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button(role: .destructive) {
+                                isAccountPopoverPresented = false
+                                onSignOut()
+                            } label: {
+                                Label(l10n[.signOut], systemImage: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(palette.destructive)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 5)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .frame(width: 220)
+                        .background(palette.canvas)
+                    }
                     .accessibilityLabel(l10n.signedInAs(account.login))
                     .accessibilityIdentifier("library-account-chip")
                 } else {
@@ -641,13 +670,19 @@ private struct SidebarAccountChipView: View {
         if let url = account.avatarNSURL {
             AsyncImage(url: url) { phase in
                 if case .success(let image) = phase {
-                    image.resizable().scaledToFill()
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 20, height: 20)
+                        .clipped()
                 } else {
                     initialsBadge(account.initials)
                 }
             }
             .frame(width: 20, height: 20)
+            .clipped()
             .clipShape(Circle())
+            .fixedSize()
         } else {
             initialsBadge(account.initials)
         }

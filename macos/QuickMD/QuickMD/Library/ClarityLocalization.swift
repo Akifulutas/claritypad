@@ -1316,11 +1316,11 @@ final class ClarityL10n: ObservableObject {
     func sharedWithPeopleCount(_ count: Int) -> String {
         switch language {
         case .english:
-            return count == 1 ? "Shared with 1 person" : "Shared with \(count) people"
+            return count <= 1 ? "Only you" : "Shared with \(count) people"
         case .turkish:
-            return "\(count) kişiyle paylaşılıyor"
+            return count <= 1 ? "Yalnızca siz" : "\(count) kişiyle paylaşılıyor"
         case .german:
-            return count == 1 ? "Mit 1 Person geteilt" : "Mit \(count) Personen geteilt"
+            return count <= 1 ? "Nur du" : "Mit \(count) Personen geteilt"
         }
     }
 

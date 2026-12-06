@@ -23,6 +23,7 @@ struct LibraryWorkspaceView: View {
     @State private var isFullScreen: Bool = false
     @State private var showCommandPalette: Bool = false
     @State private var showNewFolderPrompt: Bool = false
+    @State private var showNewFolderMenuPopover: Bool = false
     @State private var newFolderDraft: String = ""
     @FocusState private var isNewFolderFieldFocused: Bool
     @State private var isGraphicPreviewActive: Bool = false
@@ -957,63 +958,6 @@ struct LibraryWorkspaceView: View {
                             toolbarSaveStatus
                         }
 
-                        if SharedSpacesFeatureGate.isActive, let space = activeSpace {
-                            let effectiveStatus: SharedSpaceSyncStatus = store.activeSyncingFolderIds.contains(activeNote.folderId) ? .syncing : space.status
-                            SpaceSyncStatusToolbarPill(
-                                status: effectiveStatus,
-                                errorMessage: space.lastErrorMessage,
-                                palette: palette,
-                                onTap: {
-                                    if effectiveStatus == .attention {
-                                        if let existing = store.errorPresentation(forFolderId: activeNote.folderId) {
-                                            store.activeSpaceErrorPresentation = existing
-                                        } else if let errText = space.lastErrorMessage, !errText.isEmpty {
-                                            store.presentSpaceError(
-                                                SharedSpaceError.pushFailedAfterRetries(
-                                                    noteTitle: activeNote.title,
-                                                    technicalDetails: errText
-                                                ),
-                                                forFolderId: activeNote.folderId,
-                                                activeNoteTitleOverride: activeNote.title
-                                            )
-                                        } else {
-                                            attentionAlertFolder = store.index.folders.first(where: { $0.id == activeNote.folderId })
-                                        }
-                                    } else {
-                                        openShareDialog(for: activeNote.folderId)
-                                    }
-                                }
-                            )
-
-                            SpaceToolbarAvatarsPill(
-                                avatars: store.recentEditorAvatars(forFolderId: activeNote.folderId),
-                                palette: palette,
-                                onTap: { openShareDialog(for: activeNote.folderId) }
-                            )
-
-                            SpaceInteractionModeToolbarPill(
-                                mode: store.interactionMode(forFolderId: activeNote.folderId),
-                                canSwitch: store.canSwitchInteractionMode(forFolderId: activeNote.folderId),
-                                isSignedIn: store.isSignedInToGitHub,
-                                palette: palette,
-                                onSelectMode: { nextMode in
-                                    store.setInteractionMode(nextMode, forFolderId: activeNote.folderId)
-                                },
-                                onSignInToSuggest: {
-                                    store.requestSignIn(for: .suggest(noteId: activeNote.id))
-                                }
-                            )
-                            .popover(
-                                isPresented: Binding(
-                                    get: { store.activeCoachMark == .sharedFolderModeAndStatus && store.activeNote != nil },
-                                    set: { if !$0 && store.activeCoachMark == .sharedFolderModeAndStatus { store.dismissActiveCoachMark() } }
-                                ),
-                                arrowEdge: .bottom
-                            ) {
-                                coachMarkPopover(message: l10n[.coachMarkSharedFolderStatus], identifier: "coach-mark-shared-folder")
-                            }
-                        }
-
                         LibraryViewModeButton(
                             layout: store.index.ui.editorLayout,
                             palette: palette,
@@ -1056,30 +1000,62 @@ struct LibraryWorkspaceView: View {
     @ViewBuilder
     private var newFolderToolbarButton: some View {
         if SharedSpacesFeatureGate.isActive {
-            Menu {
-                Button(l10n[.newFolder]) {
-                    promptNewFolder()
-                }
-                Button(l10n[.newSharedFolder]) {
-                    createNewSharedFolder()
-                }
-                Divider()
-                Button(l10n[.joinASpace]) {
-                    activeSpaceSheet = .joinSpacePrompt
-                }
+            Button {
+                showNewFolderMenuPopover.toggle()
             } label: {
                 Image(systemName: "folder.badge.plus")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(palette.textPrimary)
-                    .frame(width: 36, height: 36)
-                    .clarityTahoeCircleGlass(palette: palette)
-                    .contentShape(Circle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showNewFolderMenuPopover, size: 36))
             .help(l10n[.newFolderShortcutHelp])
             .accessibilityLabel(l10n[.newFolder])
+            .accessibilityIdentifier("toolbar-new-folder-button")
+            .popover(isPresented: $showNewFolderMenuPopover, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        showNewFolderMenuPopover = false
+                        promptNewFolder()
+                    } label: {
+                        Label(l10n[.newFolder], systemImage: "folder.badge.plus")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showNewFolderMenuPopover = false
+                        createNewSharedFolder()
+                    } label: {
+                        Label(l10n[.newSharedFolder], systemImage: "folder.badge.person.crop")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().overlay(palette.border)
+
+                    Button {
+                        showNewFolderMenuPopover = false
+                        activeSpaceSheet = .joinSpacePrompt
+                    } label: {
+                        Label(l10n[.joinASpace], systemImage: "link.badge.plus")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(8)
+                .frame(width: 224)
+                .background(palette.canvas)
+            }
             .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
                 newFolderPopover
             }
@@ -1133,33 +1109,111 @@ struct LibraryWorkspaceView: View {
         .accessibilityLabel(l10n[.newNote])
     }
 
+    @ViewBuilder
     private func shareToolbarButton(for note: LibraryNote) -> some View {
-        let isShared = store.sharedSpace(forFolderId: note.folderId) != nil
+        let activeSpace = store.sharedSpace(forFolderId: note.folderId)
         let folderName = store.index.folders.first(where: { $0.id == note.folderId })?.name ?? l10n[.space]
 
-        return Button {
-            activeSpaceSheet = .shareSpace(folderId: note.folderId, tab: .link)
-        } label: {
-            Text(l10n[.createSpace])
-                .font(.system(size: 12.5, weight: .semibold))
-        }
-        .buttonStyle(
-            ClarityToolbarShareButtonStyle(
+        if let space = activeSpace {
+            let effectiveStatus: SharedSpaceSyncStatus = store.activeSyncingFolderIds.contains(note.folderId) ? .syncing : space.status
+            SpaceUnifiedShareHubButton(
+                folderName: folderName,
+                status: effectiveStatus,
+                errorMessage: space.lastErrorMessage,
+                mode: store.interactionMode(forFolderId: note.folderId),
+                canSwitchMode: store.canSwitchInteractionMode(forFolderId: note.folderId),
+                isSignedIn: store.isSignedInToGitHub,
+                avatars: store.recentEditorAvatars(forFolderId: note.folderId),
+                collaboratorsCount: store.collaboratorsCount(forFolderId: note.folderId),
+                shareURLString: "https://akifulutas.github.io/claritypad/#space=gh:\(space.owner)/\(space.repo)",
                 palette: palette,
-                isShared: isShared
+                onSyncNow: {
+                    if effectiveStatus == .attention {
+                        if let existing = store.errorPresentation(forFolderId: note.folderId) {
+                            store.activeSpaceErrorPresentation = existing
+                        } else if let errText = space.lastErrorMessage, !errText.isEmpty {
+                            store.presentSpaceError(
+                                SharedSpaceError.pushFailedAfterRetries(
+                                    noteTitle: note.title,
+                                    technicalDetails: errText
+                                ),
+                                forFolderId: note.folderId,
+                                activeNoteTitleOverride: note.title
+                            )
+                        } else {
+                            attentionAlertFolder = store.index.folders.first(where: { $0.id == note.folderId })
+                        }
+                    } else {
+                        syncSpaceNow(folderId: note.folderId)
+                    }
+                },
+                onSelectMode: { nextMode in
+                    store.setInteractionMode(nextMode, forFolderId: note.folderId)
+                },
+                onSignInToSuggest: {
+                    store.requestSignIn(for: .suggest(noteId: note.id))
+                },
+                onOpenShareDialog: {
+                    openShareDialog(for: note.folderId)
+                },
+                onOpenHistory: {
+                    runAccessibleAnimation(.easeInOut(duration: 0.18)) {
+                        activeVersionHistoryNoteId = note.id
+                    }
+                },
+                onCopyLink: { urlString in
+                    _ = DocumentClipboard.write(plain: urlString, rtf: nil)
+                    showToast(l10n[.linkCopiedWhatsAppToast])
+                }
             )
-        )
-        .help(l10n.shareDialogTitle(for: folderName))
-        .accessibilityLabel(l10n[.createSpace])
-        .accessibilityIdentifier("toolbar-share-button")
-        .popover(
-            isPresented: Binding(
-                get: { store.activeCoachMark == .shareButton },
-                set: { if !$0 && store.activeCoachMark == .shareButton { store.dismissActiveCoachMark() } }
-            ),
-            arrowEdge: .bottom
-        ) {
-            coachMarkPopover(message: l10n[.coachMarkShareButton], identifier: "coach-mark-share-button")
+            .popover(
+                isPresented: Binding(
+                    get: {
+                        (store.activeCoachMark == .shareButton || store.activeCoachMark == .sharedFolderModeAndStatus)
+                            && store.activeNote != nil
+                    },
+                    set: {
+                        if !$0 && (store.activeCoachMark == .shareButton || store.activeCoachMark == .sharedFolderModeAndStatus) {
+                            store.dismissActiveCoachMark()
+                        }
+                    }
+                ),
+                arrowEdge: .bottom
+            ) {
+                coachMarkPopover(
+                    message: store.activeCoachMark == .sharedFolderModeAndStatus
+                        ? l10n[.coachMarkSharedFolderStatus]
+                        : l10n[.coachMarkShareButton],
+                    identifier: store.activeCoachMark == .sharedFolderModeAndStatus
+                        ? "coach-mark-shared-folder"
+                        : "coach-mark-share-button"
+                )
+            }
+        } else {
+            Button {
+                activeSpaceSheet = .shareSpace(folderId: note.folderId, tab: .link)
+            } label: {
+                Text(l10n[.createSpace])
+                    .font(.system(size: 12.5, weight: .semibold))
+            }
+            .buttonStyle(
+                ClarityToolbarShareButtonStyle(
+                    palette: palette,
+                    isShared: false
+                )
+            )
+            .help(l10n.shareDialogTitle(for: folderName))
+            .accessibilityLabel(l10n[.createSpace])
+            .accessibilityIdentifier("toolbar-share-button")
+            .popover(
+                isPresented: Binding(
+                    get: { store.activeCoachMark == .shareButton },
+                    set: { if !$0 && store.activeCoachMark == .shareButton { store.dismissActiveCoachMark() } }
+                ),
+                arrowEdge: .bottom
+            ) {
+                coachMarkPopover(message: l10n[.coachMarkShareButton], identifier: "coach-mark-share-button")
+            }
         }
     }
 
@@ -2461,7 +2515,7 @@ private struct SpaceErrorPresentationBanner: View {
 }
 
 /// §0.2 / §4.1 item 5 toolbar Share button style: filled cerulean on shared notes, outlined on local notes.
-private struct ClarityToolbarShareButtonStyle: ButtonStyle {
+struct ClarityToolbarShareButtonStyle: ButtonStyle {
     let palette: ClarityGlassPalette
     let isShared: Bool
 

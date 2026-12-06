@@ -3023,7 +3023,6 @@
       font-weight: 560;
       padding: 6px 8px;
       border-radius: 10px;
-      display: inline-flex;
       align-items: center;
       gap: 4px;
       max-width: 150px;
@@ -3065,8 +3064,8 @@
 
     /* Phone Navigation Stack (<= 820px portrait or landscape phone) */
     @media(max-width: 820px) {
-      .app-shell { display: block; height: auto; min-height: 100dvh; padding: 0; }
-      .workspace-stage { padding: 0; min-height: 100dvh; }
+      .app-shell { display: block; height: auto; min-height: 100dvh; padding: 0; overflow-x: hidden; }
+      .workspace-stage { padding: 0; min-height: 100dvh; overflow-x: hidden; }
       .stage-floating-header {
         position: sticky;
         top: 0;
@@ -3090,8 +3089,18 @@
       }
       #viewModeBtn,
       #findToggleBtn,
-      #outlineBtn {
+      #outlineBtn,
+      #stageSidebarToggleBtn {
         display: none !important;
+      }
+      #joinPreviewSignInSuggestBtn,
+      #joinPreviewSwitchAccountBtn {
+        background: transparent;
+        border-color: transparent;
+        color: var(--accent-text);
+        box-shadow: none;
+        min-height: 36px;
+        font-weight: 500;
       }
       .mobile-nav-only {
         display: inline-flex;
@@ -4533,6 +4542,71 @@
       border: 1px solid var(--glass-border);
       background: var(--glass-surface);
     }
+    .space-list-item > div:first-child {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+    }
+    .space-list-item > div:first-child > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .space-list-item .backup-meta-line,
+    .share-inline-role-menu .backup-meta-line {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .stage-share-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+      background: #22c55e;
+    }
+    .stage-share-status-dot[data-status="syncing"] {
+      background: #ffffff;
+      opacity: 0.9;
+    }
+    .stage-share-status-dot[data-status="offline"] {
+      background: rgba(255, 255, 255, 0.65);
+    }
+    .stage-share-status-dot[data-status="attention"] {
+      background: #f59e0b;
+    }
+    .shared-hub-popover {
+      position: fixed;
+      top: 52px;
+      right: 14px;
+      z-index: 68;
+      width: min(296px, calc(100vw - 24px));
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface-raised);
+      backdrop-filter: blur(22px) saturate(165%);
+      -webkit-backdrop-filter: blur(22px) saturate(165%);
+      box-shadow: var(--shadow-floating);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .shared-hub-popover[hidden] {
+      display: none !important;
+    }
+    .shared-hub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .shared-hub-divider {
+      height: 1px;
+      background: var(--glass-border);
+      width: 100%;
+    }
     .space-list-item.active {
       border-color: rgba(53, 132, 242, 0.45);
       background: rgba(53, 132, 242, 0.10);
@@ -4874,9 +4948,31 @@
         </div>
 
         <div class="stage-top-right" id="stageTopRightControls" hidden>
-          <button type="button" class="space-sync-dot-btn" id="spaceSyncDot" data-status="synced" data-tooltip="Synced" aria-label="Sync status" onclick="handleSpaceSyncDotClick()" hidden><span class="space-sync-indicator" aria-hidden="true"></span><span id="spaceSyncStatusText">Synced</span></button>
-          <button type="button" class="stage-editor-avatars" id="stageEditorAvatarsBtn" aria-label="People with access" onclick="openShareDialogForActiveNote()" hidden></button>
-          <div class="stage-mode-wrap" id="stageModeWrap" hidden>
+          <span class="status-dot" id="saveDot" title="Auto-saved"></span>
+          <button class="error-pill" id="mathErrorBtn" type="button" onclick="jumpToMathError()" title="Jump to formula syntax error" hidden></button>
+          <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
+          <button type="button" class="tahoe-circle-btn" id="viewModeBtn" onclick="toggleReaderMode()" data-tooltip="Toggle Split View (Cmd+E)" aria-label="Toggle Split View" aria-pressed="false">
+            <svg class="ui-icon" id="viewModeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+          </button>
+          <button type="button" class="tahoe-circle-btn" id="findToggleBtn" onclick="toggleFindBar()" data-tooltip="Find in Note (Cmd+F)" aria-label="Find in preview" aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
+          <button type="button" class="tahoe-circle-btn" id="outlineBtn" onclick="toggleOutline()" data-tooltip="Toggle Contents (Cmd+Shift+O)" aria-label="Toggle Contents" aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="event.stopPropagation(); handleStageShareButtonClick()" hidden><span class="stage-share-status-dot" id="stageShareStatusDot" data-status="synced" aria-hidden="true" hidden></span><span id="stageShareBtnLabel">Share</span><span id="stageShareBtnCaret" aria-hidden="true" hidden>▾</span></button>
+          <button type="button" class="backup-pill primary mobile-nav-only" id="mobileEditDoneBtn" data-i18n="doneBtn" onclick="setEditorLayout('reader', { persist: true, syncButtons: true })" hidden>Done</button>
+          <button type="button" class="tahoe-circle-btn mobile-nav-only" id="mobileStageMoreBtn" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); toggleMobileStageMoreMenu()">⋯</button>
+        </div>
+      </div>
+      <div class="shared-hub-popover" id="sharedHubPopover" role="dialog" aria-label="Shared folder controls" hidden>
+        <div class="shared-hub-row">
+          <button type="button" class="space-sync-dot-btn" id="spaceSyncDot" data-status="synced" data-tooltip="Synced" aria-label="Sync status" onclick="handleSpaceSyncDotClick()"><span class="space-sync-indicator" aria-hidden="true"></span><span id="spaceSyncStatusText">Synced</span></button>
+          <button type="button" class="backup-pill" id="hubHistoryBtn" data-i18n="versionHistory" onclick="closeSharedHubPopover(); openActiveNoteVersionHistory();">Version History</button>
+        </div>
+        <div class="shared-hub-divider"></div>
+        <div class="shared-hub-row">
+          <div class="stage-mode-wrap" id="stageModeWrap">
             <button type="button" class="stage-mode-pill" id="stageModePillBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleStageModeMenu()">
               <span id="stageModeLabel">Editing</span>
               <span id="stageModeCaret" aria-hidden="true">▾</span>
@@ -4892,21 +4988,12 @@
               </button>
             </div>
           </div>
-          <span class="status-dot" id="saveDot" title="Auto-saved"></span>
-          <button class="error-pill" id="mathErrorBtn" type="button" onclick="jumpToMathError()" title="Jump to formula syntax error" hidden></button>
-          <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
-          <button type="button" class="tahoe-circle-btn" id="viewModeBtn" onclick="toggleReaderMode()" data-tooltip="Toggle Split View (Cmd+E)" aria-label="Toggle Split View" aria-pressed="false">
-            <svg class="ui-icon" id="viewModeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-          </button>
-          <button type="button" class="tahoe-circle-btn" id="findToggleBtn" onclick="toggleFindBar()" data-tooltip="Find in Note (Cmd+F)" aria-label="Find in preview" aria-pressed="false">
-            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          </button>
-          <button type="button" class="tahoe-circle-btn" id="outlineBtn" onclick="toggleOutline()" data-tooltip="Toggle Contents (Cmd+Shift+O)" aria-label="Toggle Contents" aria-pressed="false">
-            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
-          </button>
-          <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="openShareDialogForActiveNote()" hidden>Share</button>
-          <button type="button" class="backup-pill primary mobile-nav-only" id="mobileEditDoneBtn" data-i18n="doneBtn" onclick="setEditorLayout('reader', { persist: true, syncButtons: true })" hidden>Done</button>
-          <button type="button" class="tahoe-circle-btn mobile-nav-only" id="mobileStageMoreBtn" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); toggleMobileStageMoreMenu()">⋯</button>
+          <button type="button" class="stage-editor-avatars" id="stageEditorAvatarsBtn" aria-label="People with access" onclick="closeSharedHubPopover(); openShareDialogForActiveNote();" hidden></button>
+        </div>
+        <div class="shared-hub-divider"></div>
+        <div class="shared-hub-row">
+          <button type="button" class="backup-pill" id="hubCopyLinkBtn" data-i18n="copyLink" onclick="closeSharedHubPopover(); copyActiveSharedFolderLink();">Copy link</button>
+          <button type="button" class="backup-pill primary" id="hubOpenShareBtn" data-i18n="share" onclick="closeSharedHubPopover(); openShareDialogForActiveNote();">Share</button>
         </div>
       </div>
       <div class="row-menu mobile-stage-menu" id="mobileStageMoreMenu" role="menu" aria-label="Note actions" hidden></div>
@@ -5664,7 +5751,7 @@
 
         <!-- Add people row (§4.4 & §5.3-A/B) -->
         <div id="peopleInviteRow" class="backup-pill-row" style="margin-bottom:8px;">
-          <input type="text" class="space-text-input" id="peopleInviteInput" style="flex:1;min-width:200px;" placeholder="Add people (GitHub username or e-mail)" data-i18n-placeholder="addPeople" aria-label="Add people" oninput="onShareInviteInputChanged()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInviteSpacePerson();}" />
+          <input type="text" class="space-text-input" id="peopleInviteInput" style="flex:1;min-width:0;" placeholder="Add people (GitHub username or e-mail)" data-i18n-placeholder="addPeople" aria-label="Add people" oninput="onShareInviteInputChanged()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInviteSpacePerson();}" />
           <button type="button" class="backup-pill primary" id="peopleInviteBtn" data-i18n="inviteBtn" onclick="submitInviteSpacePerson()">Invite</button>
         </div>
 
@@ -6994,7 +7081,7 @@
         pasteLink: "Paste link",
         openClipboardInvitePrompt: "Open invite link for '{folder}'?",
         // UX-4 keys (EN)
-        sharedWithOne: "Shared with 1 person",
+        sharedWithOne: "Only you",
         sharedWithN: "Shared with {n} people",
         sharedByMeta: "Shared by @{owner} · {n} {notes} · updated {time}",
         noClarityPadConfigHint: "This folder wasn't created with ClarityPad — you can still read it.",
@@ -7292,7 +7379,7 @@
         pasteLink: "Bağlantıyı yapıştır",
         openClipboardInvitePrompt: "'{folder}' için davet bağlantısı açılsın mı?",
         // UX-4 keys (TR)
-        sharedWithOne: "1 kişiyle paylaşılıyor",
+        sharedWithOne: "Yalnızca siz",
         sharedWithN: "{n} kişiyle paylaşılıyor",
         sharedByMeta: "@{owner} paylaştı · {n} {notes} · {time} güncellendi",
         noClarityPadConfigHint: "Bu klasör ClarityPad ile oluşturulmadı — yine de okuyabilirsin.",
@@ -7590,7 +7677,7 @@
         pasteLink: "Link einfügen",
         openClipboardInvitePrompt: "Einladungslink für ‚{folder}‘ öffnen?",
         // UX-4 keys (DE)
-        sharedWithOne: "Mit 1 Person geteilt",
+        sharedWithOne: "Nur du",
         sharedWithN: "Mit {n} Personen geteilt",
         sharedByMeta: "Geteilt von @{owner} · {n} {notes} · aktualisiert {time}",
         noClarityPadConfigHint: "Dieser Ordner wurde nicht mit ClarityPad erstellt — du kannst ihn trotzdem lesen.",
@@ -27085,16 +27172,85 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       openGithubAuthModal();
     }
 
-      function syncStageShareButton(isSharedNote, isLocalNote) {
+      function closeSharedHubPopover() {
+        const hub = document.getElementById("sharedHubPopover");
+        if (hub) hub.hidden = true;
+        const modeMenu = document.getElementById("stageModeMenu");
+        if (modeMenu) modeMenu.hidden = true;
+        const shareBtn = document.getElementById("stageShareBtn");
+        if (shareBtn) shareBtn.setAttribute("aria-expanded", "false");
+      }
+
+      function handleStageShareButtonClick() {
+        if (!isSharedSpacesEnabled()) return;
+        const activeNote = workspaceState && workspaceState.activeNoteId
+          ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null
+          : null;
+        const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
+        if (folder && folder.sharedSpace) {
+          const hub = document.getElementById("sharedHubPopover");
+          if (!hub) {
+            openShareDialogForActiveNote();
+            return;
+          }
+          const willOpen = hub.hidden;
+          hub.hidden = !willOpen;
+          const shareBtn = document.getElementById("stageShareBtn");
+          if (shareBtn) shareBtn.setAttribute("aria-expanded", String(willOpen));
+          if (willOpen && spaceRuntime.activeCoachMark) dismissCoachMark(true);
+          return;
+        }
+        closeSharedHubPopover();
+        openShareDialogForActiveNote();
+      }
+
+      function openActiveNoteVersionHistory() {
+        if (workspaceState && workspaceState.activeNoteId && typeof openVersionHistoryModal === "function") {
+          openVersionHistoryModal(workspaceState.activeNoteId);
+        }
+      }
+
+      function copyActiveSharedFolderLink() {
+        const activeNote = workspaceState && workspaceState.activeNoteId
+          ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null
+          : null;
+        const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
+        if (!folder || !folder.sharedSpace) return;
+        const url = `https://akifulutas.github.io/claritypad/#space=gh:${folder.sharedSpace.owner}/${folder.sharedSpace.repo}`;
+        if (typeof copyTextToClipboard === "function") {
+          void copyTextToClipboard(url);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          void navigator.clipboard.writeText(url).catch(() => {});
+        }
+        showToast(t("linkCopiedWhatsApp"), 3000);
+      }
+
+      function syncStageShareButton(isSharedNote, isLocalNote, folder = null) {
         const shareBtn = document.getElementById("stageShareBtn");
         if (!shareBtn) return;
         const active = isSharedSpacesEnabled() && (isSharedNote || isLocalNote);
         shareBtn.hidden = !active;
         if (shareBtn.style) shareBtn.style.display = active ? "" : "none";
+        if (!active || !isSharedNote) closeSharedHubPopover();
         if (active) {
           shareBtn.classList.toggle("shared", Boolean(isSharedNote));
-          shareBtn.textContent = t("share");
-          shareBtn.setAttribute("aria-label", t("share"));
+          const dotEl = document.getElementById("stageShareStatusDot");
+          const lblEl = document.getElementById("stageShareBtnLabel");
+          const caretEl = document.getElementById("stageShareBtnCaret");
+          const st = (isSharedNote && folder && folder.sharedSpace && folder.sharedSpace.status) ? folder.sharedSpace.status : "synced";
+          const labelText = t("share");
+          if (dotEl) {
+            dotEl.hidden = !isSharedNote;
+            dotEl.setAttribute("data-status", st);
+          }
+          if (lblEl) {
+            lblEl.textContent = labelText;
+          } else {
+            shareBtn.textContent = labelText;
+          }
+          if (caretEl) caretEl.hidden = !isSharedNote;
+          shareBtn.setAttribute("aria-label", labelText);
+          shareBtn.setAttribute("aria-haspopup", isSharedNote ? "dialog" : "false");
         }
       }
 
@@ -27329,7 +27485,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
         const isSharedNote = Boolean(activeNote && folder);
         const isLocalNote = Boolean(activeNote && !folder);
-        syncStageShareButton(isSharedNote, isLocalNote);
+        syncStageShareButton(isSharedNote, isLocalNote, folder);
         renderStageEditorAvatars(folder, isSharedNote);
         syncStageModePill(folder, isSharedNote);
         const shareBtnEl = document.getElementById("stageShareBtn");
@@ -27489,6 +27645,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     }
 
     function handleSpaceSyncDotClick() {
+      closeSharedHubPopover();
       const activeNote = workspaceState && workspaceState.activeNoteId
         ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
         : null;
@@ -29430,7 +29587,11 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               const btn = document.createElement("button");
               btn.type = "button";
               btn.className = "space-join-note-btn";
-              btn.textContent = noteItem.subtitlePath ? `${noteItem.subtitlePath}/${noteItem.title}` : noteItem.title;
+              const rawTitle = String(noteItem.title || "").replace(/\.md$/i, "");
+              const displayTitle = (/^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(rawTitle) && rawTitle === rawTitle.toLowerCase())
+                ? rawTitle.replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase())
+                : rawTitle;
+              btn.textContent = noteItem.subtitlePath ? `${noteItem.subtitlePath}/${displayTitle}` : displayTitle;
               btn.onclick = () => void showPreviewNote(noteItem, btn, { userClick: true });
               li.appendChild(btn);
               listEl.appendChild(li);
@@ -30137,6 +30298,11 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     function closeTopSharedSpacesModal() {
       if (spaceRuntime.activeCoachMark) {
         dismissCoachMark(true);
+        return true;
+      }
+      const hub = document.getElementById("sharedHubPopover");
+      if (hub && !hub.hidden) {
+        closeSharedHubPopover();
         return true;
       }
       const shareMenu = document.getElementById("shareGeneralAccessMenu");

@@ -1357,6 +1357,13 @@ export class ClarityPadPage {
         return;
       }
     }
-    throw new ContractMissingError('Visible sidebar toggle button not found', '#libraryToggleBtn / #notesSidebarToggleBtn / #stageSidebarToggleBtn');
+    if (await this.isVisible('#mobileNoteBackBtn')) {
+      await this.click('#mobileNoteBackBtn', 'Mobile Note back button (#mobileNoteBackBtn)');
+      if (await this.isVisible('#mobileBackToFoldersBtn')) {
+        await this.click('#mobileBackToFoldersBtn', 'Mobile Folders back button (#mobileBackToFoldersBtn)');
+      }
+      return;
+    }
+    throw new ContractMissingError('Visible sidebar toggle button not found', '#libraryToggleBtn / #notesSidebarToggleBtn / #stageSidebarToggleBtn / #mobileNoteBackBtn');
   }
 }

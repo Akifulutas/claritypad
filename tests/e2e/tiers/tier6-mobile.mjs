@@ -301,16 +301,22 @@ export function buildTier6Tests() {
             const pr = panel?.getBoundingClientRect();
             const br = primary?.getBoundingClientRect();
             const fontPx = inp ? Number.parseFloat(getComputedStyle(inp).fontSize) : 0;
+            const roleHeights = Array.from(document.querySelectorAll('#peopleList .backup-meta-line')).map(el => el.getBoundingClientRect().height);
+            const stageToggleDisplay = getComputedStyle(document.getElementById('stageSidebarToggleBtn')).display;
             return {
               panelWidth: pr?.width || 0,
               panelBottom: pr?.bottom || 0,
               primaryHeight: br?.height || 0,
               inputFontSizePx: fontPx,
+              maxRoleHeight: roleHeights.length ? Math.max(...roleHeights) : 0,
+              stageToggleDisplay,
             };
           });
           assert.ok(bottomSheetMetrics.panelWidth >= 340, `Expected full-width bottom sheet Share modal on mobile, got ${JSON.stringify(bottomSheetMetrics)}`);
           assert.ok(bottomSheetMetrics.inputFontSizePx >= 16, `Expected >= 16px input font to prevent iOS zoom, got ${bottomSheetMetrics.inputFontSizePx}`);
           assert.ok(bottomSheetMetrics.primaryHeight >= 40, `Expected touch-sized Share button height, got ${bottomSheetMetrics.primaryHeight}`);
+          assert.ok(bottomSheetMetrics.maxRoleHeight <= 28, `NEXT-0: Role badge must stay single-line without mid-word wrap, got ${bottomSheetMetrics.maxRoleHeight}px`);
+          assert.equal(bottomSheetMetrics.stageToggleDisplay, 'none', 'NEXT-0: Desktop #stageSidebarToggleBtn must stay hidden on phone');
           await app.assertZeroSelects('Mobile share modal');
           await assertNoHorizontalOverflow(page, 'mobile share modal');
 

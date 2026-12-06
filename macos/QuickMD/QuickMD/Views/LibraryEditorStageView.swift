@@ -158,6 +158,14 @@ struct LibraryEditorStageView: View {
             focusedOccInBlock = nil
             heightCache.removeAll()
             if let newId {
+                parseTask?.cancel()
+                blocks = []
+                textBlockMeta = [:]
+                measured = .empty
+                headings = []
+                onHeadingsChanged([])
+                renderedNoteId = newId
+                contentVersion &+= 1
                 syncEditorBuffer(noteId: newId, text: rawText, forceReload: true)
                 editorHolder.controller.scrollToTopImmediate()
                 scheduleParse(rawText: rawText, noteChanged: true)
@@ -194,6 +202,9 @@ struct LibraryEditorStageView: View {
             heightCache.removeAll()
             scheduleParse(rawText: rawText, noteChanged: false, zoomDebounce: true)
         }
+        .onChange(of: syncScrollEnabled) { newSync in
+            wireEditorCallbacks(activeLayout: layout, syncScroll: newSync)
+        }
         .onChange(of: bodyFontFamily) { _ in
             scheduleParse(rawText: rawText, noteChanged: true)
         }
@@ -201,6 +212,7 @@ struct LibraryEditorStageView: View {
             scheduleParse(rawText: rawText, noteChanged: true)
         }
         .onChange(of: layout) { newLayout in
+            wireEditorCallbacks(activeLayout: newLayout, syncScroll: syncScrollEnabled)
             if newLayout == .split {
                 if let pendingLine = pendingCaretLineOnMount {
                     pendingCaretLineOnMount = nil
@@ -225,6 +237,7 @@ struct LibraryEditorStageView: View {
             }
         }
         .onChange(of: hideFrontmatterInReader) { _ in
+            wireEditorCallbacks(activeLayout: layout, syncScroll: syncScrollEnabled)
             heightCache.removeAll()
             scheduleParse(rawText: rawText, noteChanged: true)
         }
@@ -492,13 +505,15 @@ struct LibraryEditorStageView: View {
 
     // MARK: Editor Sync, SyncTeX & Scroll Bridge
 
-    private func wireEditorCallbacks() {
+    private func wireEditorCallbacks(activeLayout: LibraryEditorLayout? = nil, syncScroll: Bool? = nil) {
+        let resolvedLayout = activeLayout ?? layout
+        let resolvedSyncScroll = syncScroll ?? syncScrollEnabled
         editorHolder.controller.onChange = { [weak controller = editorHolder.controller] in
             guard let controller else { return }
             onTextEdited(controller.text)
         }
         editorHolder.controller.onUserScrollFraction = { fraction in
-            guard syncScrollEnabled, layout == .split else { return }
+            guard resolvedSyncScroll, resolvedLayout == .split else { return }
             isSyncingFromEditor = true
             previewBridge.scrollToFraction?(fraction)
             DispatchQueue.main.async {
@@ -554,6 +569,17 @@ struct LibraryEditorStageView: View {
         parseGeneration &+= 1
         let gen = parseGeneration
         let noteIdSnapshot = note?.id ?? ""
+        if rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            renderedNoteId = noteIdSnapshot
+            renderedFontScale = fontScale
+            contentVersion &+= 1
+            blocks = []
+            textBlockMeta = [:]
+            measured = .empty
+            headings = []
+            onHeadingsChanged([])
+            return
+        }
         let themeSnapshot = effectiveTheme
         let scaleSnapshot = CGFloat(fontScale)
         let widthSnapshot = BlockLayout.Document.parseWidth(

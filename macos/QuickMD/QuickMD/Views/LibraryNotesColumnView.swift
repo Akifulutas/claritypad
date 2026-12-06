@@ -560,18 +560,6 @@ private struct NoteCardRowView: View {
                     if let onCopyNoteForAI {
                         Button(l10n[.copyForAI], action: onCopyNoteForAI)
                     }
-                    if !prompts.isEmpty, let onCopyPrompt {
-                        Menu(l10n[.promptsMenu]) {
-                            ForEach(prompts) { prompt in
-                                Button(l10n.spacePromptDisplayName(fileName: prompt.name)) {
-                                    onCopyPrompt(prompt)
-                                }
-                            }
-                        }
-                    }
-                    if let onPasteAIOutput {
-                        Button(l10n[.pasteAIOutputAsNote], action: onPasteAIOutput)
-                    }
                 }
 
                 Menu(l10n[.sendCopy]) {

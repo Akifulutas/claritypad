@@ -2729,3 +2729,222 @@ struct PromptTemplateSheet: View {
         .background(palette.canvas)
     }
 }
+
+// MARK: - Unified 1-Control Shared Folder Toolbar Hub (NEXT-0)
+
+struct SpaceUnifiedShareHubButton: View {
+    let folderName: String
+    let status: SharedSpaceSyncStatus
+    var errorMessage: String? = nil
+    let mode: SpaceInteractionMode
+    let canSwitchMode: Bool
+    let isSignedIn: Bool
+    let avatars: [SpaceEditorAvatar]
+    let collaboratorsCount: Int
+    let shareURLString: String?
+    let palette: ClarityGlassPalette
+    let onSyncNow: () -> Void
+    let onSelectMode: (SpaceInteractionMode) -> Void
+    let onSignInToSuggest: () -> Void
+    let onOpenShareDialog: () -> Void
+    let onOpenHistory: () -> Void
+    let onCopyLink: (String) -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @State private var isHubPresented: Bool = false
+
+    private var statusDotColor: Color {
+        switch status {
+        case .synced: return Color(hex: "#22C55E")
+        case .syncing: return Color.white
+        case .offline: return Color.white.opacity(0.65)
+        case .attention: return Color(hex: "#F59E0B")
+        }
+    }
+
+    private var statusLabel: String {
+        l10n.spaceSyncStatusLabel(rawKey: status.rawValue)
+    }
+
+    private var buttonLabelText: String {
+        l10n[.createSpace]
+    }
+
+    var body: some View {
+        Button {
+            isHubPresented.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                if status == .syncing {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                } else {
+                    Circle()
+                        .fill(statusDotColor)
+                        .frame(width: 7, height: 7)
+                }
+                Text(buttonLabelText)
+                    .font(.system(size: 12.5, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .opacity(0.85)
+            }
+        }
+        .buttonStyle(
+            ClarityToolbarShareButtonStyle(
+                palette: palette,
+                isShared: true
+            )
+        )
+        .help("\(folderName) · \(statusLabel)")
+        .accessibilityLabel("\(buttonLabelText), \(statusLabel)")
+        .accessibilityIdentifier("toolbar-share-button")
+        .popover(isPresented: $isHubPresented, arrowEdge: .bottom) {
+            hubPopoverContent
+        }
+    }
+
+    private var hubPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(status == .syncing ? palette.accent : statusDotColor)
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(statusLabel)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(status == .attention ? Color.orange : palette.textPrimary)
+                    Text(l10n.sharedWithPeopleCount(max(1, collaboratorsCount)))
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    isHubPresented = false
+                    onSyncNow()
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 28))
+                .help(l10n[.syncNow])
+                .accessibilityLabel(l10n[.syncNow])
+
+                Button {
+                    isHubPresented = false
+                    onOpenHistory()
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 28))
+                .help(l10n[.versionHistory])
+                .accessibilityLabel(l10n[.versionHistory])
+            }
+
+            if status == .attention, let errorMessage, !errorMessage.isEmpty {
+                Text(SharedSpaceError.sanitizeUserFacingDetail(errorMessage, fallback: statusLabel))
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider().overlay(palette.border)
+
+            if canSwitchMode {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        modeSegmentButton(
+                            title: l10n[.modeEditing],
+                            icon: "pencil",
+                            selected: mode == .editing
+                        ) {
+                            onSelectMode(.editing)
+                        }
+                        modeSegmentButton(
+                            title: l10n[.modeSuggesting],
+                            icon: "text.badge.plus",
+                            selected: mode == .suggesting
+                        ) {
+                            onSelectMode(.suggesting)
+                        }
+                    }
+                    .accessibilityIdentifier("toolbar-mode-pill")
+                    Text(mode == .suggesting ? l10n[.contributorEditBarText] : statusLabel)
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if mode == .viewing && !isSignedIn {
+                Button {
+                    isHubPresented = false
+                    onSignInToSuggest()
+                } label: {
+                    Label(l10n[.signInToSuggest], systemImage: "person.badge.plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+                .accessibilityIdentifier("toolbar-mode-pill")
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: mode == .suggesting ? "text.badge.plus" : "eye")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.accentText)
+                    Text(mode == .suggesting ? l10n[.modeSuggesting] : l10n[.modeViewing])
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.textPrimary)
+                }
+                .accessibilityIdentifier("toolbar-mode-pill")
+            }
+
+            Divider().overlay(palette.border)
+
+            HStack(spacing: 8) {
+                if let shareURLString, !shareURLString.isEmpty {
+                    Button {
+                        isHubPresented = false
+                        onCopyLink(shareURLString)
+                    } label: {
+                        Label(l10n[.copyLink], systemImage: "link")
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+                }
+
+                Button {
+                    isHubPresented = false
+                    onOpenShareDialog()
+                } label: {
+                    Label(l10n[.createSpace], systemImage: "person.2")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+            }
+        }
+        .padding(14)
+        .frame(width: 276)
+        .background(palette.canvas)
+        .accessibilityIdentifier("shared-folder-hub-popover")
+    }
+
+    private func modeSegmentButton(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .foregroundStyle(selected ? palette.accentText : palette.textSecondary)
+            .background(selected ? palette.accentSurface : palette.glassPanel, in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(selected ? palette.accentBorder : palette.border, lineWidth: 0.75)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}

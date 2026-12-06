@@ -614,6 +614,8 @@ export function buildTier5Tests() {
 
             // Trigger pull with no remote changes -> expect 304 Not Modified via If-None-Match (ignore CORS OPTIONS 204)
             const reqBefore = gh.getRequestCount();
+            await app.click('#stageShareBtn', 'Open unified shared folder hub');
+            await waitForVisible(app, '#sharedHubPopover', 'Unified shared folder hub popover');
             await app.click('#spaceSyncDot', 'Sync dot trigger');
             const refReqs = await waitUntil(() => {
               const found = gh.getRequests(r => r.seq > reqBefore && r.method === 'GET' && r.pathname.includes('/git/ref/heads/'));
@@ -631,6 +633,10 @@ export function buildTier5Tests() {
               authorLogin: 'bob',
             });
 
+            if (await page.evaluate(() => Boolean(document.getElementById('sharedHubPopover')?.hidden))) {
+              await app.click('#stageShareBtn', 'Re-open unified shared folder hub');
+              await waitForVisible(app, '#sharedHubPopover', 'Unified shared folder hub popover');
+            }
             await app.click('#spaceSyncDot', 'Sync dot pull remote changes');
             await app.page.waitFor(() => {
               return (document.getElementById('noteList')?.textContent || '').includes('Axon Potentials');
@@ -2695,11 +2701,13 @@ export function buildTier5Tests() {
               const modeTxt = document.getElementById('stageModeLabel')?.textContent?.trim() || '';
               const saveDotDisplay = getComputedStyle(document.getElementById('saveDot')).display;
               const notesMeta = document.getElementById('notesSharedMetaBtn')?.textContent?.trim() || '';
-              return { ids, statusTxt, avatarCount, modeTxt, saveDotDisplay, notesMeta };
+              const mobileBackDisplay = getComputedStyle(document.getElementById('mobileBackToFoldersBtn')).display;
+              return { ids, statusTxt, avatarCount, modeTxt, saveDotDisplay, notesMeta, mobileBackDisplay };
             });
-            assert.ok(stageHeader.ids.indexOf('spaceSyncDot') < stageHeader.ids.indexOf('stageEditorAvatarsBtn'));
-            assert.ok(stageHeader.ids.indexOf('stageEditorAvatarsBtn') < stageHeader.ids.indexOf('stageModeWrap'));
-            assert.ok(stageHeader.ids.indexOf('stageModeWrap') < stageHeader.ids.indexOf('viewModeBtn'));
+            assert.equal(stageHeader.mobileBackDisplay, 'none', 'NEXT-0: #mobileBackToFoldersBtn must stay hidden on desktop');
+            assert.equal(stageHeader.ids.includes('spaceSyncDot'), false, 'NEXT-0: Sync dot consolidated inside #sharedHubPopover');
+            assert.equal(stageHeader.ids.includes('stageEditorAvatarsBtn'), false, 'NEXT-0: Avatars consolidated inside #sharedHubPopover');
+            assert.equal(stageHeader.ids.includes('stageModeWrap'), false, 'NEXT-0: Mode pill consolidated inside #sharedHubPopover');
             assert.ok(stageHeader.ids.indexOf('outlineBtn') < stageHeader.ids.indexOf('stageShareBtn'));
             assert.match(stageHeader.statusTxt, /^synced$/i);
             assert.ok(stageHeader.avatarCount >= 1, 'Expected collaborator avatars on shared note');
@@ -2717,12 +2725,15 @@ export function buildTier5Tests() {
             await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
             await waitForHidden(app, '#shareSpaceBackdrop', 'Share dialog closed before switching mode', 6000);
 
-            // 3. Switch Mode pill to Suggesting -> Editor proposes via SAME-REPO branch + PR (0 /forks requests!) -> "Suggested · waiting" pill
+            // 3. Open unified #sharedHubPopover -> Switch Mode pill to Suggesting -> Editor proposes via SAME-REPO branch + PR (0 /forks requests!) -> "Suggested · waiting" pill
+            await app.click('#stageShareBtn', 'Open unified shared folder hub');
+            await waitForVisible(app, '#sharedHubPopover', 'Unified shared folder hub popover');
             await app.click('#stageModePillBtn', 'Stage mode pill');
             await waitForVisible(app, '#stageModeMenu', 'Stage mode popover menu');
             await app.click('#stageModeOptSuggesting', 'Switch Editor to Suggesting mode');
             const switchedModeTxt = await page.evaluate(() => document.getElementById('stageModeLabel')?.textContent?.trim() || '');
             assert.match(switchedModeTxt, /^suggesting$/i);
+            await app.click('#stageShareBtn', 'Close unified shared folder hub');
 
             await app.typeInEditor('\n\nBob suggests verifying starling forces.', { atEnd: true });
             await waitForVisible(app, '#spaceContributorBar', 'Suggestion bar appears in Editor Suggesting mode', 6000);
@@ -3108,6 +3119,8 @@ export function buildTier5Tests() {
               }
               return false;
             });
+            await app.click('#stageShareBtn', 'Open unified shared folder hub');
+            await waitForVisible(app, '#sharedHubPopover', 'Unified shared folder hub popover');
             await app.click('#spaceSyncDot', 'Trigger sync on folder where Bob lost access');
             await waitForVisible(app, '#spaceErrorBanner[data-error-kind="lost_access"]', 'Lost access plain banner', 8000);
             const lostInfo = await page.evaluate(() => ({
