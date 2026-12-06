@@ -197,6 +197,22 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
             || path.hasPrefix(SharedSpacesConstants.metadataPrefix)
     }
 
+    /// Validates an in-note relative image path (`assets/<safe-name>.<ext>`), rejecting traversal (`..`),
+    /// leading slashes, URL schemes, and non-image extensions.
+    static func isSafeAssetPath(_ path: String) -> Bool {
+        guard !path.isEmpty,
+              !path.hasPrefix("/"),
+              !path.contains(".."),
+              !path.contains("\\"),
+              !path.contains(":") else {
+            return false
+        }
+        return path.range(
+            of: #"^assets/[A-Za-z0-9._-]+\.(png|jpe?g|webp|gif)$"#,
+            options: [.regularExpression]
+        ) != nil
+    }
+
     init(
         id: String,
         folderId: String,

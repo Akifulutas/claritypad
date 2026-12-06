@@ -84,6 +84,9 @@ final class KeychainSpaceTokenStore: SharedSpaceTokenStore, @unchecked Sendable 
     }
 
     private func read(account: String) -> Data? {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return nil
+        }
         var query = baseQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -189,6 +192,10 @@ final class DeviceFlowAuth: @unchecked Sendable {
     }
 
     // MARK: - Local Credential Access
+
+    var usesPersistentKeychain: Bool {
+        tokenStore is KeychainSpaceTokenStore
+    }
 
     func currentToken() -> String? {
         tokenStore.loadToken()

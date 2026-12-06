@@ -24,6 +24,12 @@ enum NoteTextUtilities {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Short 8-character lowercase SHA-256 hex prefix for binary asset filenames.
+    static func shortContentHash(_ data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        return digest.prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Generates sortable unique workspace identifiers (e.g. `fld_...` / `nte_...`).
     static func generateID(prefix: String) -> String {
         let millis = UInt64(Date().timeIntervalSince1970 * 1000)
@@ -65,10 +71,26 @@ enum NoteTextUtilities {
         return collapseWhitespace(slice)
     }
 
-    /// Combines note title and excerpt into lowercase `searchText`.
+    /// Normalizes text for Turkish (`İ/ı/ş/Ş/ğ/Ğ/ü/Ü/ö/Ö/ç/Ç`), German (`ä/ö/ü/ß` -> `a/o/u/ss`),
+    /// and general diacritic-insensitive library search filtering.
+    static func foldSearchText(_ text: String) -> String {
+        guard !text.isEmpty else { return "" }
+        let mapped = text
+            .replacingOccurrences(of: "İ", with: "i")
+            .replacingOccurrences(of: "I\u{0307}", with: "i")
+            .replacingOccurrences(of: "ı", with: "i")
+            .replacingOccurrences(of: "ß", with: "ss")
+            .replacingOccurrences(of: "ẞ", with: "ss")
+        return mapped.folding(
+            options: [.caseInsensitive, .diacriticInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+    }
+
+    /// Combines note title and excerpt into folded lowercase `searchText`.
     static func buildSearchText(title: String, content: String) -> String {
         let excerpt = extractSearchExcerpt(content)
-        return (title + "\n" + excerpt).lowercased()
+        return foldSearchText(title + "\n" + excerpt)
     }
 
     /// Extracts summary lines using a bounded 16 KB prefix on multi-megabyte documents

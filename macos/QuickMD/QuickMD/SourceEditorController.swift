@@ -30,9 +30,48 @@ final class SourceTextView: NSTextView {
     var editorUndoManager: UndoManager?
     /// Called once the view is in a window (a deferred `focus()`).
     var onMoveToWindow: (() -> Void)?
+    /// Handles pasted clipboard image data (`png`), returning a relative asset path (`assets/...`).
+    var onPasteImage: ((Data, String) -> String?)?
+    /// Inserts Markdown cleanly through the owning controller's undo-aware pipeline.
+    var onInsertPastedText: ((String) -> Void)?
     /// True while text from a pasteboard is being inserted (paste, Services,
     /// a drop) — the CR-normalising re-insert names its undo step after it.
     private(set) var isReadingPasteboard = false
+
+    override func paste(_ sender: Any?) {
+        let pb = NSPasteboard.general
+        if isEditable,
+           pb.string(forType: .string) == nil,
+           let handler = onPasteImage,
+           let pngData = Self.extractClipboardPNGData(from: pb) {
+            guard pngData.count <= LibraryStore.maxPastedImageBytes else {
+                return
+            }
+            if let relPath = handler(pngData, "png"), !relPath.isEmpty {
+                let markdown = "![image](\(relPath))"
+                if let onInsertPastedText {
+                    onInsertPastedText(markdown)
+                } else {
+                    insertText(markdown, replacementRange: selectedRange())
+                }
+            }
+            return
+        }
+        super.paste(sender)
+    }
+
+    private static func extractClipboardPNGData(from pb: NSPasteboard) -> Data? {
+        if let pngData = pb.data(forType: .png), !pngData.isEmpty {
+            return pngData
+        }
+        if let tiffData = pb.data(forType: .tiff),
+           let bitmap = NSBitmapImageRep(data: tiffData),
+           let pngData = bitmap.representation(using: .png, properties: [:]),
+           !pngData.isEmpty {
+            return pngData
+        }
+        return nil
+    }
 
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         isReadingPasteboard = true
@@ -166,6 +205,12 @@ final class SourceEditorController: NSObject, NSTextViewDelegate, NSTextStorageD
     var onFindBarHeightChange: ((CGFloat) -> Void)?
     /// Scroll fraction (0...1) updated on user-initiated clip scroll without firing during programmatic sync.
     var onUserScrollFraction: ((Double) -> Void)?
+    /// Handles pasted binary images (`(data, ext) -> relativeAssetPath?`), forwarded to `SourceTextView`.
+    var onPasteImage: ((Data, String) -> String?)? {
+        didSet {
+            textView.onPasteImage = onPasteImage
+        }
+    }
 
     /// The editor's OWN undo stack, handed to the text view through
     /// `undoManager(for:)`. Never `window.undoManager`: that one belongs to
@@ -307,6 +352,9 @@ final class SourceEditorController: NSObject, NSTextViewDelegate, NSTextStorageD
         super.init()
         textView.editorUndoManager = undoManager
         textView.onMoveToWindow = { [weak self] in self?.focusIfRequested() }
+        textView.onInsertPastedText = { [weak self] markdown in
+            self?.insertSnippet(markdown)
+        }
         textStorage.delegate = self
         configureTextView()
     }

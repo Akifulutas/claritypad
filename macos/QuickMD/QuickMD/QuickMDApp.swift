@@ -26,7 +26,7 @@ struct QuickMDApp: App {
                     LibraryStore.shared.handleIncomingURL(url)
                 }
         }
-        .handlesExternalEvents(matching: Set(["space", "claritypad", "claritypad2"]))
+        .handlesExternalEvents(matching: Set(["open", "space", "claritypad", "claritypad2"]))
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
         .commands {

@@ -1,0 +1,1278 @@
+</head>
+
+<body>
+  <!-- ========================================================================
+       APP SHELL: 3-COLUMN MACOS TAHOE HARMONY SIDEBAR + EDGE-TO-TOP STAGE
+       ======================================================================== -->
+  <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleLibrarySidebar(false)" hidden></div>
+  <div class="app-shell" id="appShell">
+    <aside class="library-sidebar" id="librarySidebar" aria-label="Library" hidden>
+      <!-- Column 1: Smoky Frosted Folders Rail -->
+      <section class="sidebar-folders-pane" aria-label="Folders">
+        <div class="sidebar-col-header folders-col-header">
+          <button type="button" id="settingsBtn" class="tahoe-circle-btn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <span class="mobile-large-title mobile-nav-only" id="mobileFoldersLargeTitle" data-i18n="folders">Folders</span>
+          <div class="folders-col-actions">
+            <button type="button" id="newFolderBtn" class="tahoe-circle-btn" data-tooltip="New Folder (Shift+Cmd+N)" aria-label="New Folder" hidden>
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+            </button>
+            <button type="button" id="libraryToggleBtn" class="tahoe-circle-btn toggle-btn active" aria-pressed="true" aria-controls="librarySidebar" onclick="toggleLibrarySidebar()" data-tooltip="Hide Sidebar (Cmd+\)" aria-label="Toggle Sidebar" hidden>
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sidebar-scroll">
+          <button type="button" class="sidebar-row all-notes-row" id="allNotesBtn" data-folder-filter="all" onclick="selectAllNotesView({ fromUserAction: true })">
+            <svg class="ui-icon sidebar-row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span class="sidebar-row-label" data-i18n="allNotes">All Notes</span>
+            <span class="sidebar-row-count" id="allNotesCountLabel">0</span>
+          </button>
+          <div class="folders-section-label" data-i18n="folders">Folders</div>
+          <div class="sidebar-inline-create" id="newFolderInlineRow" hidden>
+            <input type="text" class="modal-field-input sidebar-inline-input" id="newFolderInput" placeholder="New folder name..." aria-label="New folder name" />
+          </div>
+          <ul class="sidebar-list" id="folderList" role="list"></ul>
+          <div id="sharedFoldersSection" hidden>
+            <div class="folders-section-label shared-section-label" id="sharedFoldersHeading" data-i18n="sharedSection">Shared</div>
+            <ul class="sidebar-list" id="sharedPendingInvitationsList" role="list" hidden></ul>
+            <ul class="sidebar-list" id="sharedFolderList" role="list"></ul>
+          </div>
+        </div>
+        <div class="sidebar-account-footer" id="sidebarAccountFooter" hidden>
+          <button type="button" class="sidebar-account-signin-btn" id="sidebarAccountSignInBtn" onclick="openGithubAuthModal()">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span data-i18n="signIn">Sign in</span>
+          </button>
+          <button type="button" class="sidebar-account-chip" id="sidebarAccountChipBtn" aria-haspopup="menu" aria-label="Account menu" onclick="event.stopPropagation(); openSidebarAccountMenu(this)" hidden>
+            <img class="sidebar-account-avatar" id="sidebarAccountAvatar" alt="" hidden />
+            <span class="sidebar-account-initials" id="sidebarAccountInitials" aria-hidden="true"></span>
+            <span class="sidebar-account-handle" id="sidebarAccountHandle"></span>
+            <span class="sidebar-account-more" aria-hidden="true">⋯</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="sidebar-col-divider" aria-hidden="true"></div>
+
+      <!-- Column 2: Notes List Rail -->
+      <section class="sidebar-notes-pane" aria-label="Notes">
+        <div class="sidebar-col-header notes-col-header">
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileBackToFoldersBtn" onclick="navigateMobileScreen('folders', { pushHistory: true })" aria-label="Back to Folders">
+            <span aria-hidden="true">‹</span>
+            <span data-i18n="folders">Folders</span>
+          </button>
+          <button type="button" id="notesSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar()" data-tooltip="Hide Notes List (Cmd+\)" aria-label="Toggle Notes Sidebar" hidden>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <div class="notes-col-heading-wrap">
+            <span class="chrome-notes-title" id="sidebarNotesHeading">All Notes</span>
+            <span class="chrome-notes-count" id="noteCountLabel">0 notes</span>
+            <button type="button" class="notes-shared-sub-btn" id="notesSharedMetaBtn" onclick="openShareSpaceModal(workspaceState.activeFolderId)" hidden>Sharing details</button>
+          </div>
+          <div class="notes-col-actions">
+            <button type="button" id="headerImportBtn" class="tahoe-circle-btn" onclick="triggerDirectFileImport(getActiveTargetFolderId())" data-tooltip="Import .md (Cmd+O)" aria-label="Import .md">
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+            <button type="button" id="headerAddContentBtn" class="tahoe-circle-btn" onclick="createNewNoteDirectly()" data-tooltip="New Note — first line names it" aria-label="New Note">
+              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sidebar-search-wrap">
+          <div class="sidebar-search-box">
+            <svg class="ui-icon sidebar-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" class="sidebar-search-input" id="librarySearchInput" placeholder="Search notes…" data-i18n-placeholder="searchNotes" aria-label="Search notes" />
+            <button type="button" class="sidebar-search-clear" id="librarySearchClearBtn" aria-label="Clear search" title="Clear search" hidden>✕</button>
+          </div>
+          <div class="library-filter-chips" id="libraryFilterChips" role="group" aria-label="Filter notes" hidden>
+            <button type="button" class="library-filter-chip active" id="filterChipAll" data-filter="all" data-i18n="filterAll" aria-pressed="true" onclick="setLibraryNoteFilter('all')">All</button>
+            <button type="button" class="library-filter-chip" id="filterChipUnread" data-filter="unread" data-i18n="filterUnread" aria-pressed="false" onclick="setLibraryNoteFilter('unread')">Unread</button>
+            <button type="button" class="library-filter-chip" id="filterChipConflicts" data-filter="conflicts" data-i18n="filterConflicts" aria-pressed="false" onclick="setLibraryNoteFilter('conflicts')">Conflicts</button>
+          </div>
+        </div>
+        <div class="sidebar-scroll" id="noteListScroll">
+          <ul class="sidebar-list" id="noteList" role="list"></ul>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Column 3: Edge-to-Top Reader / Editor Stage + Floating Liquid Glass Chrome -->
+    <div class="workspace-stage" id="workspaceStage">
+      <div class="stage-floating-header" id="stageFloatingHeader">
+        <div class="stage-top-left" id="stageTopLeftControls" hidden>
+          <button type="button" id="stageSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar(true)" data-tooltip="Show Sidebar (Cmd+\)" aria-label="Show Sidebar">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileNoteBackBtn" onclick="navigateMobileScreen('notes', { pushHistory: true })" aria-label="Back to Notes">
+            <span aria-hidden="true">‹</span>
+            <span id="mobileNoteBackLabel">Notes</span>
+          </button>
+        </div>
+
+        <div class="stage-top-right" id="stageTopRightControls" hidden>
+          <span class="status-dot" id="saveDot" title="Auto-saved"></span>
+          <button class="error-pill" id="mathErrorBtn" type="button" onclick="jumpToMathError()" title="Jump to formula syntax error" hidden></button>
+          <span class="status-dot" id="mathStatusDot" onclick="jumpToMathError()" title="All formulas compiled cleanly"></span>
+          <button type="button" class="tahoe-circle-btn" id="viewModeBtn" onclick="toggleReaderMode()" data-tooltip="Toggle Split View (Cmd+E)" aria-label="Toggle Split View" aria-pressed="false">
+            <svg class="ui-icon" id="viewModeIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+          </button>
+          <button type="button" class="tahoe-circle-btn" id="findToggleBtn" onclick="toggleFindBar()" data-tooltip="Find in Note (Cmd+F)" aria-label="Find in preview" aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
+          <button type="button" class="tahoe-circle-btn" id="outlineBtn" onclick="toggleOutline()" data-tooltip="Toggle Contents (Cmd+Shift+O)" aria-label="Toggle Contents" aria-pressed="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="event.stopPropagation(); handleStageShareButtonClick()" hidden><span class="stage-share-status-dot" id="stageShareStatusDot" data-status="synced" aria-hidden="true" hidden></span><span id="stageShareBtnLabel">Share</span><span id="stageShareBtnCaret" aria-hidden="true" hidden>▾</span></button>
+          <button type="button" class="backup-pill primary mobile-nav-only" id="mobileEditDoneBtn" data-i18n="doneBtn" onclick="setEditorLayout('reader', { persist: true, syncButtons: true })" hidden>Done</button>
+          <button type="button" class="tahoe-circle-btn mobile-nav-only" id="mobileStageMoreBtn" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); toggleMobileStageMoreMenu()">⋯</button>
+        </div>
+      </div>
+      <div class="shared-hub-popover" id="sharedHubPopover" role="dialog" aria-label="Shared folder controls" hidden>
+        <div class="shared-hub-row">
+          <button type="button" class="space-sync-dot-btn" id="spaceSyncDot" data-status="synced" data-tooltip="Synced" aria-label="Sync status" onclick="handleSpaceSyncDotClick()"><span class="space-sync-indicator" aria-hidden="true"></span><span id="spaceSyncStatusText">Synced</span></button>
+          <button type="button" class="backup-pill" id="hubHistoryBtn" data-i18n="versionHistory" onclick="closeSharedHubPopover(); openActiveNoteVersionHistory();">Version History</button>
+        </div>
+        <div class="shared-hub-divider"></div>
+        <div class="shared-hub-row">
+          <div class="stage-mode-wrap" id="stageModeWrap">
+            <button type="button" class="stage-mode-pill" id="stageModePillBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleStageModeMenu()">
+              <span id="stageModeLabel">Editing</span>
+              <span id="stageModeCaret" aria-hidden="true">▾</span>
+            </button>
+            <div class="stage-mode-menu" id="stageModeMenu" role="menu" hidden>
+              <button type="button" class="share-general-access-option" id="stageModeOptEditing" role="menuitemradio" aria-checked="true" onclick="chooseSharedFolderMode('editing')">
+                <strong data-i18n="editing">Editing</strong>
+                <span class="backup-meta-line" data-i18n="editingModeHint">Your edits save and sync to everyone.</span>
+              </button>
+              <button type="button" class="share-general-access-option" id="stageModeOptSuggesting" role="menuitemradio" aria-checked="false" onclick="chooseSharedFolderMode('suggesting')">
+                <strong data-i18n="suggesting">Suggesting</strong>
+                <span class="backup-meta-line" data-i18n="suggestingModeHint">Your edits are sent as suggestions for review.</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" class="stage-editor-avatars" id="stageEditorAvatarsBtn" aria-label="People with access" onclick="closeSharedHubPopover(); openShareDialogForActiveNote();" hidden></button>
+        </div>
+        <div class="shared-hub-divider"></div>
+        <div class="shared-hub-row">
+          <button type="button" class="backup-pill primary" id="hubOpenShareBtn" style="flex:1;" data-i18n="share" onclick="closeSharedHubPopover(); openShareDialogForActiveNote();">Share</button>
+        </div>
+      </div>
+      <div class="row-menu mobile-stage-menu" id="mobileStageMoreMenu" role="menu" aria-label="Note actions" hidden></div>
+      <div class="space-coach-popover" id="spaceCoachMarkPopover" role="dialog" aria-live="polite" hidden>
+        <div id="spaceCoachMarkText"></div>
+        <div class="space-coach-actions">
+          <button type="button" class="backup-pill primary" id="spaceCoachMarkGotItBtn" data-i18n="gotItBtn" onclick="dismissCoachMark(true)">Got it</button>
+          <button type="button" class="shared-invite-mini-btn" id="spaceCoachMarkCloseBtn" aria-label="Close" onclick="dismissCoachMark(true)">✕</button>
+        </div>
+      </div>
+      <div class="space-stage-error-host" id="spaceStageErrorHost" hidden>
+        <div class="space-banner warning" id="spaceErrorBanner" role="alert" hidden>
+          <div style="flex:1 1 220px;min-width:0;">
+            <span id="spaceErrorMessage"></span>
+            <pre class="space-error-details-box" id="spaceErrorDetailsBox" hidden></pre>
+          </div>
+          <div class="space-banner-actions">
+            <button type="button" class="backup-pill primary" id="spaceErrorActionBtn" onclick="performActiveSpaceErrorBannerAction()" hidden>Try again</button>
+            <button type="button" class="backup-pill" id="spaceErrorDetailsBtn" data-i18n="showDetailsBtn" onclick="toggleSpaceErrorDetails()" hidden>Show details</button>
+            <button type="button" class="shared-invite-mini-btn" id="spaceErrorDismissBtn" aria-label="Dismiss" onclick="dismissActiveSpaceErrorBanner()">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="empty-state workspace-empty-state" id="workspaceEmptyState" hidden>
+        <button type="button" class="tahoe-circle-btn" id="emptySettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings" style="position:absolute;top:11px;right:14px;z-index:46;">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <img id="emptyStateIcon" class="empty-state-icon" src="Minimal%20Fraction%20Document%20Icon.png" width="44" height="44" alt="" onerror="this.onerror=null;this.src='favicon.svg';" />
+        <h2 class="empty-state-title">ClarityPad</h2>
+        <div class="empty-state-actions">
+          <button type="button" class="btn-primary" id="emptyAddContentBtn" data-i18n="addContent" onclick="createNewNoteDirectly()">Add content</button>
+          <button type="button" id="emptyImportBtn" data-i18n="importMd" onclick="triggerDirectFileImport()">Import .md</button>
+        </div>
+      </section>
+
+      <section class="empty-state folder-empty-state" id="folderEmptyState" hidden>
+        <h2 class="empty-state-title" id="folderEmptyStateTitle" data-i18n="noNoteSelected">No note selected</h2>
+        <div class="empty-state-actions" id="folderLocalEmptyActions">
+          <button type="button" class="btn-primary" id="folderNewNoteBtn" data-i18n="newNote" onclick="createNewNoteDirectly()">New Note</button>
+          <button type="button" id="folderImportBtn" data-i18n="importMd" onclick="triggerDirectFileImport(getActiveTargetFolderId())">Import .md</button>
+        </div>
+        <div class="shared-folder-empty-card" id="sharedFolderEmptyCard" hidden>
+          <h2 class="shared-empty-title" id="sharedEmptyCardTitle" data-i18n="emptySharedFolderTitle">This shared folder has no notes yet</h2>
+          <div class="shared-empty-btn-row">
+            <button type="button" class="btn-primary" id="sharedEmptyWriteBtn" data-i18n="writeANoteBtn" onclick="createNewNoteDirectly(getActiveTargetFolderId())">Write a note</button>
+            <button type="button" class="backup-pill" id="sharedEmptyImportBtn" data-i18n="importFilesBtn" onclick="triggerDirectFileImport(getActiveTargetFolderId())">Import files</button>
+            <button type="button" class="backup-pill" id="sharedEmptyPasteAiBtn" data-i18n="pasteAiAnswerBtn" onclick="openPasteAiModal(getActiveTargetFolderId())">Paste AI answer</button>
+          </div>
+          <div class="shared-empty-links">
+            <button type="button" class="shared-empty-link-btn" id="sharedEmptyInviteLink" data-i18n="invitePeopleLink" onclick="openShareSpaceModal(getActiveTargetFolderId())">Invite people</button>
+            <button type="button" class="shared-empty-link-btn" id="sharedEmptyExamPromptLink" data-i18n="turnOldExamLink" onclick="openExamPromptDetailForFolder(getActiveTargetFolderId())">Turn an old exam into notes →</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="space-join-stage" id="spaceJoinPreviewStage" hidden>
+        <div class="space-join-card">
+          <div class="join-mobile-note-bar mobile-nav-only" id="joinPreviewMobileNoteBar" hidden>
+            <button type="button" class="mobile-nav-back-btn" id="joinPreviewBackToNotesBtn" onclick="closeJoinPreviewMobileNote()">
+              <span aria-hidden="true">‹</span>
+              <span id="joinPreviewBackLabel">Notes</span>
+            </button>
+          </div>
+          <div class="space-join-header">
+            <div>
+              <h2 class="space-join-title" id="joinPreviewTitle" data-i18n="sharedFolder">Shared folder</h2>
+              <p class="space-join-meta" id="joinPreviewMeta"></p>
+            </div>
+            <div class="space-banner-actions">
+              <button type="button" class="backup-pill primary" id="joinPreviewAddBtn" data-i18n="addToMyNotes" onclick="confirmJoinPreviewSpace(false)" hidden>Add to my notes</button>
+              <button type="button" class="backup-pill primary" id="joinPreviewAcceptInviteBtn" data-i18n="joinFolder" onclick="confirmJoinPreviewSpace(true)" hidden>Join folder</button>
+              <button type="button" class="backup-pill" id="joinPreviewDeclineInviteBtn" data-i18n="decline" onclick="declineJoinPreviewInvitation()" hidden>Decline</button>
+              <button type="button" class="backup-pill primary" id="joinPreviewRequestAccessBtn" data-i18n="requestAccess" onclick="submitJoinPreviewRequestAccess()" hidden>Request access</button>
+              <button type="button" class="backup-pill primary" id="joinPreviewSignInBtn" data-i18n="continueGitHub" onclick="signInAndRefreshJoinPreview()" hidden>Continue with GitHub</button>
+              <button type="button" class="backup-pill" id="joinPreviewSignInSuggestBtn" data-i18n="signInToSuggestLink" onclick="signInAndRefreshJoinPreview()" hidden>Sign in to suggest changes</button>
+              <button type="button" class="backup-pill" id="joinPreviewSwitchAccountBtn" data-i18n="signInAnotherAccount" onclick="signInWithAnotherAccountFromPreview()" hidden>Sign in with another account</button>
+              <a href="#" class="backup-pill" id="joinPreviewOpenMacBtn" data-i18n="openInClarityPadMacApp" style="text-decoration:none;" hidden>Open in ClarityPad Mac app</a>
+              <button type="button" class="backup-pill" id="joinPreviewCloseBtn" data-i18n="closeBtn" onclick="closeJoinPreviewStage()">Close</button>
+            </div>
+          </div>
+          <p class="backup-meta-line" id="joinPreviewSuggestingBadge" hidden></p>
+          <p class="backup-meta-line" id="joinPreviewNoConfigHint" data-i18n="noClarityPadConfigHint" hidden></p>
+          <div class="space-info-box" id="joinPreviewPrivateHint" hidden>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <img class="space-avatar" id="joinPreviewOwnerAvatar" alt="" hidden />
+              <span id="joinPreviewPrivateHintText"></span>
+              <button type="button" class="backup-pill" id="joinPreviewCopyHandleBtn" onclick="copyCurrentGithubHandle()" hidden>Copy</button>
+            </div>
+            <p class="backup-meta-line" id="joinPreviewWaitingNote" style="margin-top:6px;" hidden></p>
+          </div>
+          <div class="space-info-box" id="joinPreviewStatusText" hidden></div>
+          <div class="space-join-layout" id="joinPreviewContentWrap" hidden>
+            <ul class="space-join-note-list" id="joinPreviewNoteList" role="list"></ul>
+            <article class="space-join-preview-body preview" id="joinPreviewArticle"></article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Compact Floating Search Capsule (macOS SearchBar.swift parity) -->
+      <div class="find-bar" id="findBar">
+        <svg class="ui-icon find-bar-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="findInput" placeholder="Find in note…" data-i18n-placeholder="findInNote" aria-label="Find in preview" />
+        <span class="find-count" id="findCount" hidden>0/0</span>
+        <button type="button" id="findPrevBtn" onclick="stepFindMatch(-1)" title="Previous match (Shift+Enter)" aria-label="Previous match" hidden>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button type="button" id="findNextBtn" onclick="stepFindMatch(1)" title="Next match (Enter)" aria-label="Next match" hidden>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button type="button" id="findCloseBtn" onclick="toggleFindBar(false)" title="Close (Esc)" aria-label="Close find">✕</button>
+      </div>
+
+      <!-- ========================================================================
+           CORE READER-FIRST / SPLIT STAGE
+           ======================================================================== -->
+      <main class="wrap reading-only" id="wrap">
+        <!-- Left Pane: Raw Markdown Editor -->
+        <section class="pane input-pane">
+          <textarea id="input" spellcheck="false" aria-label="Markdown editor" placeholder="Write Markdown, LaTeX math, Mermaid diagrams, or drop a .md file here..."></textarea>
+        </section>
+
+        <!-- Right Pane: Rendered Preview + Right Contents Drawer -->
+        <section class="pane preview-pane">
+          <div class="preview-container" id="previewContainer">
+            <div class="reading-progress" id="readingProgress"></div>
+            <div class="space-note-banners" id="spaceNoteBanners" hidden>
+              <div class="space-fm-chips" id="spaceFrontmatterChips" hidden></div>
+              <div class="space-last-edited-line" id="spaceLastEditedLine" hidden></div>
+              <div class="space-banner info" id="spaceChangedSinceBanner" hidden>
+                <span id="spaceChangedSinceText"></span>
+                <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceShowChangesBtn" data-i18n="showChanges" onclick="toggleShowSharedChanges()">Show changes</button>
+                  <button type="button" class="shared-invite-mini-btn" id="spaceDismissChangedBtn" aria-label="Dismiss" onclick="dismissChangedSinceBanner()">✕</button>
+                </div>
+              </div>
+              <div class="space-banner info" id="spaceSuggestionsWaitingBanner" hidden>
+                <span id="spaceSuggestionsWaitingText"></span>
+                <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceBannerReviewBtn" data-i18n="review" onclick="openSuggestionsForActiveFolder()">Review</button>
+                  <button type="button" class="shared-invite-mini-btn" id="spaceDismissSugBannerBtn" aria-label="Dismiss" onclick="dismissSuggestionsWaitingBanner()">✕</button>
+                </div>
+              </div>
+              <div class="space-banner warning" id="spaceConflictBanner" hidden>
+                <span id="spaceConflictBannerText" data-i18n="twoVersionsCompare">Two versions — compare</span>
+                <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceConflictCompareBtn" data-i18n="compareVersions" onclick="openSpaceConflictCompare()">Compare</button>
+                </div>
+              </div>
+              <div class="space-banner info" id="spaceContributorBar" hidden>
+                <span data-i18n="contributorChangeBar">Your change will be sent as a suggestion to the editors.</span>
+                <div class="space-banner-actions">
+                  <input type="text" class="space-inline-input" id="spaceSuggestionMsgInput" placeholder="Short note about your change…" aria-label="Suggestion message" />
+                  <button type="button" class="backup-pill primary" id="spaceSendSuggestionBtn" data-i18n="sendSuggestion" onclick="sendActiveNoteSuggestion()">Send suggestion</button>
+                  <button type="button" class="backup-pill" id="spaceExportSuggestionBtn" data-i18n="exportSuggestionFile" onclick="exportActiveNoteSuggestionFile()">Export suggestion file</button>
+                </div>
+              </div>
+              <div class="space-banner info" id="spaceReaderEditHint" hidden>
+                <span data-i18n="readerLocalOnlyHint">Saved locally only — keep in your own folder or send a suggestion file.</span>
+                <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceReaderSignInSuggestBtn" data-i18n="signIn" onclick="signInToSuggestActiveNote()">Sign in</button>
+                  <button type="button" class="backup-pill" id="spaceSaveOwnCopyBtn" data-i18n="saveAsOwnNote" onclick="saveReaderEditAsOwnNote()">Save as own note</button>
+                  <button type="button" class="backup-pill" id="spaceReaderExportSuggestionBtn" data-i18n="exportSuggestionFile" onclick="exportActiveNoteSuggestionFile()">Suggestion file for someone without an account</button>
+                </div>
+              </div>
+              <div class="space-banner warning" id="spaceExternalChangesBar" hidden>
+                <span id="spaceExternalChangesText"></span>
+                <div class="space-banner-actions">
+                  <button type="button" class="backup-pill primary" id="spaceReviewExternalBtn" data-i18n="reviewAndSend" onclick="openExternalChangesModal()">Review &amp; send</button>
+                </div>
+              </div>
+            </div>
+            <div class="preview-shell" id="previewShell">
+              <article id="preview" class="preview"></article>
+            </div>
+            <aside class="outline-drawer" id="outlineDrawer" aria-label="Document Contents">
+              <div class="outline-header">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
+                <span class="outline-header-title" data-i18n="contents">Contents</span>
+                <span class="outline-count" id="outlineCount">0</span>
+              </div>
+              <nav class="outline-list" id="outlineList"></nav>
+            </aside>
+            <button class="back-to-top" id="backToTopBtn" onclick="scrollToPreviewTop()" title="Back to top">↑ Top</button>
+          </div>
+        </section>
+      </main>
+    </div>
+    <button type="button" class="mobile-compose-fab" id="mobileComposeFabBtn" onclick="createNewNoteDirectly(getActiveTargetFolderId())" aria-label="New Note" hidden>
+      <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+    </button>
+    <div class="pwa-install-banner" id="pwaInstallHintBanner" role="region" aria-label="Install ClarityPad" hidden>
+      <div class="pwa-install-copy">
+        <strong id="pwaInstallTitle" data-i18n="pwaInstallTitle">Add ClarityPad to your Home Screen</strong>
+        <span class="backup-meta-line" id="pwaInstallSubtext" data-i18n="pwaInstallIosHint">Tap Share ↗ then "Add to Home Screen".</span>
+      </div>
+      <div class="pwa-install-actions">
+        <button type="button" class="backup-pill primary" id="pwaInstallActionBtn" data-i18n="installBtn" onclick="triggerPwaInstallPrompt()" hidden>Install</button>
+        <button type="button" class="tahoe-circle-btn" id="pwaInstallDismissBtn" aria-label="Close" onclick="dismissPwaInstallHint()">✕</button>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="fileInput" accept=".md,.markdown,.mkd,.txt,text/markdown,text/plain" aria-label="Import Markdown files" multiple hidden />
+  <input type="file" id="folderInput" webkitdirectory directory aria-label="Import folder" multiple hidden />
+  <input type="file" id="backupZipInput" accept=".zip,application/zip" aria-label="Restore ZIP backup" hidden />
+
+  <!-- Row Action Menu & Move Note Popover (Zero native dropdown elements) -->
+  <div class="row-menu" id="rowActionMenu" role="menu" aria-label="Note actions" hidden></div>
+  <div class="row-menu" id="folderActionMenu" role="menu" aria-label="Folder actions" hidden></div>
+  <div class="move-note-popover" id="moveNotePopover" role="dialog" aria-label="Move note to folder" hidden></div>
+
+  <!-- Drag & Drop Overlay -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-card">
+      <h2>Drop Markdown Files</h2>
+      <p>Import <code>.md</code>, <code>.markdown</code>, or <code>.txt</code> locally into ClarityPad.</p>
+    </div>
+  </div>
+
+  <!-- Delayed Glass Tooltip (3000ms hover delay on top circle buttons) -->
+  <div class="delayed-tooltip" id="delayedTooltip" role="tooltip" hidden></div>
+
+  <!-- Fullscreen Diagram / Image Zoom Modal -->
+  <div class="diagram-modal-backdrop" id="diagramModal" onclick="closeDiagramModal()">
+    <div class="diagram-modal-bar" onclick="event.stopPropagation()">
+      <span class="diagram-modal-title" id="diagramModalTitle">Diagram Preview</span>
+      <div class="diagram-modal-controls">
+        <button onclick="zoomDiagram(-0.2)">−</button>
+        <button onclick="resetDiagramTransform()" id="diagramZoomLabel">100%</button>
+        <button onclick="zoomDiagram(0.2)">+</button>
+        <button onclick="closeDiagramModal()">✕ Close</button>
+      </div>
+    </div>
+    <div class="diagram-modal-stage" id="diagramModalStage" onclick="event.stopPropagation()">
+      <div class="diagram-modal-content" id="diagramModalContent"></div>
+    </div>
+  </div>
+
+  <!-- 5-Second Undo Toast (Confirmation State) -->
+  <div class="undo-toast" id="undoToast">
+    <span id="undoToastMessage">Note cleared.</span>
+    <button class="undo-btn" id="undoBtnAction" onclick="handleUndo()" hidden style="display: none;">Undo (5s)</button>
+  </div>
+
+  <!-- Bulk Import Progress Bar -->
+  <div class="import-progress-bar" id="importProgressBar" role="status" aria-live="polite" hidden>
+    <div class="import-progress-head">
+      <span class="import-progress-label" id="importProgressText">Importing 0 / 0</span>
+      <button type="button" class="import-cancel-btn" id="importCancelBtn" onclick="cancelActiveImport()">Cancel</button>
+    </div>
+    <div class="import-progress-track" aria-hidden="true">
+      <div class="import-progress-fill" id="importProgressFill"></div>
+    </div>
+  </div>
+
+  <!-- Settings Liquid Glass Modal (Appearance, Typography, Language, Reader & Math, Exports, Storage) -->
+  <div class="backup-backdrop settings-backdrop" id="settingsBackdrop" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" onclick="closeSettingsModal()">
+    <div class="backup-panel settings-panel" id="settingsModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="settingsModalTitle" data-i18n="settingsTitle">Settings</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="settingsCloseBtn" onclick="closeSettingsModal()" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="backup-body">
+        <!-- Appearance, Typography & Language -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="appearanceTypography">Appearance &amp; Typography</div>
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="theme">Theme</span>
+              <span class="settings-row-desc" data-i18n="themeDesc">Follow OS appearance automatically or choose Light / Dark.</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsThemeAutoBtn" data-i18n="auto" onclick="setThemePreference('auto')">Auto</button>
+              <button type="button" class="backup-pill" id="settingsThemeLightBtn" data-i18n="light" onclick="setThemePreference('light')">Light</button>
+              <button type="button" class="backup-pill" id="settingsThemeDarkBtn" data-i18n="dark" onclick="setThemePreference('dark')">Dark</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="zoom">Typography Zoom</span>
+              <span class="settings-row-desc" data-i18n="zoomDesc">Smoothly scale reader &amp; editor text (Cmd+= / Cmd+- / Cmd+0).</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsZoomOutBtn" onclick="adjustDocZoom(-0.08)" aria-label="Zoom out">−</button>
+              <span class="settings-zoom-value" id="settingsZoomLabel">100%</span>
+              <button type="button" class="backup-pill" id="settingsZoomInBtn" onclick="adjustDocZoom(0.08)" aria-label="Zoom in">+</button>
+              <button type="button" class="backup-pill" id="settingsZoomResetBtn" data-i18n="reset" onclick="resetDocZoom()">Reset</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="readerFont">Reader Font</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsFontSystemBtn" data-i18n="system" onclick="setDocFontFamily('system')">System</button>
+              <button type="button" class="backup-pill" id="settingsFontSerifBtn" data-i18n="serif" onclick="setDocFontFamily('serif')">Serif</button>
+              <button type="button" class="backup-pill" id="settingsFontMonoBtn" data-i18n="mono" onclick="setDocFontFamily('mono')">Mono</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="language">Language</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsLangEnBtn" onclick="setAppLanguage('en')">English</button>
+              <button type="button" class="backup-pill" id="settingsLangTrBtn" onclick="setAppLanguage('tr')">Türkçe</button>
+              <button type="button" class="backup-pill" id="settingsLangDeBtn" onclick="setAppLanguage('de')">Deutsch</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Reader & Math -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="readerMath">Reader &amp; Math</div>
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="syncScroll">Sync Scroll</span>
+              <span class="settings-row-desc" data-i18n="syncScrollDesc">Synchronize scrolling between Markdown editor and rendered preview.</span>
+            </div>
+            <button id="syncScroll" type="button" class="backup-pill active" aria-pressed="true" onclick="toggleSyncScroll()" aria-label="Toggle Sync Scroll">
+              <span data-i18n="syncScroll">Sync Scroll</span>
+              <span class="menu-value" id="syncScrollValue">On</span>
+            </button>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="mathAlign">Display Math Alignment</span>
+              <span class="settings-row-desc" data-i18n="mathAlignDesc">Choose Left or Centered alignment for block equations.</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsMathAlignLeftBtn" data-i18n="left" onclick="setMathAlignMode('left')">Left</button>
+              <button type="button" class="backup-pill" id="settingsMathAlignCenterBtn" data-i18n="centered" onclick="setMathAlignMode('center')">Centered</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Export & Note Actions -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="exportActions">Export &amp; Note Actions</div>
+          <div class="backup-pill-row" id="settingsExportActions">
+            <button type="button" class="backup-pill" data-note-action="true" onclick="downloadMarkdown()" aria-label="Download Markdown (.md)">.md</button>
+            <button type="button" class="backup-pill" data-note-action="true" onclick="downloadTex()" aria-label="Download LaTeX (.tex)">.tex</button>
+            <button type="button" class="backup-pill" data-note-action="true" onclick="downloadHtml()" aria-label="Download Standalone HTML">.html</button>
+            <button type="button" class="backup-pill" data-note-action="true" onclick="printDocument()" aria-label="Print / PDF">PDF</button>
+            <button type="button" class="backup-pill" data-note-action="true" onclick="copyCleanMarkdown()" aria-label="Copy Clean GFM Markdown">Copy MD</button>
+            <button type="button" class="backup-pill" data-note-action="true" onclick="copyPreviewHtml()" aria-label="Copy Preview HTML">Copy HTML</button>
+            <button type="button" class="backup-pill danger" data-note-action="true" id="settingsClearNoteBtn" data-i18n="clearNote" onclick="clearNote(); closeSettingsModal();">Clear Note</button>
+          </div>
+        </div>
+
+        <!-- Local Library & Backup -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="libraryBackup">Library &amp; Backup</div>
+          <div class="backup-pill-row">
+            <button id="importFolderMenuBtn" type="button" class="backup-pill" data-i18n="importFolder" onclick="closeSettingsModal(); triggerFolderImport();">Import Folder (Subfolders)</button>
+            <button id="storageInfoBtn" type="button" class="backup-pill" onclick="refreshStorageEstimate(true)">
+              <span data-i18n="storage">Storage:</span>
+              <span id="storageEstimateValue">Local</span>
+            </button>
+            <button id="backupMenuBtn" type="button" class="backup-pill primary" onclick="closeSettingsModal(); openBackupPanel();">
+              <span data-i18n="backupRestore">Backup &amp; Restore…</span>
+              <span id="backupMenuStatusValue">Off</span>
+            </button>
+            <a href="https://github.com/Akifulutas/claritypad/tree/main/macos" target="_blank" rel="noopener noreferrer" class="backup-pill" id="settingsMacAppLink" style="text-decoration:none;">
+              <span data-i18n="macAppOption">Native macOS App (GitHub)</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Contextual Shared Spaces Account Row (hidden when gate is inactive) -->
+        <div class="backup-section" id="settingsGitHubSection" hidden>
+          <div class="backup-section-title" data-i18n="githubAccount">GitHub Account</div>
+          <div class="settings-row" id="settingsGitHubRow">
+            <div class="settings-row-meta">
+              <span class="settings-row-title" data-i18n="githubAccount">GitHub Account</span>
+              <span class="settings-row-desc" id="settingsGitHubStatus" data-i18n="notSignedIn">Not signed in</span>
+            </div>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsHelpGuideBtn" data-i18n="gettingStartedGuide" onclick="closeSettingsModal(); openGettingStartedGuide();">Getting started with shared folders</button>
+              <a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer" class="backup-pill" id="settingsGitHubRevokeLink" data-i18n="revokeAccess" style="text-decoration:none;" hidden>Manage access</a>
+              <button type="button" class="backup-pill primary" id="settingsGitHubAuthBtn" data-i18n="signIn" onclick="handleSettingsGithubAuthClick()">Sign in</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup & Restore Liquid Glass Modal -->
+  <div class="backup-backdrop" id="backupBackdrop" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle" onclick="closeBackupPanel()">
+    <div class="backup-panel" id="backupModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="backupModalTitle">Backup &amp; Restore</h2>
+          <span class="backup-status-badge" id="backupStatusBadge">Not configured</span>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="backupCloseBtn" onclick="closeBackupPanel()" aria-label="Close backup panel">✕</button>
+      </div>
+
+      <div class="backup-body">
+        <div class="backup-banner" id="backupFeedbackBanner" hidden></div>
+
+        <!-- 1. Destination Target -->
+        <div class="backup-section">
+          <div class="backup-section-title">Destination</div>
+          <div class="backup-pill-row" id="backupProviderTabs">
+            <button type="button" class="backup-pill" data-provider="local-fs" onclick="selectBackupTarget('local-fs')">Local Folder</button>
+            <button type="button" class="backup-pill" data-provider="icloud-drive" onclick="selectBackupTarget('icloud-drive')">iCloud Drive</button>
+            <button type="button" class="backup-pill" data-provider="local-zip" onclick="selectBackupTarget('local-zip')">ZIP Archive</button>
+            <button type="button" class="backup-pill" data-provider="google-drive" onclick="selectBackupTarget('google-drive')">Google Drive</button>
+          </div>
+          <p class="backup-meta-line" id="backupTargetHint">Choose a local folder, iCloud Drive subfolder, ZIP archive, or opt-in Google Drive backup.</p>
+          <div class="backup-pill-row" id="backupConnectActions">
+            <button type="button" class="backup-pill primary" id="backupConnectBtn" onclick="connectActiveBackupProvider()">Choose Folder</button>
+            <button type="button" class="backup-pill" id="backupReconnectBtn" onclick="reauthorizeActiveBackupProvider()" hidden>Grant Permission</button>
+            <button type="button" class="backup-pill primary" id="backupNowBtn" onclick="runBackupNow()" disabled>Backup Now</button>
+            <button type="button" class="backup-pill" id="backupZipExportBtn" onclick="exportBackupZipNow()">Download ZIP</button>
+            <button type="button" class="backup-pill" id="backupZipImportBtn" onclick="triggerZipRestorePicker()">Restore from ZIP</button>
+          </div>
+          <p class="backup-meta-line" id="backupLastSummary">Last backup: Never · Storage: checking…</p>
+        </div>
+
+        <!-- 2. Schedule, Retention & Optional AES-GCM Encryption -->
+        <div class="backup-section">
+          <div class="backup-section-title">Auto-Backup &amp; Retention</div>
+          <div class="backup-pill-row" id="backupIntervalPills">
+            <span class="backup-meta-line">Auto-backup:</span>
+            <button type="button" class="backup-pill" data-interval="0" onclick="setBackupIntervalMinutes(0)">Off</button>
+            <button type="button" class="backup-pill" data-interval="5" onclick="setBackupIntervalMinutes(5)">5 min</button>
+            <button type="button" class="backup-pill" data-interval="15" onclick="setBackupIntervalMinutes(15)">15 min</button>
+            <button type="button" class="backup-pill" data-interval="30" onclick="setBackupIntervalMinutes(30)">30 min</button>
+          </div>
+          <div class="backup-retention-grid">
+            <label>Recent <input type="number" class="backup-num-input" id="backupKeepRecent" min="1" max="100" value="10" onchange="updateBackupRetentionFromUi()" /></label>
+            <label>Daily <input type="number" class="backup-num-input" id="backupKeepDaily" min="0" max="60" value="7" onchange="updateBackupRetentionFromUi()" /></label>
+            <label>Weekly <input type="number" class="backup-num-input" id="backupKeepWeekly" min="0" max="52" value="4" onchange="updateBackupRetentionFromUi()" /></label>
+          </div>
+          <div class="backup-field-row">
+            <button type="button" class="backup-pill" id="backupEncryptToggle" aria-pressed="false" onclick="toggleBackupEncryption()">Encryption: Off</button>
+            <input type="password" class="backup-text-input" id="backupPassphraseInput" aria-label="Backup encryption passphrase" placeholder="Passphrase (AES-GCM, never stored)" autocomplete="off" hidden />
+          </div>
+        </div>
+
+        <!-- 3. Snapshots & Diff-Preview Restore -->
+        <div class="backup-section">
+          <div class="backup-section-title">Snapshots &amp; Restore</div>
+          <div class="backup-pill-row">
+            <button type="button" class="backup-pill" id="backupRefreshSnapshotsBtn" onclick="refreshBackupSnapshots()">Refresh List</button>
+            <button type="button" class="backup-pill" id="backupRestoreSafetyBtn" onclick="previewLocalSafetyBackup()" hidden>Inspect Pre-Restore Safety Backup</button>
+          </div>
+          <ul class="backup-snapshot-list" id="backupSnapshotList">
+            <li class="backup-meta-line">No snapshots loaded yet.</li>
+          </ul>
+          <div id="backupDiffPanel" hidden>
+            <p class="backup-meta-line" id="backupDiffHeading">Restore preview</p>
+            <div class="backup-diff-summary" id="backupDiffCounts"></div>
+            <ul class="backup-diff-samples" id="backupDiffSamples"></ul>
+            <p class="backup-meta-line">An automatic safety backup of your current workspace is taken before applying any restore.</p>
+            <div class="backup-pill-row">
+              <button type="button" class="backup-pill primary" id="backupRestoreMergeBtn" onclick="applySelectedSnapshotRestore('merge')">Merge Into Workspace</button>
+              <button type="button" class="backup-pill danger" id="backupRestoreReplaceBtn" onclick="applySelectedSnapshotRestore('replace')">Replace Entire Workspace</button>
+              <button type="button" class="backup-pill" onclick="clearBackupDiffPreview()">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command + K Floating Palette -->
+  <div class="cmd-backdrop" id="cmdBackdrop" onclick="toggleCommandPalette(false)">
+    <div class="cmd-palette" onclick="event.stopPropagation()">
+      <input type="text" class="cmd-input" id="cmdInput" aria-label="Command palette search" placeholder="Type a command, snippet, or search headings..." />
+      <div class="cmd-list">
+        <div class="cmd-item" onclick="executeCmd('new-note')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> New Note (First Line = Title)</span>
+          <span class="cmd-shortcut">Direct</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('new-folder')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg> New Folder</span>
+          <span class="cmd-shortcut">⇧⌘N</span>
+        </div>
+        <div class="cmd-item" data-requires-workspace="true" onclick="executeCmd('toggle-sidebar')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg> Toggle Library Sidebar</span>
+          <span class="cmd-shortcut">Cmd+\</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('open-file')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Open Markdown File (.md)</span>
+          <span class="cmd-shortcut">Cmd+O</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('import-folder')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/><polyline points="9 14 12 11 15 14"/></svg> Import Folder (Preserve Subfolders)</span>
+          <span class="cmd-shortcut">Bulk</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('open-settings')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings…</span>
+          <span class="cmd-shortcut">Cmd+,</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('open-backup')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg> Backup &amp; Restore</span>
+          <span class="cmd-shortcut">Local / Cloud</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('layout-reader')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Switch to Reader Mode</span>
+          <span class="cmd-shortcut">Layout</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('layout-split')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg> Switch to Split View</span>
+          <span class="cmd-shortcut">Cmd+E</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('toggle-outline')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg> Toggle Contents</span>
+          <span class="cmd-shortcut">Cmd+Shift+O</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('find-in-doc')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Find in Note</span>
+          <span class="cmd-shortcut">⌘F</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('search-all-notes')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> <span data-i18n="searchAllNotes">Search All Notes</span></span>
+          <span class="cmd-shortcut">⌥⌘F</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('copy-md')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Clean GFM Markdown</span>
+          <span class="cmd-shortcut">Cmd+Shift+C</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('dl-md')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download as Markdown (.md)</span>
+          <span class="cmd-shortcut">Cmd+D</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('dl-tex')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download as LaTeX (.tex)</span>
+          <span class="cmd-shortcut">Overleaf</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('zoom-in')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg> Zoom In</span>
+          <span class="cmd-shortcut">Cmd+=</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('zoom-out')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg> Zoom Out</span>
+          <span class="cmd-shortcut">Cmd+-</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('zoom-reset')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Reset Zoom</span>
+          <span class="cmd-shortcut">Cmd+0</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('snippet-matrix-2')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/></svg> Insert 2×2 Matrix Template</span>
+          <span class="cmd-shortcut">Snippet</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('snippet-matrix-3')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg> Insert 3×3 Matrix Template</span>
+          <span class="cmd-shortcut">Snippet</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('snippet-cases')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1"/><line x1="12" y1="9" x2="20" y2="9"/><line x1="12" y1="15" x2="20" y2="15"/></svg> Insert Piecewise Cases Template</span>
+          <span class="cmd-shortcut">Snippet</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('snippet-aligned')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/></svg> Insert Aligned System Template</span>
+          <span class="cmd-shortcut">Snippet</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('clear-note')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg> Clear Note</span>
+          <span class="cmd-shortcut">Undo 5s</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('toggle-reader')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg> Toggle Reader / Split Mode</span>
+          <span class="cmd-shortcut">Cmd+E</span>
+        </div>
+        <div class="cmd-item" data-requires-note="true" onclick="executeCmd('math-align')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg> Cycle Math Alignment</span>
+          <span class="cmd-shortcut">Layout</span>
+        </div>
+        <div class="cmd-item" onclick="executeCmd('toggle-theme')">
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg> Toggle Theme (Light / Dark)</span>
+          <span class="cmd-shortcut">T</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" onclick="executeCmd('new-shared-folder')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg> <span data-i18n="newSharedFolder">New Shared Folder…</span></span>
+          <span class="cmd-shortcut" data-i18n="sharedSection">Shared</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" onclick="executeCmd('open-invite')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> <span data-i18n="openInvite">Open Invite Link…</span></span>
+          <span class="cmd-shortcut" data-i18n="sharedSection">Shared</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-workspace="true" onclick="executeCmd('share-active-folder')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span data-i18n="share">Share</span>…</span>
+          <span class="cmd-shortcut" data-i18n="sharedSection">Shared</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-note="true" onclick="executeCmd('space-version-history')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg> <span data-i18n="versionHistory">Version History</span></span>
+          <span class="cmd-shortcut">⌥⇧⌘H</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-note="true" onclick="executeCmd('space-copy-note-link')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> <span data-i18n="copyNoteLink">Copy link to this note</span></span>
+          <span class="cmd-shortcut" data-i18n="sharedSection">Shared</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-folder="true" onclick="executeCmd('space-copy-ai')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> <span data-i18n="copyForAI">Copy for ChatGPT, Claude, Gemini…</span></span>
+          <span class="cmd-shortcut" data-i18n="useWithAI">Use with AI</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-folder="true" onclick="executeCmd('space-prompts')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> <span data-i18n="promptTemplates">Ready-made prompts</span></span>
+          <span class="cmd-shortcut" data-i18n="useWithAI">Use with AI</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-folder="true" onclick="executeCmd('space-paste-ai')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg> <span data-i18n="pasteAIAnswer">Paste AI answer as new note</span></span>
+          <span class="cmd-shortcut" data-i18n="useWithAI">Use with AI</span>
+        </div>
+        <div class="cmd-item" data-shared-spaces-cmd="true" onclick="executeCmd('getting-started-guide')" hidden>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> <span data-i18n="gettingStartedGuide">Getting started with shared folders</span></span>
+          <span class="cmd-shortcut">Help</span>
+        </div>
+        <div id="cmdDynamicLibrary"></div>
+        <div id="cmdDynamicHeadings"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       SHARED FOLDER MODALS & SHEETS (Liquid Glass, Segmented Controls Only, Hidden by Default)
+       ======================================================================== -->
+  <!-- 1. Two-Step GitHub Sign-in Sheet (§5.1-A Device Flow + §5.1-B Guided 3-Step Fallback) -->
+  <div class="backup-backdrop" id="githubAuthBackdrop" role="dialog" aria-modal="true" aria-labelledby="githubAuthTitle" onclick="closeGithubAuthModal()">
+    <div class="backup-panel" id="githubAuthModal" onclick="event.stopPropagation()" style="max-width:440px;">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="githubAuthModalHeader" data-i18n="signIn">Sign in</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="githubAuthCloseBtn" onclick="closeGithubAuthModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <div class="backup-banner" id="githubAuthErrorBanner" hidden></div>
+        <div class="auth-error-actions" id="githubAuthErrorActions" hidden>
+          <button type="button" class="backup-pill primary" id="githubRetryCodeBtn" data-i18n="getNewCode" onclick="retryGithubDeviceSignInUi()">Get a new code</button>
+        </div>
+
+        <!-- Step 1: Single Primary Action -->
+        <div id="githubDeviceStartSection">
+          <div class="auth-sheet-hero">
+            <div class="auth-app-mark" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+            </div>
+            <h3 class="auth-sheet-title" id="githubAuthTitle" data-i18n="signInGithubTitle">Sign in to share and edit together</h3>
+          </div>
+          <button type="button" class="backup-pill primary auth-primary-btn" id="githubStartDeviceBtn" data-i18n="continueGitHub" onclick="startGithubDeviceSignInUi()">Continue with GitHub</button>
+          <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer" class="auth-subtle-link" id="githubCreateAccountLink" data-i18n="noAccount">No GitHub account? Create one free (1 min)</a>
+
+          <div class="auth-disclosures">
+            <div>
+              <button type="button" class="auth-disclosure-btn" id="githubWhyToggleBtn" aria-expanded="false" onclick="toggleGithubWhySection()">
+                <span data-i18n="whyGitHub">Why GitHub?</span>
+                <span id="githubWhyCaret" aria-hidden="true">▸</span>
+              </button>
+              <div class="space-info-box" id="githubWhyBody" style="margin-top:6px;" data-i18n="whyGitHubBody" hidden>Your shared notes are stored free and private in your own GitHub account. ClarityPad has no servers and never sees your notes.</div>
+            </div>
+            <div id="githubPatSection">
+              <button type="button" class="auth-disclosure-btn" id="githubPatToggleBtn" aria-expanded="false" onclick="toggleGithubPatSection()">
+                <span data-i18n="otherSignIn">Other sign-in options</span>
+                <span id="githubPatCaret" aria-hidden="true">▸</span>
+              </button>
+              <div id="githubPatForm" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;" hidden>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-primary);cursor:pointer;">
+                  <input type="checkbox" id="githubScopePublicOnly" onchange="syncGithubGuidedUrl()" />
+                  <span data-i18n="publicFoldersOnlyOption">Public folders only</span>
+                </label>
+                <label class="space-field-label">
+                  <span data-i18n="accessTokenLabel">Personal access token</span>
+                  <input type="password" class="space-text-input" id="githubPatInput" autocomplete="off" placeholder="ghp_…" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGithubPatSignIn();}" />
+                </label>
+                <div class="backup-pill-row">
+                  <button type="button" class="backup-pill primary" id="githubPatSubmitBtn" data-i18n="signIn" onclick="submitGithubPatSignIn()">Sign in</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2A: Device Code Screen (§5.1-A) -->
+        <div class="auth-code-step" id="githubDeviceCodeSection" hidden>
+          <div class="auth-code-large" id="githubDeviceCode">----</div>
+          <p class="backup-meta-line" id="githubDevicePromptText" data-i18n="codeCopied" style="margin:0;font-size:13.5px;color:var(--text-primary);">Code copied — paste it on the GitHub page</p>
+          <div class="auth-waiting-row">
+            <span class="auth-spinner" aria-hidden="true"></span>
+            <span id="githubDevicePollStatus" data-i18n="waitingGitHub">Waiting for GitHub…</span>
+          </div>
+          <div class="backup-pill-row" style="margin-top:8px;justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="backup-pill" id="githubCopyCodeBtn" data-i18n="copyAgain" onclick="copyGithubDeviceCode()">Copy again</button>
+            <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="githubOpenVerifyBtn" data-i18n="openGithubPageAgain" style="text-decoration:none;">Open GitHub page again</a>
+            <button type="button" class="backup-pill" id="githubCancelDeviceBtn" data-i18n="cancel" onclick="closeGithubAuthModal()">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Step 2B: Guided 3-Step Fallback when one-click sign-in is unavailable (§5.1-B) -->
+        <div id="githubGuidedFallbackSection" hidden>
+          <ol class="auth-guided-steps">
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">1</span>
+              <div class="auth-step-body">
+                <div>
+                  <a href="https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="githubGuidedOpenBtn" data-i18n="guidedStep1Title" style="text-decoration:none;">Open GitHub</a>
+                </div>
+                <span class="backup-meta-line" data-i18n="guidedStep1Desc">Opens a pre-filled page in your GitHub account.</span>
+              </div>
+            </li>
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">2</span>
+              <div class="auth-step-body">
+                <span data-i18n="guidedStep2Desc">Scroll down, press Generate, and copy the code that starts with ghp_</span>
+              </div>
+            </li>
+            <li class="auth-guided-step">
+              <span class="auth-step-num" aria-hidden="true">3</span>
+              <div class="auth-step-body">
+                <span data-i18n="guidedStep3Desc">Paste the code here and press Sign in</span>
+                <input type="password" class="space-text-input" id="githubGuidedCodeInput" autocomplete="off" placeholder="ghp_…" data-i18n-placeholder="guidedCodePlaceholder" aria-label="GitHub code" onkeydown="if(event.key==='Enter'){event.preventDefault();submitGithubGuidedSignIn();}" />
+                <div class="backup-pill-row" style="margin-top:4px;">
+                  <button type="button" class="backup-pill primary" id="githubGuidedSubmitBtn" data-i18n="signIn" onclick="submitGithubGuidedSignIn()">Sign in</button>
+                  <button type="button" class="backup-pill" id="githubGuidedBackBtn" data-i18n="back" onclick="showGithubAuthStep1()">Back</button>
+                </div>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <!-- Step 3: Success Checkmark (§5.1-A #3) -->
+        <div class="auth-success-box" id="githubAuthSuccessSection" hidden>
+          <div class="auth-success-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div id="githubAuthSuccessText" style="font-size:15px;font-weight:600;color:var(--text-primary);"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Single Share Dialog (§4.4 — Google Docs style) -->
+  <div class="backup-backdrop" id="shareSpaceBackdrop" role="dialog" aria-modal="true" aria-labelledby="shareSpaceModalTitle" onclick="closeShareSpaceModal()">
+    <div class="backup-panel" id="shareSpaceModal" onclick="event.stopPropagation()" style="max-width:500px;">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="shareSpaceModalTitle" data-i18n="share">Share</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="shareSpaceCloseBtn" onclick="closeShareSpaceModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <div class="backup-banner" id="shareSpaceBanner" hidden></div>
+
+        <!-- Add people row (§4.4 & §5.3-A/B) -->
+        <div id="peopleInviteRow" class="backup-pill-row" style="margin-bottom:8px;">
+          <input type="text" class="space-text-input" id="peopleInviteInput" style="flex:1;min-width:0;" placeholder="Add people (GitHub username or e-mail)" data-i18n-placeholder="addPeople" aria-label="Add people" oninput="onShareInviteInputChanged()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInviteSpacePerson();}" />
+          <button type="button" class="backup-pill primary" id="peopleInviteBtn" data-i18n="inviteBtn" onclick="submitInviteSpacePerson()">Invite</button>
+        </div>
+
+        <!-- Live username or unique email match preview card -->
+        <div class="share-lookup-card" id="shareUserLookupCard" hidden>
+          <div class="share-lookup-person">
+            <img class="space-avatar" id="shareUserLookupAvatar" alt="" hidden />
+            <span id="shareUserLookupLabel"></span>
+          </div>
+          <div class="backup-pill-row">
+            <button type="button" class="backup-pill primary" id="shareUserLookupConfirmBtn" data-i18n="inviteBtn" onclick="confirmInviteLookupCandidate()">Invite</button>
+            <button type="button" class="backup-pill" id="shareUserLookupDismissBtn" data-i18n="noBtn" onclick="dismissInviteLookupCandidate()">No</button>
+          </div>
+        </div>
+
+        <!-- E-mail mailto fallback when GitHub username is not uniquely resolved -->
+        <div class="share-lookup-card" id="shareEmailFallbackCard" hidden>
+          <span id="shareEmailFallbackText" style="min-width:0;flex:1;"></span>
+          <a href="#" target="_blank" rel="noopener noreferrer" class="backup-pill primary" id="shareEmailComposeBtn" data-i18n="sendLinkByEmail" style="text-decoration:none;">Send e-mail</a>
+        </div>
+
+        <div class="backup-banner" id="peopleErrorBanner" hidden></div>
+        <div class="backup-pill-row" id="peopleErrorActions" style="margin-top:6px;" hidden>
+          <button type="button" class="backup-pill primary" id="peopleErrorCopyLinkBtn" data-i18n="copyLink" onclick="copyOrShareSpaceLink()">Copy link</button>
+        </div>
+
+        <!-- Incoming access requests (§5.3-C) -->
+        <div class="backup-section" id="shareAccessRequestsSection" hidden>
+          <ul class="space-list" id="shareAccessRequestsList" role="list"></ul>
+        </div>
+
+        <!-- People with access list (§4.4) -->
+        <div class="backup-section">
+          <div class="backup-section-title" data-i18n="peopleWithAccess">People with access</div>
+          <ul class="space-list" id="peopleList" role="list"></ul>
+        </div>
+
+        <!-- General access dropdown-free menu -->
+        <div class="backup-section" id="shareGeneralAccessRow">
+          <div class="backup-section-title" data-i18n="generalAccess">General access</div>
+          <div class="share-general-access-wrap">
+            <button type="button" class="share-general-access-btn" id="shareGeneralAccessBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleShareGeneralAccessMenu()">
+              <span id="shareGeneralAccessLabel" data-i18n="onlyInvited">Only people added</span>
+              <span aria-hidden="true">▾</span>
+            </button>
+            <div class="share-general-access-menu" id="shareGeneralAccessMenu" role="menu" hidden>
+              <button type="button" class="share-general-access-option" id="shareVisPrivate" role="menuitemradio" data-visibility="private" aria-checked="true" onclick="chooseShareGeneralAccess('private')">
+                <strong data-i18n="onlyInvited">Only people added</strong>
+                <span class="backup-meta-line" data-i18n="privateExplain">Only people you add can open and edit this shared folder.</span>
+              </button>
+              <button type="button" class="share-general-access-option" id="shareVisPublic" role="menuitemradio" data-visibility="public" aria-checked="false" onclick="chooseShareGeneralAccess('public')">
+                <strong data-i18n="anyoneWithLink">Anyone with the link can view</strong>
+                <span class="backup-meta-line" data-i18n="anyoneHint">Signed-in visitors can suggest changes</span>
+              </button>
+            </div>
+          </div>
+          <div class="space-warning-box" id="sharePublicConfirmBox" style="margin-top:8px;" hidden>
+            <div data-i18n="publicCopyrightWarning">Anyone can read this. Don't publish exams or workbooks you aren't allowed to share.</div>
+            <div class="backup-pill-row" style="margin-top:8px;">
+              <button type="button" class="backup-pill primary" id="shareMakePublicConfirmBtn" data-i18n="makePublic" onclick="confirmMakeFolderPublic()">Make public</button>
+              <button type="button" class="backup-pill" id="shareMakePublicCancelBtn" data-i18n="cancel" onclick="cancelMakeFolderPublic()">Cancel</button>
+            </div>
+          </div>
+          <div class="space-info-box" id="sharePrivateRoleNotice" style="margin-top:8px;" data-i18n="privateInviteNotice">Everyone you add can edit. To let people only read, choose "Anyone with the link can view".</div>
+          <p class="share-footnote" id="shareFirstTimeFootnote" data-i18n="firstShareHistoryWarning" hidden>Deleted notes stay in the version history and in copies others already synced. Don't put personal or sensitive data here.</p>
+        </div>
+
+        <!-- More options disclosure (§4.4) -->
+        <div class="auth-disclosures" style="margin-top:10px;padding-top:8px;">
+          <button type="button" class="auth-disclosure-btn" id="shareMoreOptionsToggleBtn" aria-expanded="false" onclick="toggleShareMoreOptions()">
+            <span data-i18n="moreOptions">More options</span>
+            <span id="shareMoreOptionsCaret" aria-hidden="true">▸</span>
+          </button>
+          <div id="shareMoreOptionsBody" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;" hidden>
+            <div>
+              <div class="backup-section-title" data-i18n="language">Language</div>
+              <div class="backup-pill-row" id="shareSpaceLangSelect" role="radiogroup" aria-label="Folder language">
+                <button type="button" class="backup-pill" data-lang="en" onclick="selectShareSpaceLanguage('en')">English</button>
+                <button type="button" class="backup-pill" data-lang="tr" onclick="selectShareSpaceLanguage('tr')">Türkçe</button>
+                <button type="button" class="backup-pill" data-lang="de" onclick="selectShareSpaceLanguage('de')">Deutsch</button>
+              </div>
+            </div>
+            <div class="backup-pill-row" id="shareGithubLinkRow" hidden>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="backup-pill" id="shareOpenOnGithubLink" data-i18n="openOnGithub" style="text-decoration:none;">Open on GitHub</a>
+              <a href="#" class="backup-pill" id="shareOpenMacAppLink" data-i18n="openInMacApp" style="text-decoration:none;">Open in Mac app</a>
+              <button type="button" class="backup-pill" id="shareSyncNowBtn" data-i18n="syncNow" onclick="syncManagedSpaceNow()">Sync Now</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Action Bar: Copy link + Share via… (left), Share / Done (right) -->
+        <div class="share-dialog-footer">
+          <div class="backup-pill-row">
+            <button type="button" class="backup-pill" id="shareCopyLinkBtn" data-i18n="copyLink" onclick="copyOrShareSpaceLink()">Copy link</button>
+            <button type="button" class="backup-pill" id="shareViaBtn" data-i18n="shareVia" onclick="shareSpaceViaSystemOrCopy()">Share via…</button>
+          </div>
+          <button type="button" class="backup-pill primary" id="sharePrimaryActionBtn" data-i18n="share" onclick="handleShareDialogPrimaryClick()">Share</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Open Invite Link Modal -->
+  <div class="backup-backdrop" id="joinSpaceBackdrop" role="dialog" aria-modal="true" aria-labelledby="joinSpaceTitle" onclick="closeJoinSpaceModal()">
+    <div class="backup-panel" id="joinSpaceModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="joinSpaceTitle" data-i18n="openInvite">Open Invite Link…</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="joinSpaceCloseBtn" onclick="closeJoinSpaceModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <div class="backup-banner" id="joinSpaceErrorBanner" hidden></div>
+        <label class="space-field-label">
+          <span data-i18n="openInvitePrompt">Paste an invite link or owner/name</span>
+          <input type="text" class="space-text-input" id="joinSpaceInput" placeholder="Paste invite link or owner/folder" />
+        </label>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill primary" id="joinSpaceSubmitBtn" data-i18n="open" onclick="submitJoinSpaceInput()">Open</button>
+          <button type="button" class="backup-pill" id="joinSpacePasteBtn" data-i18n="pasteLink" onclick="pasteInviteFromClipboardButton()">Paste link</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Non-blocking invite link clipboard toast (§4.2) -->
+  <div class="share-invite-paste-toast" id="clipboardInviteToast" role="status" hidden>
+    <span id="clipboardInviteToastText"></span>
+    <button type="button" class="shared-invite-mini-btn primary" id="clipboardInviteOpenBtn" data-action="open-clipboard-invite" data-i18n="open" onclick="openDetectedClipboardInvite()">Open</button>
+    <button type="button" class="shared-invite-mini-btn" id="clipboardInviteDismissBtn" aria-label="Close" onclick="dismissClipboardInviteToast()">✕</button>
+  </div>
+
+  <!-- 4. Version History Right-Side Panel (§5.8) -->
+  <div class="backup-backdrop space-right-drawer-backdrop" id="versionHistoryBackdrop" role="dialog" aria-modal="true" aria-labelledby="versionHistoryTitle" onclick="closeVersionHistoryModal()">
+    <div class="backup-panel space-right-drawer" id="versionHistoryDrawer" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="versionHistoryTitle" data-i18n="versionHistory">Version History</h2>
+        </div>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill primary" id="versionRestoreBtn" data-i18n="restoreVersion" onclick="restoreSelectedVersion()" disabled>Restore this version</button>
+          <button type="button" class="backup-pill" id="versionHistoryCloseBtn" data-i18n="closeBtn" onclick="closeVersionHistoryModal()" aria-label="Close">Close</button>
+        </div>
+      </div>
+      <div class="backup-body">
+        <div class="backup-banner" id="versionHistoryBanner" hidden></div>
+        <div class="space-history-grid">
+          <div class="space-history-list-col">
+            <ul class="space-list" id="versionHistoryList" role="list"></ul>
+          </div>
+          <div class="space-history-preview-col preview" id="versionHistoryPreview"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Two Versions Conflict Compare Modal -->
+  <div class="backup-backdrop" id="spaceConflictBackdrop" role="dialog" aria-modal="true" aria-labelledby="spaceConflictTitle" onclick="closeSpaceConflictModal()">
+    <div class="backup-panel space-history-panel" id="spaceConflictModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="spaceConflictTitle" data-i18n="twoVersionsCompare">Two versions — compare</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="spaceConflictCloseBtn" onclick="closeSpaceConflictModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <div class="space-conflict-grid">
+          <div>
+            <div class="backup-section-title" id="conflictTheirsLabel" data-i18n="theirVersionLabel">Shared version</div>
+            <div class="space-conflict-pane preview" id="conflictTheirsPreview"></div>
+          </div>
+          <div>
+            <div class="backup-section-title" id="conflictMineLabel" data-i18n="myVersionLabel">My version</div>
+            <div class="space-conflict-pane preview" id="conflictMinePreview"></div>
+          </div>
+        </div>
+        <div class="backup-pill-row" style="margin-top:14px;">
+          <button type="button" class="backup-pill primary" id="conflictKeepMineBtn" data-i18n="keepMine" onclick="resolveActiveSpaceConflict('mine')">Keep my changes</button>
+          <button type="button" class="backup-pill" id="conflictKeepTheirsBtn" data-i18n="keepTheirsSimple" onclick="resolveActiveSpaceConflict('theirs')">Keep theirs</button>
+          <button type="button" class="backup-pill" id="conflictKeepBothBtn" data-i18n="keepBoth" onclick="resolveActiveSpaceConflict('both')">Keep both</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Suggestion Review Modal (for dropped .md files & single review) -->
+  <div class="backup-backdrop" id="suggestionReviewBackdrop" role="dialog" aria-modal="true" aria-labelledby="suggestionReviewTitle" onclick="closeSuggestionReviewModal()">
+    <div class="backup-panel space-history-panel" id="suggestionReviewModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="suggestionReviewTitle" data-i18n="review">Review</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="suggestionReviewCloseBtn" onclick="closeSuggestionReviewModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <p class="backup-meta-line" id="suggestionReviewMeta"></p>
+        <div class="space-warning-box" id="suggestionOutOfDateBanner" style="margin-bottom:10px;" hidden data-i18n="suggestionOutOfDate">This suggestion is out of date.</div>
+        <div class="space-history-preview-col preview" id="suggestionReviewDiff" style="max-height:54vh;"></div>
+        <div class="backup-pill-row" style="margin-top:14px;">
+          <button type="button" class="backup-pill primary" id="suggestionAcceptBtn" data-i18n="accept" onclick="acceptActiveSuggestion(false)">✓ Accept</button>
+          <button type="button" class="backup-pill danger" id="suggestionDeclineBtn" data-i18n="reject" onclick="declineActiveSuggestion()">✗ Reject</button>
+          <div class="space-overflow-wrap">
+            <button type="button" class="backup-pill" id="suggestionReviewMoreBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleOverflowMenu('suggestionReviewMoreMenu', this)" aria-label="More options">⋯</button>
+            <div class="space-overflow-menu" id="suggestionReviewMoreMenu" role="menu" hidden>
+              <button type="button" class="share-general-access-option" id="suggestionAcceptSeparateBtn" role="menuitem" data-i18n="acceptSeparateNote" onclick="closeOverflowMenus(); acceptActiveSuggestion(true)">Accept as a separate note</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6B. Folder Suggestions Split Review Modal (§5.6) -->
+  <div class="backup-backdrop" id="suggestionsBackdrop" role="dialog" aria-modal="true" aria-labelledby="suggestionsModalTitle" onclick="closeSuggestionsModal()">
+    <div class="backup-panel space-history-panel" id="suggestionsModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="suggestionsModalTitle" data-i18n="suggestions">Suggestions</h2>
+        </div>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill" id="refreshSuggestionsBtn" data-i18n="refresh" onclick="refreshManagedSpaceSuggestions()">Reload</button>
+          <button type="button" class="tahoe-circle-btn" id="suggestionsCloseBtn" onclick="closeSuggestionsModal()" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="backup-body">
+        <div class="space-history-grid">
+          <div class="space-history-list-col">
+            <ul class="space-list" id="suggestionsList" role="list"></ul>
+          </div>
+          <div id="suggestionsDiffPane" style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+            <p class="backup-meta-line" id="suggestionsReviewMeta" style="margin:0;"></p>
+            <div class="space-warning-box" id="suggestionsOutOfDateBanner" hidden data-i18n="suggestionOutOfDate">This suggestion is out of date.</div>
+            <div class="space-history-preview-col preview" id="suggestionsWordDiff" style="flex:1;max-height:50vh;"></div>
+            <div class="backup-pill-row" id="suggestionsActionBar" hidden>
+              <button type="button" class="backup-pill primary" id="suggestionsAcceptBtn" onclick="acceptSelectedSuggestionInModal(false)">✓ Accept</button>
+              <button type="button" class="backup-pill danger" id="suggestionsRejectBtn" onclick="rejectSelectedSuggestionInModal()">✗ Reject</button>
+              <div class="space-overflow-wrap">
+                <button type="button" class="backup-pill" id="suggestionsMoreBtn" aria-haspopup="menu" aria-expanded="false" onclick="toggleOverflowMenu('suggestionsMoreMenu', this)" aria-label="More options">⋯</button>
+                <div class="space-overflow-menu" id="suggestionsMoreMenu" role="menu" hidden>
+                  <button type="button" class="share-general-access-option" id="suggestionsAcceptSeparateBtn" role="menuitem" data-i18n="acceptSeparateNote" onclick="closeOverflowMenus(); acceptSelectedSuggestionInModal(true)">Accept as a separate note</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6C. Shared Folder Confirmation Dialog (§5.9 Leave / Stop Sharing) -->
+  <div class="backup-backdrop" id="spaceConfirmBackdrop" role="dialog" aria-modal="true" aria-labelledby="spaceConfirmTitle" onclick="closeSpaceConfirmDialog()">
+    <div class="backup-panel" id="spaceConfirmModal" onclick="event.stopPropagation()" style="max-width:460px;">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="spaceConfirmTitle">Confirm</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="spaceConfirmCloseBtn" onclick="closeSpaceConfirmDialog()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <p id="spaceConfirmBody" style="margin:0 0 12px;font-size:13.5px;line-height:1.5;color:var(--text-secondary);"></p>
+        <p id="spaceConfirmExtraRow" style="margin:0 0 14px;font-size:12.5px;" hidden>
+          <a href="#" id="spaceConfirmExtraLink" target="_blank" rel="noopener noreferrer" data-i18n="deleteOnGithubHint" style="color:var(--folder-blue);">To delete it completely, use GitHub</a>
+        </p>
+        <div class="backup-pill-row" style="justify-content:flex-end;">
+          <button type="button" class="backup-pill" id="spaceConfirmCancelBtn" data-i18n="cancel" onclick="closeSpaceConfirmDialog()">Cancel</button>
+          <button type="button" class="backup-pill danger" id="spaceConfirmProceedBtn" onclick="confirmActiveSpaceDialogAction()">Leave</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Use with AI: Copy for ChatGPT, Claude, Gemini Modal -->
+  <div class="backup-backdrop" id="copyForAiBackdrop" role="dialog" aria-modal="true" aria-labelledby="copyForAiTitle" onclick="closeCopyForAiModal()">
+    <div class="backup-panel" id="copyForAiModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="copyForAiTitle" data-i18n="copyForAI">Copy for ChatGPT, Claude, Gemini…</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="copyForAiCloseBtn" onclick="closeCopyForAiModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <p class="backup-meta-line" id="copyAiTokenCount"></p>
+        <div class="space-warning-box" id="copyAiTokenWarning" style="margin-bottom:10px;" hidden data-i18n="copyAiLargeWarning">This may be too long for some AI apps. Consider selecting fewer notes for best results.</div>
+        <ul class="space-list" id="copyAiNoteChecklist" style="max-height:240px;overflow-y:auto;margin-bottom:12px;"></ul>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill primary" id="copyAiCopyBtn" data-i18n="copyForAI" onclick="executeCopyForAiPack()">Copy for ChatGPT, Claude, Gemini…</button>
+          <button type="button" class="backup-pill" id="copyAiDownloadBtn" data-i18n="downloadOneMd" onclick="downloadCopyForAiPack()">Download as one .md</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. Ready-made Prompts Modal -->
+  <div class="backup-backdrop" id="spacePromptsBackdrop" role="dialog" aria-modal="true" aria-labelledby="spacePromptsTitle" onclick="closeSpacePromptsModal()">
+    <div class="backup-panel" id="spacePromptsModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="spacePromptsTitle" data-i18n="promptTemplates">Ready-made prompts</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="spacePromptsCloseBtn" onclick="closeSpacePromptsModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <ul class="space-list" id="spacePromptsList" role="list"></ul>
+        <div class="space-prompt-detail" id="spacePromptDetailCard" hidden>
+          <strong id="spacePromptDetailTitle"></strong>
+          <p class="backup-meta-line" id="spacePromptDetailDesc" style="margin:0;"></p>
+          <pre class="space-prompt-body" id="spacePromptDetailBody"></pre>
+          <div class="backup-pill-row" style="align-items:center;justify-content:space-between;">
+            <span class="backup-meta-line" id="spacePromptPasteHint" data-i18n="promptPasteHint">Then paste it into your AI app together with your files.</span>
+            <button type="button" class="backup-pill primary" id="spacePromptCopyBtn" data-i18n="copyPromptBtn" onclick="copySelectedSpacePrompt()">Copy prompt</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. Paste AI Answer Modal -->
+  <div class="backup-backdrop" id="pasteAiBackdrop" role="dialog" aria-modal="true" aria-labelledby="pasteAiTitle" onclick="closePasteAiModal()">
+    <div class="backup-panel" id="pasteAiModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="pasteAiTitle" data-i18n="pasteAIAnswer">Paste AI answer as new note</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="pasteAiCloseBtn" onclick="closePasteAiModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <label class="space-field-label">
+          <span data-i18n="pasteAiPrompt">Paste Markdown answer from your AI app</span>
+          <textarea class="space-textarea" id="pasteAiInput" placeholder="---\ntitle: ...\ntype: summary\n---\n\n# ..."></textarea>
+        </label>
+        <div class="backup-pill-row">
+          <button type="button" class="backup-pill primary" id="pasteAiCreateBtn" data-i18n="createNoteBtn" onclick="submitPasteAiOutput()">Create note</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 10. External Folder Changes Review Modal (Phase 4 Web Local Folder Link) -->
+  <div class="backup-backdrop" id="externalChangesBackdrop" role="dialog" aria-modal="true" aria-labelledby="externalChangesTitle" onclick="closeExternalChangesModal()">
+    <div class="backup-panel space-history-panel" id="externalChangesModal" onclick="event.stopPropagation()">
+      <div class="backup-header">
+        <div class="backup-header-title">
+          <h2 id="externalChangesTitle" data-i18n="externalChangesTitle">External changes</h2>
+        </div>
+        <button type="button" class="tahoe-circle-btn" id="externalChangesCloseBtn" onclick="closeExternalChangesModal()" aria-label="Close">✕</button>
+      </div>
+      <div class="backup-body">
+        <ul class="space-list" id="externalChangesList" role="list" style="margin-bottom:12px;"></ul>
+        <div class="space-history-preview-col preview" id="externalChangesDiff" style="max-height:42vh;"></div>
+        <div class="backup-pill-row" style="margin-top:12px;">
+          <button type="button" class="backup-pill primary" id="externalChangesSendBtn" data-i18n="reviewAndSend" onclick="applyAndSyncExternalChanges()">Review &amp; send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ========================================================================
+       CLARITYPAD CORE PROCESSING ENGINE (Math Heuristics & Formatter)
+       ======================================================================== -->

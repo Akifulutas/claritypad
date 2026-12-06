@@ -707,7 +707,11 @@ struct LibraryWorkspaceView: View {
                                     activeSpaceSheet = .shareSpace(folderId: fid, tab: .people)
                                 }
                             },
-                            onOpenExamPrompt: { openExamPromptForActiveSharedFolder() }
+                            onOpenExamPrompt: { openExamPromptForActiveSharedFolder() },
+                            onPasteImage: { data, fileExt in
+                                guard let activeNote = store.activeNote else { return nil }
+                                return store.savePastedImageData(data, fileExtension: fileExt, for: activeNote)
+                            }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

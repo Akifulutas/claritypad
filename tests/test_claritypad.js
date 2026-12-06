@@ -6828,6 +6828,44 @@ function runAllTests(htmlFilePath) {
       `assetPath=${assetPathValidationOk}, imgPaste=${imagePasteOk}, macLink=${macLinkOk}, joinTitle=${joinBridgeAndTitleOk}, nonMac=${nonMacHiddenOk}, fold=${foldSearchOk}, syncFilter=${next3SyncAndFilterOk}, uploads=${next3Uploads.length}, toast1=${JSON.stringify(toastAfterPull1)}, counts=${unreadFilteredCount}/${conflictFilteredCount}/${allFilteredCount}, polls=${pollsBefore}->${pollsAfterVisibility}->${pollsAfterOnline}`
     );
 
+    // 26.16 NEXT-4 Modular Build Pipeline (src/ + scripts/build.mjs), A11y Check & CI Wiring
+    const { execFileSync } = require("node:child_process");
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(repoDir, "package.json"), "utf8"));
+    const srcPartsOk = ["head.html", "styles.css", "body.html", "app-core.js", "shared-spaces.js", "tail.html"]
+      .every(f => fs.existsSync(path.join(repoDir, "src", f)) && fs.statSync(path.join(repoDir, "src", f)).size > 0);
+    const rebuiltFromSrc =
+      fs.readFileSync(path.join(repoDir, "src", "head.html"), "utf8") +
+      "  <style>\n" +
+      fs.readFileSync(path.join(repoDir, "src", "styles.css"), "utf8") +
+      "  </style>\n" +
+      fs.readFileSync(path.join(repoDir, "src", "body.html"), "utf8") +
+      "  <script>\n" +
+      fs.readFileSync(path.join(repoDir, "src", "app-core.js"), "utf8") +
+      fs.readFileSync(path.join(repoDir, "src", "shared-spaces.js"), "utf8") +
+      "  </script>\n" +
+      fs.readFileSync(path.join(repoDir, "src", "tail.html"), "utf8");
+    let buildCheckCliOk = false;
+    let a11yCliOk = false;
+    try {
+      const bOut = execFileSync(process.execPath, [path.join(repoDir, "scripts", "build.mjs"), "--check"], { encoding: "utf8" });
+      buildCheckCliOk = bOut.includes("OK: index.html matches src/");
+    } catch (_) {}
+    try {
+      const aOut = execFileSync(process.execPath, [path.join(repoDir, "scripts", "a11y-check.mjs")], { encoding: "utf8" });
+      a11yCliOk = aOut.includes("OK: a11y-check passed") && aOut.includes("0 <select>");
+    } catch (_) {}
+    const ciNext4Ok =
+      ciSrc.includes("npm run build:check") &&
+      ciSrc.includes("npm run a11y:check") &&
+      pkgJson.scripts &&
+      pkgJson.scripts.build === "node scripts/build.mjs" &&
+      pkgJson.scripts["build:check"] === "node scripts/build.mjs --check" &&
+      pkgJson.scripts["a11y:check"] === "node scripts/a11y-check.mjs";
+    test("NEXT-4 Modular Build Pipeline (src/ + scripts/build.mjs --check), Static WCAG A11y Check & CI Workflow",
+      srcPartsOk && rebuiltFromSrc === html && buildCheckCliOk && a11yCliOk && ciNext4Ok,
+      `srcParts=${srcPartsOk}, parity=${rebuiltFromSrc === html}, buildCli=${buildCheckCliOk}, a11yCli=${a11yCliOk}, ci=${ciNext4Ok}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

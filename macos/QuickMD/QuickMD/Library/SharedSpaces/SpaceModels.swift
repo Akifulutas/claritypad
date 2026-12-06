@@ -1264,12 +1264,31 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        // 1. Custom URL scheme: claritypad://space/gh/<owner>/<repo>?note=<path>&request=@<user>
-        //    or claritypad2://space/gh/<owner>/<repo>?note=<path>&request=@<user>
+        // 1. Custom URL scheme:
+        //    - claritypad://space/gh/<owner>/<repo>?note=<path>&request=@<user>
+        //    - claritypad2://space/gh/<owner>/<repo>?note=<path>&request=@<user>
+        //    - claritypad2://open?space=gh:<owner>/<repo>&note=<path>&request=@<user>
         if let components = URLComponents(string: trimmed),
            let scheme = components.scheme?.lowercased(),
            (scheme == "claritypad" || scheme == "claritypad2") {
             let host = components.host?.lowercased() ?? ""
+            if (host == "open" || host == "space" || host.isEmpty),
+               let rawSpaceParam = components.queryItems?.first(where: { $0.name == "space" })?.value {
+                let decodedSpace = rawSpaceParam.removingPercentEncoding ?? rawSpaceParam
+                if let parsed = parseShorthand(decodedSpace) {
+                    let queryNote = components.queryItems?.first(where: { $0.name == "note" })?.value
+                    let queryRequester = SpaceInviteClassifier.sanitizeAccessRequester(
+                        components.queryItems?.first(where: { $0.name == "request" })?.value
+                    )
+                    return SpaceJoinTarget(
+                        provider: parsed.provider,
+                        owner: parsed.owner,
+                        repo: parsed.repo,
+                        notePath: parsed.notePath ?? sanitizeOptionalNotePath(queryNote),
+                        requesterLogin: queryRequester ?? parsed.requesterLogin
+                    )
+                }
+            }
             var segments = components.path.split(separator: "/").map(String.init)
             if host == "space" {
                 // claritypad://space/gh/<owner>/<repo>
@@ -1456,7 +1475,7 @@ struct SpaceJoinTarget: Equatable, Hashable, Codable, Sendable {
     }
 
     private static func isValidGitHubSlug(_ value: String) -> Bool {
-        guard !value.isEmpty, value.count <= 100, value != ".", value != ".." else { return false }
+        guard !value.isEmpty, value.count <= 100, value != ".", !value.contains("..") else { return false }
         for scalar in value.unicodeScalars {
             let ok = (scalar.value >= 48 && scalar.value <= 57)     // 0-9
                 || (scalar.value >= 65 && scalar.value <= 90)       // A-Z

@@ -4,6 +4,9 @@
   "description": "The Apple-grade Math & Markdown Notebook & .md Reader for AI outputs (ChatGPT, Claude, Gemini, DeepSeek)",
   "main": "index.html",
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "a11y:check": "node scripts/a11y-check.mjs",
     "test": "node tests/test_claritypad.js",
     "perf": "node tests/perf/run.mjs"
   },

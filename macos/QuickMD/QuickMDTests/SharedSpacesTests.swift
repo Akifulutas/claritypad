@@ -5250,6 +5250,180 @@ final class SharedSpacesTests: XCTestCase {
         }
     }
 
+    // =========================================================================
+    // MARK: - 14. NEXT-3: Image Paste (<= 5 MB), claritypad2://open Deep Link & TR/DE Search
+    // =========================================================================
+
+    @MainActor
+    func testNEXT3InNoteImagePasteValidationStorageAndEditorPaste() throws {
+        // 1. LibraryNote.isSafeAssetPath validation
+        XCTAssertTrue(LibraryNote.isSafeAssetPath("assets/note-1a2b3c4d.png"))
+        XCTAssertTrue(LibraryNote.isSafeAssetPath("assets/IMG_2026.jpeg"))
+        XCTAssertTrue(LibraryNote.isSafeAssetPath("assets/diagram-1.webp"))
+        XCTAssertTrue(LibraryNote.isSafeAssetPath("assets/anim.gif"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath(""))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("/assets/note.png"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("assets/../secret.png"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("../assets/secret.png"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("https://example.com/image.png"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("data:image/png;base64,AAAA"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("assets\\note.png"))
+        XCTAssertFalse(LibraryNote.isSafeAssetPath("assets/note.md"))
+
+        // 2. LibraryStore.savePastedImageData (<= 5 MB save vs empty / > 5 MB reject)
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "next3-image-paste") { req in
+            mockEmptyResponse(url: req.url, status: 404)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Physiology")
+        let note = store.createNote(in: folder.id, title: "Cardiac Cycle", content: "# Cardiac Cycle\n\n")
+        let samplePNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
+
+        let savedRel = try XCTUnwrap(store.savePastedImageData(samplePNG, fileExtension: "png", for: note))
+        XCTAssertTrue(LibraryNote.isSafeAssetPath(savedRel))
+        XCTAssertTrue(savedRel.hasPrefix("assets/cardiac-cycle-"))
+        XCTAssertTrue(savedRel.hasSuffix(".png"))
+
+        let noteParent = store.noteFileURL(for: note).deletingLastPathComponent()
+        let savedFileURL = noteParent.appendingPathComponent(savedRel)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: savedFileURL.path))
+        XCTAssertEqual(try Data(contentsOf: savedFileURL), samplePNG)
+
+        XCTAssertNil(store.savePastedImageData(Data(), fileExtension: "png", for: note), "Empty data must be rejected")
+        let oversizedData = Data(repeating: 0xAB, count: LibraryStore.maxPastedImageBytes + 1)
+        XCTAssertNil(store.savePastedImageData(oversizedData, fileExtension: "png", for: note), ">5 MB image must be rejected")
+
+        // 3. SourceEditorController + SourceTextView.paste(_:) with PNG, TIFF, >5 MB & plain-string fallback
+        let controller = SourceEditorController()
+        controller.load("Before\n")
+        controller.placeCaret(atLine: 2)
+        var didTriggerChange = false
+        controller.onChange = { didTriggerChange = true }
+        controller.onPasteImage = { data, ext in
+            store.savePastedImageData(data, fileExtension: ext, for: note)
+        }
+
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setData(samplePNG, forType: .png)
+        controller.textView.paste(nil)
+
+        XCTAssertTrue(controller.text.contains("![image](\(savedRel))"))
+        XCTAssertTrue(didTriggerChange)
+
+        // TIFF clipboard data converts cleanly to PNG
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 2,
+            pixelsHigh: 2,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )
+        let tiffData = try XCTUnwrap(rep?.tiffRepresentation)
+        pb.clearContents()
+        pb.setData(tiffData, forType: .tiff)
+        controller.textView.paste(nil)
+        XCTAssertTrue(controller.text.contains("![image](assets/cardiac-cycle-"))
+
+        // Plain string on pasteboard must use standard text paste and NOT invoke onPasteImage
+        var invokedForStringPaste = false
+        controller.onPasteImage = { _, _ in
+            invokedForStringPaste = true
+            return "assets/should-not-run.png"
+        }
+        pb.clearContents()
+        pb.setString("plain-pasted-text", forType: .string)
+        pb.setData(samplePNG, forType: .png)
+        controller.textView.paste(nil)
+        XCTAssertFalse(invokedForStringPaste)
+        XCTAssertTrue(controller.text.contains("plain-pasted-text"))
+
+        // >5 MB PNG on pasteboard must not invoke onPasteImage
+        var invokedForOversized = false
+        controller.onPasteImage = { _, _ in
+            invokedForOversized = true
+            return "assets/too-big.png"
+        }
+        pb.clearContents()
+        pb.setData(oversizedData, forType: .png)
+        controller.textView.paste(nil)
+        XCTAssertFalse(invokedForOversized)
+        pb.clearContents()
+    }
+
+    @MainActor
+    func testNEXT3DeepLinkClarityPad2OpenAndHandleIncomingURL() throws {
+        let openTarget = try XCTUnwrap(SpaceJoinTarget.parse("claritypad2://open?space=gh:owner/repo"))
+        XCTAssertEqual(openTarget.provider, "github")
+        XCTAssertEqual(openTarget.owner, "owner")
+        XCTAssertEqual(openTarget.repo, "repo")
+        XCTAssertNil(openTarget.notePath)
+
+        let legacySchemeOpen = try XCTUnwrap(SpaceJoinTarget.parse("claritypad://open?space=gh:alice/notes&note=docs/intro.md&request=@bob"))
+        XCTAssertEqual(legacySchemeOpen.owner, "alice")
+        XCTAssertEqual(legacySchemeOpen.repo, "notes")
+        XCTAssertEqual(legacySchemeOpen.notePath, "docs/intro.md")
+        XCTAssertEqual(legacySchemeOpen.requesterLogin, "bob")
+
+        let pathStyle = try XCTUnwrap(SpaceJoinTarget.parse("claritypad2://space/gh/owner/repo"))
+        XCTAssertEqual(pathStyle.owner, "owner")
+        XCTAssertEqual(pathStyle.repo, "repo")
+
+        XCTAssertNil(SpaceJoinTarget.parse("claritypad2://open?space=gh:bad..owner/repo"))
+
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "next3-deeplink") { req in
+            mockEmptyResponse(url: req.url, status: 404)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let url = try XCTUnwrap(URL(string: "claritypad2://open?space=gh:owner/repo"))
+        XCTAssertTrue(store.handleIncomingURL(url))
+        XCTAssertEqual(store.pendingSpaceJoinTarget?.owner, "owner")
+        XCTAssertEqual(store.pendingSpaceJoinTarget?.repo, "repo")
+        XCTAssertEqual(store.pendingSpaceJoinTarget?.provider, "github")
+    }
+
+    @MainActor
+    func testNEXT3TurkishAndGermanDiacriticInsensitiveSearch() throws {
+        XCTAssertEqual(NoteTextUtilities.foldSearchText("Sınav"), "sinav")
+        XCTAssertEqual(NoteTextUtilities.foldSearchText("İstanbul İŞĞÜÖÇ"), "istanbul isguoc")
+        XCTAssertEqual(NoteTextUtilities.foldSearchText("Übung"), "ubung")
+        XCTAssertEqual(NoteTextUtilities.foldSearchText("Große Straße"), "grosse strasse")
+        XCTAssertEqual(NoteTextUtilities.foldSearchText("Äpfel Öl"), "apfel ol")
+
+        let (store, _, sessionID, _) = try makeMockStore(subDirectory: "next3-search") { req in
+            mockEmptyResponse(url: req.url, status: 404)
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Çalışmalar")
+        let trNote = store.createNote(in: folder.id, title: "Biyoloji Sınavı", content: "# Biyoloji Sınavı\nİstanbul dersi özeti")
+        let deNote = store.createNote(in: folder.id, title: "Übungsblatt", content: "# Übungsblatt\nGroße Straße Notizen")
+
+        store.selectAllNotes()
+
+        store.searchQuery = "sinav"
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).map(\.id), [trNote.id])
+
+        store.searchQuery = "istanbul"
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).map(\.id), [trNote.id])
+
+        store.searchQuery = "ubung"
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).map(\.id), [deNote.id])
+
+        store.searchQuery = "strasse"
+        XCTAssertEqual(store.displayedSections.flatMap(\.notes).map(\.id), [deNote.id])
+
+        store.searchQuery = "calisma"
+        XCTAssertEqual(Set(store.displayedSections.flatMap(\.notes).map(\.id)), Set([trNote.id, deNote.id]))
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

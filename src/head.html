@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ClarityPad</title>
+  <meta name="description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ClarityPad — shared notes" />
+  <meta property="og:description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta property="og:image" content="https://akifulutas.github.io/claritypad/og-card.png" />
+  <meta property="og:url" content="https://akifulutas.github.io/claritypad/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ClarityPad — shared notes" />
+  <meta name="twitter:description" content="Read and write notes together. Works with ChatGPT, Claude and Gemini." />
+  <meta name="twitter:image" content="https://akifulutas.github.io/claritypad/og-card.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="ClarityPad" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1E1E1E" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/png" href="Minimal%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: light)" />
+  <link rel="icon" type="image/png" href="Dark%20Mode%20Fraction%20Document%20Icon.png" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/png" href="Minimal%20Fraction%20Document%20Icon.png" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="apple-touch-icon" href="Minimal%20Fraction%20Document%20Icon.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png" />
+
+  <!-- External Libraries for Math, Markdown, Diagrams & Syntax Highlighting -->
+  <script id="marked-script" src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous"></script>
+  <script id="mermaid-script" defer src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js" integrity="sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2" crossorigin="anonymous"></script>
+  <script id="hljs-script" defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
+  <script id="fflate-script" defer src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js" integrity="sha384-DT0Ls0mO7JmjTnT+oBuMhEJzYJO1zUqzuuMXNdnOmOQRIpN2BgSjvBV/j50NngIT" crossorigin="anonymous"></script>
+
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['\\(', '\\)']],
+        displayMath: [['\\[', '\\]'], ['$$', '$$']],
+        processEscapes: true,
+        processEnvironments: true,
+        maxBuffer: 40 * 1024,
+        packages: {'[-]': ['html', 'require'], '[+]': ['ams', 'color', 'newcommand']}
+      },
+      svg: { fontCache: 'global' },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre','code'] }
+    };
+  </script>
+  <script id="mathjax-script" defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg-full.js" integrity="sha384-4kE/rQ11E8xT9QgrCBTyvenkuPfQo8rXYQvJZuMgxyPOoUfpatjQPlgdv6V5yhUK" crossorigin="anonymous"></script>
+

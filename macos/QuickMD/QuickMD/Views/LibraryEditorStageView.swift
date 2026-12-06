@@ -55,6 +55,7 @@ struct LibraryEditorStageView: View {
     var onPasteAIOutput: (() -> Void)? = nil
     var onInvitePeople: (() -> Void)? = nil
     var onOpenExamPrompt: (() -> Void)? = nil
+    var onPasteImage: ((Data, String) -> String?)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -144,6 +145,7 @@ struct LibraryEditorStageView: View {
             parseTask?.cancel()
             editorHolder.controller.onChange = nil
             editorHolder.controller.onUserScrollFraction = nil
+            editorHolder.controller.onPasteImage = nil
             onGraphicPreviewActiveChanged(false)
         }
         .onChange(of: graphicPreview != nil) { active in
@@ -520,6 +522,7 @@ struct LibraryEditorStageView: View {
                 isSyncingFromEditor = false
             }
         }
+        editorHolder.controller.onPasteImage = onPasteImage
     }
 
     private func syncEditorBuffer(noteId: String, text: String, forceReload: Bool) {

@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify Modular Build Sync
+        run: npm run build:check
+      - name: Run Static WCAG & Accessibility Checks
+        run: npm run a11y:check
       - name: Run Web Unit Test Suite
         run: npm test
       - name: Run Gitleaks Secret Scan
