@@ -1480,6 +1480,50 @@
       transform: none;
     }
 
+    .library-filter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .library-filter-chips[hidden] {
+      display: none !important;
+    }
+    .library-filter-chip {
+      height: auto;
+      min-height: 24px;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      border: 1px solid color-mix(in srgb, var(--glass-border) 75%, transparent);
+      background: var(--glass-surface);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+      box-shadow: none;
+      transform: none;
+      cursor: pointer;
+    }
+    .library-filter-chip:hover {
+      background: var(--glass-hover);
+      color: var(--text-primary);
+      transform: none;
+      box-shadow: none;
+    }
+    .library-filter-chip.active {
+      background: var(--accent-surface);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+    @media (max-width: 820px), (hover: none) and (pointer: coarse) {
+      .library-filter-chip {
+        min-height: 44px;
+        padding: 8px 14px;
+        font-size: 13px;
+      }
+    }
+
     .sidebar-scroll {
       flex: 1;
       min-height: 0;
@@ -4927,6 +4971,11 @@
             <input type="text" class="sidebar-search-input" id="librarySearchInput" placeholder="Search notes…" data-i18n-placeholder="searchNotes" aria-label="Search notes" />
             <button type="button" class="sidebar-search-clear" id="librarySearchClearBtn" aria-label="Clear search" title="Clear search" hidden>✕</button>
           </div>
+          <div class="library-filter-chips" id="libraryFilterChips" role="group" aria-label="Filter notes" hidden>
+            <button type="button" class="library-filter-chip active" id="filterChipAll" data-filter="all" data-i18n="filterAll" aria-pressed="true" onclick="setLibraryNoteFilter('all')">All</button>
+            <button type="button" class="library-filter-chip" id="filterChipUnread" data-filter="unread" data-i18n="filterUnread" aria-pressed="false" onclick="setLibraryNoteFilter('unread')">Unread</button>
+            <button type="button" class="library-filter-chip" id="filterChipConflicts" data-filter="conflicts" data-i18n="filterConflicts" aria-pressed="false" onclick="setLibraryNoteFilter('conflicts')">Conflicts</button>
+          </div>
         </div>
         <div class="sidebar-scroll" id="noteListScroll">
           <ul class="sidebar-list" id="noteList" role="list"></ul>
@@ -5070,6 +5119,7 @@
               <button type="button" class="backup-pill primary" id="joinPreviewSignInBtn" data-i18n="continueGitHub" onclick="signInAndRefreshJoinPreview()" hidden>Continue with GitHub</button>
               <button type="button" class="backup-pill" id="joinPreviewSignInSuggestBtn" data-i18n="signInToSuggestLink" onclick="signInAndRefreshJoinPreview()" hidden>Sign in to suggest changes</button>
               <button type="button" class="backup-pill" id="joinPreviewSwitchAccountBtn" data-i18n="signInAnotherAccount" onclick="signInWithAnotherAccountFromPreview()" hidden>Sign in with another account</button>
+              <a href="#" class="backup-pill" id="joinPreviewOpenMacBtn" data-i18n="openInClarityPadMacApp" style="text-decoration:none;" hidden>Open in ClarityPad Mac app</a>
               <button type="button" class="backup-pill" id="joinPreviewCloseBtn" data-i18n="closeBtn" onclick="closeJoinPreviewStage()">Close</button>
             </div>
           </div>
@@ -7151,7 +7201,13 @@
         keepAsMyFolderBtn: "Keep as my folder",
         tryAgainBtn: "Try again",
         showDetailsBtn: "Show details",
-        hideDetailsBtn: "Hide details"
+        hideDetailsBtn: "Hide details",
+        filterAll: "All",
+        filterUnread: "Unread",
+        filterConflicts: "Conflicts",
+        openInClarityPadMacApp: "Open in ClarityPad Mac app",
+        imageTooLarge5Mb: "Image is too large (max 5 MB).",
+        updatedByAuthor: "Updated by @{login}"
       },
       tr: {
         allNotes: "Tüm Notlar",
@@ -7449,7 +7505,13 @@
         keepAsMyFolderBtn: "Benim klasörüm olarak tut",
         tryAgainBtn: "Tekrar dene",
         showDetailsBtn: "Ayrıntıları göster",
-        hideDetailsBtn: "Ayrıntıları gizle"
+        hideDetailsBtn: "Ayrıntıları gizle",
+        filterAll: "Tümü",
+        filterUnread: "Okunmamış",
+        filterConflicts: "Çakışmalar",
+        openInClarityPadMacApp: "ClarityPad Mac uygulamasında aç",
+        imageTooLarge5Mb: "Görsel çok büyük (en fazla 5 MB).",
+        updatedByAuthor: "@{login} tarafından güncellendi"
       },
       de: {
         allNotes: "Alle Notizen",
@@ -7747,7 +7809,13 @@
         keepAsMyFolderBtn: "Als meinen Ordner behalten",
         tryAgainBtn: "Erneut versuchen",
         showDetailsBtn: "Details anzeigen",
-        hideDetailsBtn: "Details ausblenden"
+        hideDetailsBtn: "Details ausblenden",
+        filterAll: "Alle",
+        filterUnread: "Ungelesen",
+        filterConflicts: "Konflikte",
+        openInClarityPadMacApp: "In ClarityPad-Mac-App öffnen",
+        imageTooLarge5Mb: "Bild ist zu groß (max. 5 MB).",
+        updatedByAuthor: "Aktualisiert von @{login}"
       }
     };
 
@@ -9662,7 +9730,9 @@
       });
 
       scope.querySelectorAll("img").forEach(function(img) {
+        if (typeof resolveLocalAssetOnImg === "function") resolveLocalAssetOnImg(img);
         img.onclick = function() {
+          if (typeof resolveLocalAssetOnImg === "function") resolveLocalAssetOnImg(img);
           const rawSrc = typeof img.getAttribute === "function" ? (img.getAttribute("src") || "") : (img.src || "");
           if (!isSafeImageSrc(rawSrc)) {
             showToast("⚠️ Blocked unsafe image URL.");
@@ -10446,6 +10516,45 @@
     const volatileNoteContents = new Map();
     const DEFAULT_NOTE_TITLE = "New Note";
     let librarySearchQuery = "";
+    let libraryNoteFilter = "all";
+
+    function getLibraryNoteFilter() {
+      return libraryNoteFilter;
+    }
+
+    function setLibraryNoteFilter(nextFilter) {
+      libraryNoteFilter = (nextFilter === "unread" || nextFilter === "conflicts") ? nextFilter : "all";
+      renderLibrarySidebar();
+      return libraryNoteFilter;
+    }
+
+    function syncLibraryFilterChips(unreadCount, conflictCount, spacesActive) {
+      const chipsEl = typeof document !== "undefined" && typeof document.getElementById === "function"
+        ? document.getElementById("libraryFilterChips")
+        : null;
+      if (!chipsEl) return;
+      const showChips = Boolean(spacesActive && (unreadCount > 0 || conflictCount > 0));
+      chipsEl.hidden = !showChips;
+      if (chipsEl.style) chipsEl.style.display = showChips ? "" : "none";
+      const defs = [
+        ["filterChipAll", "all", "filterAll"],
+        ["filterChipUnread", "unread", "filterUnread"],
+        ["filterChipConflicts", "conflicts", "filterConflicts"]
+      ];
+      for (let i = 0; i < defs.length; i++) {
+        const [id, key, i18nKey] = defs[i];
+        const btn = document.getElementById(id);
+        if (!btn) continue;
+        const active = libraryNoteFilter === key;
+        if (btn.classList && typeof btn.classList.toggle === "function") {
+          btn.classList.toggle("active", active);
+        }
+        if (typeof btn.setAttribute === "function") {
+          btn.setAttribute("aria-pressed", String(active));
+        }
+        if (typeof t === "function") btn.textContent = t(i18nKey);
+      }
+    }
     const noteSummaryCache = new Map();
     let workspaceState = {
       version: 1,
@@ -14839,14 +14948,32 @@
             ? visibleAllNotes.filter(n => n.folderId === activeFolder.id).sort((a, b) => a.order - b.order)
             : []));
 
-      const q = (librarySearchQuery || "").trim().toLowerCase();
+      const unreadCount = spacesActive
+        ? baseNotes.filter(n => !n.isConflictLocalCopy && typeof isSharedNoteUnread === "function" && isSharedNoteUnread(n)).length
+        : 0;
+      const conflictCount = spacesActive
+        ? baseNotes.filter(n => Boolean(n.isConflictLocalCopy || n.conflictSiblingNoteId)).length
+        : 0;
+      if (!spacesActive || (unreadCount === 0 && conflictCount === 0)) {
+        libraryNoteFilter = "all";
+      }
+      if (typeof syncLibraryFilterChips === "function") {
+        syncLibraryFilterChips(unreadCount, conflictCount, spacesActive);
+      }
+      const chipFilteredNotes = libraryNoteFilter === "unread"
+        ? baseNotes.filter(n => !n.isConflictLocalCopy && typeof isSharedNoteUnread === "function" && isSharedNoteUnread(n))
+        : (libraryNoteFilter === "conflicts"
+            ? baseNotes.filter(n => Boolean(n.isConflictLocalCopy || n.conflictSiblingNoteId))
+            : baseNotes);
+
+      const q = foldSearchText((librarySearchQuery || "").trim());
       const visibleNotes = q
-        ? baseNotes.filter(note => {
+        ? chipFilteredNotes.filter(note => {
             const summary = getNoteSummaryInfo(note);
-            const fName = (folderMap.get(note.folderId) || "").toLowerCase();
-            return summary.searchText.includes(q) || fName.includes(q);
+            const fName = foldSearchText(folderMap.get(note.folderId) || "");
+            return foldSearchText(summary.searchText).includes(q) || fName.includes(q);
           })
-        : baseNotes;
+        : chipFilteredNotes;
 
       const searchClearBtn = document.getElementById("librarySearchClearBtn");
       if (searchClearBtn && typeof searchClearBtn.hidden === "boolean") {
@@ -14884,7 +15011,7 @@
         const emptyLi = noteListEl.querySelector("[data-empty]") || document.createElement("li");
         emptyLi.className = "sidebar-list-empty";
         emptyLi.setAttribute("data-empty", "true");
-        emptyLi.textContent = q
+        emptyLi.textContent = (q || libraryNoteFilter !== "all")
           ? "No matching notes."
           : (isAllView ? "No notes yet." : (activeFolder ? "No notes in this folder yet." : "Select a folder."));
         reconcileListChildren(noteListEl, [emptyLi]);
@@ -19962,6 +20089,14 @@ ${bodyTex}
       }, delay);
     });
 
+    if (input.addEventListener) {
+      input.addEventListener("paste", (e) => {
+        if (typeof handleInputImagePaste === "function") {
+          void handleInputImagePaste(e);
+        }
+      });
+    }
+
     const mathScript = document.getElementById("mathjax-script");
     if (mathScript) {
       mathScript.addEventListener("load", renderPreview);
@@ -20010,6 +20145,10 @@ ${bodyTex}
           }
           if (typeof onAppBackgroundForSpaces === "function") {
             onAppBackgroundForSpaces();
+          }
+        } else if (document.visibilityState === "visible") {
+          if (typeof onAppFocusForSpaces === "function") {
+            onAppFocusForSpaces();
           }
         }
       });
@@ -22815,6 +22954,20 @@ ${bodyTex}
       "ß": "ss"
     };
 
+    const SEARCH_FOLD_MAP = {
+      ...SLUG_TRANSLIT_MAP,
+      "ẞ": "ss"
+    };
+
+    function foldSearchText(str) {
+      let s = String(str == null ? "" : str);
+      s = s.replace(/[ıİğĞşŞçÇöÖüÜäÄßẞ]/g, ch => SEARCH_FOLD_MAP[ch] || ch);
+      if (typeof s.normalize === "function") {
+        s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      }
+      return s.toLowerCase();
+    }
+
     function transliterateForSlug(input) {
       let s = String(input == null ? "" : input);
       s = s.replace(/[ıİğĞşŞçÇöÖüÜäÄß]/g, ch => SLUG_TRANSLIT_MAP[ch] || ch);
@@ -22888,6 +23041,230 @@ ${bodyTex}
 
     function isWithinSpaceSizeLimit(byteLen, maxFileBytes = SHARED_SPACES_MAX_FILE_BYTES) {
       return Number.isFinite(byteLen) && byteLen >= 0 && byteLen <= maxFileBytes;
+    }
+
+    const PASTED_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+    const LOCAL_ASSETS_STORAGE_KEY = "claritypad.assets.v1";
+    const PASTED_IMAGE_MIME_TO_EXT = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/webp": "webp"
+    };
+    const spaceLocalAssetMap = new Map();
+    let localAssetsLoadedFromStorage = false;
+
+    function isSafeAssetPath(p) {
+      if (typeof p !== "string" || !p || p !== p.trim()) return false;
+      if (p.includes("..") || p.startsWith("/") || p.includes("\\") || /[\x00-\x1f\x7f]/.test(p)) return false;
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p)) return false;
+      return /^assets\/[A-Za-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(p);
+    }
+
+    function encodeBytesToBase64(bytes) {
+      if (!bytes || !bytes.length) return "";
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      if (typeof btoa === "function") return btoa(bin);
+      if (typeof Buffer === "function") return Buffer.from(bytes).toString("base64");
+      return "";
+    }
+
+    function ensureLocalAssetsLoaded() {
+      if (localAssetsLoadedFromStorage) return;
+      localAssetsLoadedFromStorage = true;
+      try {
+        const raw = safeGetStorage(LOCAL_ASSETS_STORAGE_KEY);
+        if (!raw) return;
+        const obj = JSON.parse(raw);
+        if (!obj || typeof obj !== "object") return;
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          const v = obj[k];
+          if (isSafeAssetPath(k) && typeof v === "string" && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(v)) {
+            spaceLocalAssetMap.set(k, v);
+          }
+        }
+      } catch (_) {}
+    }
+
+    function persistLocalAssetMapSafe() {
+      try {
+        const obj = {};
+        for (const [k, v] of spaceLocalAssetMap.entries()) {
+          obj[k] = v;
+        }
+        const keys = Object.keys(obj);
+        while (keys.length > 0) {
+          try {
+            if (typeof localStorage !== "undefined" && localStorage && typeof localStorage.setItem === "function") {
+              localStorage.setItem(LOCAL_ASSETS_STORAGE_KEY, JSON.stringify(obj));
+            }
+            return true;
+          } catch (_) {
+            const oldestKey = keys.shift();
+            if (oldestKey) delete obj[oldestKey];
+            else break;
+          }
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function saveLocalAssetDataUrl(relPath, dataUrl) {
+      ensureLocalAssetsLoaded();
+      if (!isSafeAssetPath(relPath) || typeof dataUrl !== "string") return false;
+      if (!/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl)) return false;
+      spaceLocalAssetMap.set(relPath, dataUrl);
+      persistLocalAssetMapSafe();
+      return true;
+    }
+
+    function getLocalAssetDataUrl(relPath) {
+      ensureLocalAssetsLoaded();
+      if (!isSafeAssetPath(relPath)) return null;
+      return spaceLocalAssetMap.get(relPath) || null;
+    }
+
+    function resolveLocalAssetOnImg(img) {
+      if (!img) return;
+      const rawSrc = typeof img.getAttribute === "function" ? (img.getAttribute("src") || "") : (img.src || "");
+      if (!isSafeAssetPath(rawSrc)) return;
+      const resolved = getLocalAssetDataUrl(rawSrc);
+      if (!resolved) return;
+      if (typeof img.setAttribute === "function") {
+        img.setAttribute("src", resolved);
+        img.setAttribute("data-asset-path", rawSrc);
+      } else {
+        img.src = resolved;
+      }
+    }
+
+    function resolveLocalAssetsInScope(scope) {
+      if (!scope || typeof scope.querySelectorAll !== "function") return;
+      scope.querySelectorAll("img").forEach(resolveLocalAssetOnImg);
+    }
+
+    function readClipboardImageFile(clipboardData) {
+      if (!clipboardData) return null;
+      const items = clipboardData.items ? Array.from(clipboardData.items) : [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const mime = it && typeof it.type === "string" ? it.type.toLowerCase().trim() : "";
+        if (it && it.kind === "file" && PASTED_IMAGE_MIME_TO_EXT[mime]) {
+          const f = typeof it.getAsFile === "function" ? it.getAsFile() : null;
+          if (f) return { file: f, mime };
+        }
+      }
+      const files = clipboardData.files ? Array.from(clipboardData.files) : [];
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const mime = f && typeof f.type === "string" ? f.type.toLowerCase().trim() : "";
+        if (f && PASTED_IMAGE_MIME_TO_EXT[mime]) return { file: f, mime };
+      }
+      return null;
+    }
+
+    async function readBinaryFileBytes(file) {
+      if (!file) return null;
+      if (typeof file.arrayBuffer === "function") {
+        const buf = await file.arrayBuffer();
+        return new Uint8Array(buf);
+      }
+      if (file.bytes instanceof Uint8Array) return file.bytes;
+      if (typeof FileReader === "function") {
+        return await new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(new Uint8Array(fr.result || new ArrayBuffer(0)));
+          fr.onerror = () => reject(new Error("Could not read image."));
+          fr.readAsArrayBuffer(file);
+        });
+      }
+      return null;
+    }
+
+    async function handleInputImagePaste(e) {
+      if (!e || !e.clipboardData) return null;
+      const picked = readClipboardImageFile(e.clipboardData);
+      if (!picked) return null;
+      if (typeof e.preventDefault === "function") e.preventDefault();
+
+      const { file, mime } = picked;
+      const ext = PASTED_IMAGE_MIME_TO_EXT[mime];
+      if (!ext) return null;
+      if (Number.isFinite(file.size) && file.size > PASTED_IMAGE_MAX_BYTES) {
+        showToast(t("imageTooLarge5Mb"), 3500);
+        return null;
+      }
+
+      const selStart = input && typeof input.selectionStart === "number" ? input.selectionStart : String((input && input.value) || "").length;
+      const selEnd = input && typeof input.selectionEnd === "number" ? input.selectionEnd : selStart;
+      const targetNoteId = workspaceState ? workspaceState.activeNoteId : null;
+
+      let bytes = null;
+      try {
+        bytes = await readBinaryFileBytes(file);
+      } catch (_) {
+        showToast(t("imageTooLarge5Mb"), 3500);
+        return null;
+      }
+      if (!bytes || !bytes.length) return null;
+      if (bytes.byteLength > PASTED_IMAGE_MAX_BYTES) {
+        showToast(t("imageTooLarge5Mb"), 3500);
+        return null;
+      }
+
+      const b64 = encodeBytesToBase64(bytes);
+      const dataUrl = `data:${mime};base64,${b64}`;
+      const hash8 = computeSha1HexFromBytes(bytes).slice(0, 8);
+      const activeNote = targetNoteId && workspaceState
+        ? workspaceState.notes.find(n => n.id === targetNoteId)
+        : null;
+      const noteSlug = (transliterateForSlug((activeNote && activeNote.title) || "") || "image").slice(0, 40) || "image";
+      const relPath = `assets/${noteSlug}-${hash8}.${ext}`;
+      if (!isSafeAssetPath(relPath)) return null;
+
+      saveLocalAssetDataUrl(relPath, dataUrl);
+      const mdSnippet = `![image](${relPath})`;
+
+      if (input && (!targetNoteId || (workspaceState && workspaceState.activeNoteId === targetNoteId))) {
+        const curVal = String(input.value || "");
+        const safeStart = Math.max(0, Math.min(selStart, curVal.length));
+        const safeEnd = Math.max(safeStart, Math.min(selEnd, curVal.length));
+        input.value = curVal.slice(0, safeStart) + mdSnippet + curVal.slice(safeEnd);
+        const nextCaret = safeStart + mdSnippet.length;
+        input.selectionStart = nextCaret;
+        input.selectionEnd = nextCaret;
+        if (workspaceState && workspaceState.activeNoteId) {
+          syncNoteTitleFromContent(workspaceState.activeNoteId, input.value, false);
+        }
+        persistActiveEditorContent(false);
+        if (typeof renderPreview === "function") await renderPreview();
+      } else if (targetNoteId && typeof getNoteContent === "function" && typeof saveNoteContent === "function") {
+        const prevTxt = getNoteContent(targetNoteId);
+        const safeStart = Math.max(0, Math.min(selStart, prevTxt.length));
+        const safeEnd = Math.max(safeStart, Math.min(selEnd, prevTxt.length));
+        saveNoteContent(targetNoteId, prevTxt.slice(0, safeStart) + mdSnippet + prevTxt.slice(safeEnd));
+      }
+
+      if (activeNote && isSharedSpacesEnabled() && isSpacesNetworkAllowed()) {
+        const folder = getSharedFolderById(activeNote.folderId);
+        const ss = folder && folder.sharedSpace;
+        if (ss && (ss.role === "owner" || ss.role === "editor") && deviceFlowAuth.isSignedIn()) {
+          void githubClient.uploadBinaryAsset({
+            owner: ss.owner,
+            repo: ss.repo,
+            branch: ss.branch || "main",
+            path: relPath,
+            base64Content: b64,
+            message: `Add ${relPath}`
+          }).catch(() => {});
+        }
+      }
+      return { relPath, dataUrl };
     }
 
     function extractFirstParagraphSummary(bodyOrRaw, maxLen = 180) {
@@ -24540,6 +24917,33 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         return res.data;
       }
 
+      async function uploadBinaryAsset({ owner, repo, branch = "main", path, base64Content, message = "Add image asset" }) {
+        if (!isSpacesNetworkAllowed()) throw new Error("Shared folders are not active.");
+        if (!isSafeAssetPath(path)) throw new Error("Unsafe asset path.");
+        const b64 = String(base64Content || "").replace(/\s+/g, "");
+        if (!b64 || Math.floor(b64.length * 3 / 4) > PASTED_IMAGE_MAX_BYTES + 4) {
+          throw new Error("Image is too large (max 5 MB).");
+        }
+        const existingRes = await apiRequest(
+          `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeRepoPath(path)}?ref=${encodeURIComponent(branch)}`,
+          { allowNotFound: true, maxRetries: 0 }
+        ).catch(() => ({ status: 404, data: null }));
+        const existingSha = existingRes && existingRes.status !== 404 && existingRes.data && existingRes.data.sha
+          ? existingRes.data.sha
+          : null;
+        const body = { message, content: b64, branch };
+        if (existingSha) body.sha = existingSha;
+        const putRes = await apiRequest(
+          `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeRepoPath(path)}`,
+          { method: "PUT", body }
+        );
+        return {
+          path,
+          sha: (putRes.data && putRes.data.content && putRes.data.content.sha) || existingSha || null,
+          commitSha: (putRes.data && putRes.data.commit && putRes.data.commit.sha) || null
+        };
+      }
+
       function clearCaches() {
         etagCache.clear();
         rawBlobCache.clear();
@@ -24579,6 +24983,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         getPullRequestFiles,
         mergePullRequest,
         closePullRequest,
+        uploadBinaryAsset,
         clearCaches,
         getRateLimitState: () => ({ ...rateLimitState })
       };
@@ -24702,7 +25107,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         coachMarkShownThisSession: false,
         activeCoachMark: null,
         folderErrorPresentations: new Map(),
-        spaceErrorDetailsExpanded: false
+        spaceErrorDetailsExpanded: false,
+        notifiedPullCommits: new Set()
       };
 
       const REQUESTED_SPACES_PREF_KEY = "claritypad.spaces.requestedAccess.v1";
@@ -25351,14 +25757,28 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           const treeRes = await githubClient.getRecursiveTree(ss.owner, ss.repo, treeSha, { useEtag: true });
 
           const myLoginLower = ((deviceFlowAuth.getAccount() && deviceFlowAuth.getAccount().login) || "").toLowerCase();
-          const remoteAuthorLogin = (commitObj && commitObj.author && commitObj.author.login) || "";
-          const remoteAuthorName = (
+          let remoteAuthorLogin = (commitObj && commitObj.author && commitObj.author.login) || "";
+          let remoteAuthorName = (
             (commitObj && commitObj.commit && commitObj.commit.author && commitObj.commit.author.name) ||
             (commitObj && commitObj.author && (commitObj.author.name || commitObj.author.login)) ||
             ""
           ).trim();
-          const remoteAuthorAvatar = (commitObj && commitObj.author && commitObj.author.avatar_url) || "";
-          const remoteAuthorDate = (commitObj && commitObj.commit && commitObj.commit.author && commitObj.commit.author.date) || "";
+          let remoteAuthorAvatar = (commitObj && commitObj.author && commitObj.author.avatar_url) || "";
+          const remoteAuthorDate = (commitObj && commitObj.commit && commitObj.commit.author && commitObj.commit.author.date) ||
+            (commitObj && commitObj.author && commitObj.author.date) || "";
+          if (wasPreviouslySynced && !remoteAuthorLogin && headSha) {
+            const restCommits = await githubClient.listCommitsForPath(ss.owner, ss.repo, "", { sha: headSha, perPage: 1 }).catch(() => []);
+            const headMeta = Array.isArray(restCommits) ? restCommits[0] : null;
+            if (headMeta) {
+              if (headMeta.author && headMeta.author.login) remoteAuthorLogin = headMeta.author.login;
+              if (!remoteAuthorName && headMeta.commit && headMeta.commit.author && headMeta.commit.author.name) {
+                remoteAuthorName = String(headMeta.commit.author.name).trim();
+              }
+              if (!remoteAuthorAvatar && headMeta.author && headMeta.author.avatar_url) {
+                remoteAuthorAvatar = headMeta.author.avatar_url;
+              }
+            }
+          }
           const remoteIsSelf = Boolean(myLoginLower && remoteAuthorLogin && remoteAuthorLogin.toLowerCase() === myLoginLower);
 
           const folderNotes = workspaceState.notes.filter(n => n.folderId === folderId && !n.isConflictLocalCopy);
@@ -25385,6 +25805,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           const modifiedNotes = [];
           let conflictCreated = false;
           let activeNoteContentUpdated = false;
+          let remoteContentApplied = false;
 
           for (let i = 0; i < actions.length; i++) {
             const act = actions[i];
@@ -25440,6 +25861,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
             if (act.action === "delete_local") {
               const n = workspaceState.notes.find(x => x.id === act.noteId);
               if (n) {
+                remoteContentApplied = true;
                 // Undoable local delete without queuing remote delete
                 const idx = workspaceState.notes.findIndex(x => x.id === n.id);
                 if (idx !== -1) workspaceState.notes.splice(idx, 1);
@@ -25469,6 +25891,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
                 select: false
               });
               if (created) {
+                remoteContentApplied = true;
                 const realNote = workspaceState.notes.find(x => x.id === created.id);
                 if (realNote) {
                   const markUnread = wasPreviouslySynced && !remoteIsSelf && !isHiddenSystemNotePath(act.path);
@@ -25494,6 +25917,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               const remoteText = await githubClient.getBlobText(ss.owner, ss.repo, act.remoteSha, { path: act.path, commitSha: headSha, isPublic });
               const n = workspaceState.notes.find(x => x.id === act.noteId);
               if (n) {
+                remoteContentApplied = true;
                 const prevRemote = n.remote || {};
                 const preservedSeenSha = remoteIsSelf
                   ? act.remoteSha
@@ -25541,6 +25965,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
                 ? act.remoteSha
                 : (prevRemote.lastSeenBlobSha !== undefined ? prevRemote.lastSeenBlobSha : (prevRemote.baseBlobSha || ""));
               if (mergedRes.clean && typeof mergedRes.merged === "string") {
+                remoteContentApplied = true;
                 if (workspaceState.activeNoteId === n.id && input) {
                   input.value = mergedRes.merged;
                   hasPendingInputSave = false;
@@ -25644,6 +26069,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
           if (conflictCreated && !silent) {
             showToast(t("twoVersionsCompare"), 4500);
+          } else if (!conflictCreated && !remoteIsSelf && wasPreviouslySynced && remoteContentApplied && headSha && remoteAuthorLogin) {
+            const dedupeKey = `${folderId}:${headSha}`;
+            if (!spaceRuntime.notifiedPullCommits.has(dedupeKey)) {
+              spaceRuntime.notifiedPullCommits.add(dedupeKey);
+              const cleanLogin = (typeof sanitizeAccessRequester === "function" ? sanitizeAccessRequester(remoteAuthorLogin) : "") || String(remoteAuthorLogin).replace(/[^\w.-]/g, "");
+              if (cleanLogin) showToast(tFmt("updatedByAuthor", { login: cleanLogin }), 2800);
+            }
           }
           return { pulled: true, conflictCreated, sha: headSha };
         } catch (err) {
@@ -29466,6 +29898,37 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       await openSpaceJoinPreview(target);
     }
 
+    function isMacDesktopBrowser() {
+      if (typeof isMobileViewport === "function" && isMobileViewport()) return false;
+      const plat = (typeof navigator !== "undefined" && typeof navigator.platform === "string") ? navigator.platform : "";
+      const ua = (typeof navigator !== "undefined" && typeof navigator.userAgent === "string") ? navigator.userAgent : "";
+      if (/iphone|ipad|ipod|android/i.test(ua)) return false;
+      return /mac/i.test(plat) || /macintosh|mac os x/i.test(ua);
+    }
+
+    function buildMacAppOpenUrl(target) {
+      if (!target || !target.owner || !target.repo) return "#";
+      return `claritypad2://open?space=gh:${target.owner}/${target.repo}`;
+    }
+
+    function extractSpaceMarkdownTitle(mdText) {
+      const fm = parseSpaceFrontmatter(mdText);
+      if (fm.title && fm.title.trim()) return fm.title.trim();
+      const lines = String(fm.body || "").replace(/\r\n/g, "\n").split("\n");
+      let inFence = false;
+      for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (/^(?:`{3,}|~{3,})/.test(trimmed)) {
+          inFence = !inFence;
+          continue;
+        }
+        if (inFence) continue;
+        const m = trimmed.match(/^#\s+(.+?)(?:\s+#+\s*)?$/);
+        if (m && m[1] && m[1].trim()) return m[1].trim();
+      }
+      return "";
+    }
+
     async function openSpaceJoinPreview(target, opts = {}) {
       if (!isSpacesNetworkAllowed() || !target) return;
       stopWaitingForRequestAccessPoller();
@@ -29503,6 +29966,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const signInBtn = document.getElementById("joinPreviewSignInBtn");
       const signInSuggestBtn = document.getElementById("joinPreviewSignInSuggestBtn");
       const switchBtn = document.getElementById("joinPreviewSwitchAccountBtn");
+      const openMacBtn = document.getElementById("joinPreviewOpenMacBtn");
       const privHint = document.getElementById("joinPreviewPrivateHint");
       const ownerAvatarEl = document.getElementById("joinPreviewOwnerAvatar");
       const waitingNoteEl = document.getElementById("joinPreviewWaitingNote");
@@ -29513,9 +29977,16 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (titleEl) titleEl.textContent = target.repo;
       if (metaEl) metaEl.textContent = `${target.owner}/${target.repo}`;
       if (statusEl) { statusEl.hidden = false; statusEl.textContent = "Loading shared folder…"; }
-      [addBtn, acceptBtn, declineBtn, requestBtn, signInBtn, signInSuggestBtn, switchBtn, privHint, ownerAvatarEl, waitingNoteEl, suggestingBadgeEl, noConfigHintEl, contentWrap].forEach(el => {
+      [addBtn, acceptBtn, declineBtn, requestBtn, signInBtn, signInSuggestBtn, switchBtn, openMacBtn, privHint, ownerAvatarEl, waitingNoteEl, suggestingBadgeEl, noConfigHintEl, contentWrap].forEach(el => {
         if (el) el.hidden = true;
       });
+      if (openMacBtn && isMacDesktopBrowser()) {
+        const macUrl = buildMacAppOpenUrl(target);
+        if (typeof openMacBtn.setAttribute === "function") openMacBtn.setAttribute("href", macUrl);
+        openMacBtn.href = macUrl;
+        openMacBtn.textContent = t("openInClarityPadMacApp");
+        openMacBtn.hidden = false;
+      }
 
       try {
         const info = await spaceSync.inspectSpaceTarget(target);
@@ -29607,7 +30078,20 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
                 commitSha: info.headSha,
                 isPublic: info.visibility === "public"
               }).catch(() => "");
-              if (articleEl) articleEl.innerHTML = renderMarkdownSnippetSafe(text);
+              const extractedTitle = extractSpaceMarkdownTitle(text);
+              if (extractedTitle) {
+                noteItem.title = extractedTitle;
+                if (btnEl) {
+                  btnEl.textContent = noteItem.subtitlePath ? `${noteItem.subtitlePath}/${extractedTitle}` : extractedTitle;
+                }
+                if (openOpts && openOpts.userClick && typeof openJoinPreviewMobileNote === "function") {
+                  openJoinPreviewMobileNote(extractedTitle);
+                }
+              }
+              if (articleEl) {
+                articleEl.innerHTML = renderMarkdownSnippetSafe(text);
+                if (typeof resolveLocalAssetsInScope === "function") resolveLocalAssetsInScope(articleEl);
+              }
             };
             info.notes.forEach(noteItem => {
               const li = document.createElement("li");
@@ -30739,6 +31223,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
           window.addEventListener("hashchange", () => { void checkSpaceHashRoute(); });
           window.addEventListener("focus", () => onAppFocusForSpaces());
+          window.addEventListener("online", () => onAppFocusForSpaces());
           window.addEventListener("paste", (e) => {
             const targetEl = e && e.target;
             if (targetEl && (targetEl.tagName === "INPUT" || targetEl.tagName === "TEXTAREA" || targetEl.isContentEditable)) {
@@ -30952,6 +31437,17 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         toggleSpaceErrorDetails,
         performSpaceErrorAction,
         openExamPromptDetailForFolder,
+        isSafeAssetPath,
+        saveLocalAssetDataUrl,
+        getLocalAssetDataUrl,
+        resolveLocalAssetsInScope,
+        handleInputImagePaste,
+        isMacDesktopBrowser,
+        buildMacAppOpenUrl,
+        extractSpaceMarkdownTitle,
+        foldSearchText,
+        getLibraryNoteFilter,
+        setLibraryNoteFilter,
         deviceFlowAuth,
         githubClient,
         spaceSync,

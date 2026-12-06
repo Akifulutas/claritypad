@@ -3293,5 +3293,175 @@ export function buildTier5Tests() {
         );
       },
     },
+
+    // ================= NEXT-3: DIACRITIC SEARCH, IN-NOTE IMAGE PASTE, MAC BRIDGE & FILTER CHIPS =================
+    {
+      id: 'T5-31',
+      tier: 5,
+      feature: 'F11-NEXT3',
+      title: 'NEXT-3: TR/DE folded search + in-note image paste (<=5MB) + Mac open-app bridge & title polish + unread filter chips & author toast',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 120 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'bio-notes',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Bio Notes', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Bio Notes\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+                'docs/cell.md': '# Cellular Respiration\n\nATP yield from glucose.\n',
+                'cardio.md': '# Cardiac Output\n\nCO = HR x SV.\n',
+              },
+            });
+
+            // 1. TR/DE diacritic-insensitive search ("sinav" -> "Sınav Hazırlık", "ubung" -> "Übung 1")
+            await app.open('/');
+            await app.createTextNote({ from: 'empty', autoTitleContent: '# Sınav Hazırlık\n\nTurkish exam notes.' });
+            await app.createTextNote({ from: 'header', autoTitleContent: '# Übung 1\n\nGerman exercises.' });
+            await app.createTextNote({ from: 'header', autoTitleContent: '# Biology Summary\n\nCell cycle review.' });
+
+            await app.searchLibraryNotes('sinav');
+            await app.page.waitFor(() => {
+              const titles = Array.from(document.querySelectorAll('#noteList [data-role="note-title"]')).map(el => el.textContent.trim());
+              return titles.length === 1 && titles[0] === 'Sınav Hazırlık';
+            }, { timeoutMs: 4000, label: 'Search "sinav" matches only "Sınav Hazırlık"' });
+
+            await app.searchLibraryNotes('ubung');
+            await app.page.waitFor(() => {
+              const titles = Array.from(document.querySelectorAll('#noteList [data-role="note-title"]')).map(el => el.textContent.trim());
+              return titles.length === 1 && titles[0] === 'Übung 1';
+            }, { timeoutMs: 4000, label: 'Search "ubung" matches only "Übung 1"' });
+
+            await app.clearLibrarySearch();
+            await app.page.waitFor(() => document.querySelectorAll('#noteList [data-note-id]').length === 3, {
+              timeoutMs: 4000,
+              label: 'All 3 local notes restored after clearing search',
+            });
+
+            // 2. N3.1 In-note image paste on #input (<= 5 MB renders <img> in preview; > 5 MB rejected cleanly)
+            await app.selectNote('Sınav Hazırlık');
+            await app.page.evaluate(() => {
+              const inputEl = document.getElementById('input');
+              if (!inputEl) throw new Error('Missing #input');
+              inputEl.focus();
+              inputEl.selectionStart = inputEl.value.length;
+              inputEl.selectionEnd = inputEl.value.length;
+              // 1x1 transparent PNG
+              const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+              const bin = atob(b64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const file = new File([bytes], 'pasted.png', { type: 'image/png' });
+              const dt = new DataTransfer();
+              dt.items.add(file);
+              const evt = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+              if (!evt.clipboardData || evt.clipboardData.files.length === 0) {
+                Object.defineProperty(evt, 'clipboardData', { value: dt });
+              }
+              inputEl.dispatchEvent(evt);
+            });
+
+            await app.page.waitFor(() => {
+              const val = document.getElementById('input')?.value || '';
+              const img = document.querySelector('#preview img[data-asset-path^="assets/"]');
+              const src = img?.getAttribute('src') || '';
+              return /!\[image\]\(assets\/[A-Za-z0-9._-]+\.png\)/.test(val) && src.startsWith('data:image/png;base64,');
+            }, { timeoutMs: 6000, label: 'Pasted PNG inserts assets/ link and renders resolved <img> in #preview' });
+
+            // Oversize (> 5 MB) image paste shows toast without adding another image link
+            const linkCountBefore = await page.evaluate(() => (document.getElementById('input')?.value.match(/!\[image\]\(/g) || []).length);
+            await app.page.evaluate(() => {
+              const inputEl = document.getElementById('input');
+              const oversize = new Uint8Array(5 * 1024 * 1024 + 16);
+              const file = new File([oversize], 'huge.png', { type: 'image/png' });
+              const dt = new DataTransfer();
+              dt.items.add(file);
+              const evt = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+              if (!evt.clipboardData || evt.clipboardData.files.length === 0) {
+                Object.defineProperty(evt, 'clipboardData', { value: dt });
+              }
+              inputEl.dispatchEvent(evt);
+            });
+            await app.page.waitFor(() => {
+              const toast = document.getElementById('undoToast');
+              const msg = document.getElementById('undoToastMessage')?.textContent || '';
+              return Boolean(toast && toast.classList.contains('show') && /5 MB/i.test(msg));
+            }, { timeoutMs: 5000, label: 'Oversize (>5 MB) pasted image shows 5 MB error toast' });
+            const linkCountAfter = await page.evaluate(() => (document.getElementById('input')?.value.match(/!\[image\]\(/g) || []).length);
+            assert.equal(linkCountAfter, linkCountBefore, 'Oversize image paste must not insert markdown link');
+
+            // 3. N3.2 Join preview Mac app bridge (#joinPreviewOpenMacBtn) & heading title extraction + N3.3 filter chips & author toast
+            await app.page.evaluate(() => {
+              if (!/mac/i.test(navigator.platform || '')) {
+                Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+              }
+              window.location.hash = '#space=gh:alice/bio-notes';
+            });
+            await waitForVisible(app, '#spaceJoinPreviewStage', 'Join preview opens for #space=gh:alice/bio-notes', 8000);
+            await waitForVisible(app, '#joinPreviewOpenMacBtn', 'Open in ClarityPad Mac app button visible on macOS desktop', 6000);
+            const macLinkState = await page.evaluate(() => {
+              const el = document.getElementById('joinPreviewOpenMacBtn');
+              return {
+                href: el?.getAttribute('href') || '',
+                text: el?.textContent?.trim() || '',
+                noteLabels: Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn')).map(b => b.textContent.trim()),
+              };
+            });
+            assert.equal(macLinkState.href, 'claritypad2://open?space=gh:alice/bio-notes');
+            assert.match(macLinkState.text, /Open in ClarityPad Mac app/i);
+            await app.page.waitFor(() => {
+              const btns = Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn'));
+              return btns.some(b => /Cardiac Output/i.test(b.textContent || ''));
+            }, { timeoutMs: 6000, label: 'Join preview initial note updates button label from # Heading' });
+            await page.evaluate(() => {
+              const btn = Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn'))
+                .find(b => (b.textContent || '').includes('docs/'));
+              if (btn) btn.click();
+            });
+            await app.page.waitFor(() => {
+              const labels = Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn')).map(b => b.textContent.trim());
+              return labels.some(l => l.includes('Cellular Respiration') && l.includes('docs/'));
+            }, { timeoutMs: 6000, label: 'Join preview clicked nested note updates button label while preserving docs/ subtitle' });
+
+            // Add Bio Notes -> push remote update from @carol -> verify "Updated by @carol" toast + #libraryFilterChips (zero <select>)
+            await app.click('#joinPreviewAddBtn', 'Add Bio Notes to library');
+            await app.page.waitFor(() => {
+              const list = document.getElementById('sharedFolderList');
+              return Boolean(list && list.textContent.includes('Bio Notes'));
+            }, { timeoutMs: 8000, label: 'Bio Notes added to Shared section' });
+            await selectSharedFolder(app, 'Bio Notes');
+
+            gh.commitFiles('alice', 'bio-notes', {
+              files: { 'cardio.md': '# Cardiac Output\n\nCarol telemetry update.\n' },
+              message: 'Carol telemetry update',
+              authorLogin: 'carol',
+            });
+
+            await app.page.waitFor(() => {
+              const msg = document.getElementById('undoToastMessage')?.textContent || '';
+              const chips = document.getElementById('libraryFilterChips');
+              const hasUnreadDot = Array.from(document.querySelectorAll('#noteList [data-role="note-unread-dot"]')).some(d => !d.hidden);
+              return Boolean(/Updated by @carol/i.test(msg) && chips && !chips.hidden && hasUnreadDot);
+            }, { timeoutMs: 8000, label: 'Pull shows Updated by @carol toast and #libraryFilterChips' });
+
+            await app.assertZeroSelects('#librarySidebar');
+            await app.click('#filterChipUnread', 'Unread filter chip');
+            await app.page.waitFor(() => {
+              const titles = Array.from(document.querySelectorAll('#noteList [data-role="note-title"]')).map(el => el.textContent.trim());
+              return titles.length === 1 && titles[0] === 'Cardiac Output';
+            }, { timeoutMs: 4000, label: 'Unread filter chip narrows note list to updated Cardiac Output' });
+            await app.click('#filterChipAll', 'All filter chip');
+
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
   ];
 }

@@ -6563,6 +6563,271 @@ function runAllTests(htmlFilePath) {
       `relay=${relayHardenedOk}, sw=${swOfflineSafeOk}, multiTab=${multiTabBroadcastOk}, ci=${ciWorkflowOk}`
     );
 
+    // 26.15 NEXT-3: In-Note Image Paste (<= 5 MB), Mac Deep-Link + Join Title Polish, TR/DE Folded Search, Filter Chips & Sync Toasts
+    const next3Uploads = [];
+    let next3PollRequests = 0;
+    const next3GitCommit = {
+      sha: "commit_remote_1",
+      author: { name: "Alice", email: "alice@example.com", date: "2026-12-06T16:00:00Z" },
+      tree: { sha: "tree_remote_1" }
+    };
+    const next3RestCommit = {
+      sha: "commit_remote_1",
+      commit: { author: { name: "Alice", date: "2026-12-06T16:00:00Z" } },
+      author: { login: "alice", avatar_url: "https://avatars.githubusercontent.com/u/1?v=4" }
+    };
+    const next3PullTree = [
+      { path: "unread-note.md", type: "blob", sha: "blob_unread_1", size: 42 },
+      { path: "lectures/week-2.md", type: "blob", sha: "blob_week2_1", size: 64 }
+    ];
+    const mkN3Resp = (status, data, hdrs = {}) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (k) => hdrs[String(k).toLowerCase()] ?? hdrs[k] ?? null },
+      text: async () => (typeof data === "string" ? data : JSON.stringify(data)),
+      json: async () => data
+    });
+    const next3Fetch = async (url, init = {}) => {
+      const m = ((init && init.method) || "GET").toUpperCase();
+      if (url.includes("/repos/alice/study-notes/contents/assets/") && m === "GET") {
+        return mkN3Resp(404, { message: "Not Found" });
+      }
+      if (url.includes("/repos/alice/study-notes/contents/assets/") && m === "PUT") {
+        const parsed = JSON.parse(init.body || "{}");
+        next3Uploads.push({ url, path: url.split("/contents/")[1], contentLen: (parsed.content || "").length, branch: parsed.branch });
+        return mkN3Resp(201, { content: { sha: "asset_blob_sha" }, commit: { sha: "asset_commit_sha" } });
+      }
+      if (url.endsWith("/repos/alice/study-notes/git/ref/heads/main")) {
+        next3PollRequests++;
+        return mkN3Resp(200, { object: { sha: "commit_remote_1" } }, { etag: '"etag-n3-1"' });
+      }
+      if (url.endsWith("/repos/alice/study-notes/git/commits/commit_remote_1")) {
+        return mkN3Resp(200, next3GitCommit);
+      }
+      if (url.includes("/repos/alice/study-notes/git/trees/tree_remote_1")) {
+        return mkN3Resp(200, { sha: "tree_remote_1", tree: next3PullTree, truncated: false });
+      }
+      if (url.endsWith("/repos/alice/study-notes/git/blobs/blob_unread_1")) {
+        return mkN3Resp(200, { encoding: "base64", content: Buffer.from("# Sınav Hazırlık\n\nKonu özeti", "utf8").toString("base64") });
+      }
+      if (url.endsWith("/repos/alice/study-notes/git/blobs/blob_week2_1")) {
+        return mkN3Resp(200, { encoding: "base64", content: Buffer.from("---\ntitle: Week 2 Calculus\n---\n\nIntegrals overview", "utf8").toString("base64") });
+      }
+      if (url.endsWith("/repos/bob/public-pack") && m === "GET") {
+        return mkN3Resp(200, { name: "public-pack", private: false, default_branch: "main", updated_at: "2026-12-06T12:00:00Z", owner: { login: "bob" }, permissions: { pull: true, push: false, admin: false } });
+      }
+      if (url.endsWith("/repos/bob/public-pack/git/ref/heads/main")) {
+        return mkN3Resp(200, { object: { sha: "pub_head_1" } });
+      }
+      if (url.endsWith("/repos/bob/public-pack/git/commits/pub_head_1")) {
+        return mkN3Resp(200, { sha: "pub_head_1", tree: { sha: "pub_tree_1" } });
+      }
+      if (url.includes("/repos/bob/public-pack/git/trees/pub_tree_1")) {
+        return mkN3Resp(200, { sha: "pub_tree_1", tree: [{ path: "lectures/week-2.md", type: "blob", sha: "blob_pub_week2", size: 64 }], truncated: false });
+      }
+      if (url.endsWith("/repos/bob/public-pack/git/blobs/blob_pub_week2")) {
+        return mkN3Resp(200, { encoding: "base64", content: Buffer.from("---\ntitle: Week 2 Integrals\n---\n\nBody text", "utf8").toString("base64") });
+      }
+      if (url.includes("/repos/bob/public-pack/pulls") || url.includes("/repos/alice/study-notes/pulls") || url.endsWith("/user/repository_invitations") || url.includes("/repos/alice/study-notes/invitations")) {
+        return mkN3Resp(200, []);
+      }
+      if (url.includes("/repos/alice/study-notes/commits")) {
+        return mkN3Resp(200, [next3RestCommit]);
+      }
+      if (url.includes("/repos/alice/study-notes/collaborators")) {
+        return mkN3Resp(200, [{ login: "alice" }, { login: "akif" }]);
+      }
+      throw new Error(`Unexpected NEXT-3 fetch: ${m} ${url}`);
+    };
+    const next3WinListeners = {};
+    const next3Vm = bootSpacesSandbox({
+      fetchFn: next3Fetch,
+      windowOverrides: {
+        addEventListener: (ev, fn) => {
+          if (!next3WinListeners[ev]) next3WinListeners[ev] = [];
+          next3WinListeners[ev].push(fn);
+        }
+      }
+    });
+    for (let i = 0; i < 60 && !next3Vm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    await new Promise(r => setTimeout(r, 20));
+    const sp3 = next3Vm.sb.window.__claritySpaces;
+    next3Vm.sb.navigator.platform = "MacIntel";
+    next3Vm.sb.navigator.userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36";
+
+    // N3.1 Asset Path Validation
+    const assetPathValidationOk =
+      sp3.isSafeAssetPath("assets/note-a1b2c3d4.png") === true &&
+      sp3.isSafeAssetPath("assets/img_1.jpeg") === true &&
+      sp3.isSafeAssetPath("assets/photo.jpg") === true &&
+      sp3.isSafeAssetPath("assets/chart.webp") === true &&
+      sp3.isSafeAssetPath("assets/anim.gif") === true &&
+      sp3.isSafeAssetPath("../assets/a.png") === false &&
+      sp3.isSafeAssetPath("assets/../secret.png") === false &&
+      sp3.isSafeAssetPath("assets/foo..bar.png") === false &&
+      sp3.isSafeAssetPath("/assets/a.png") === false &&
+      sp3.isSafeAssetPath("assets\\a.png") === false &&
+      sp3.isSafeAssetPath("https://example.com/assets/a.png") === false &&
+      sp3.isSafeAssetPath("javascript:assets/a.png") === false &&
+      sp3.isSafeAssetPath("assets/vector.svg") === false;
+
+    // Set up signed-in shared folder + local note for paste, search & sync tests
+    await sp3.deviceFlowAuth.saveSession("tok_next3_123", { login: "akif", name: "Akif" });
+    const n3Folder = vm.runInContext(`(() => {
+      const f = createFolder("Study Folder", { select: true });
+      const realF = workspaceState.folders.find(x => x.id === f.id);
+      realF.sharedSpace = {
+        provider: "github",
+        owner: "alice",
+        repo: "study-notes",
+        branch: "main",
+        visibility: "private",
+        role: "editor",
+        language: "tr",
+        lastSyncedCommitSha: "commit_base_0",
+        status: "synced"
+      };
+      const n1 = createNote(realF.id, { title: "Übung Blatt", content: "# Übung Blatt\\n\\nIntro", select: true });
+      const n2 = createNote(realF.id, { title: "Conflict Note", content: "# Conflict Note\\n\\nMine", select: false });
+      const realN2 = workspaceState.notes.find(x => x.id === n2.id);
+      realN2.conflictSiblingNoteId = "n_sib_fake";
+      syncWorkspaceView();
+      return { folderId: realF.id, note1Id: n1.id, note2Id: n2.id };
+    })()`, next3Vm.sb);
+
+    // N3.1 Paste valid PNG <= 5 MB into #input + resolve preview img + best-effort upload + > 5 MB reject
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    let pastePrevented = false;
+    next3Vm.elements.input.selectionStart = next3Vm.elements.input.value.length;
+    next3Vm.elements.input.selectionEnd = next3Vm.elements.input.value.length;
+    const pasteRes = await sp3.handleInputImagePaste({
+      preventDefault: () => { pastePrevented = true; },
+      clipboardData: {
+        items: [{
+          kind: "file",
+          type: "image/png",
+          getAsFile: () => ({ type: "image/png", size: pngBytes.byteLength, arrayBuffer: async () => pngBytes.buffer })
+        }],
+        files: []
+      }
+    });
+    await new Promise(r => setTimeout(r, 25));
+    const storedAssetsRaw = next3Vm.lsData["claritypad.assets.v1"] || "{}";
+    const storedAssetsObj = JSON.parse(storedAssetsRaw);
+    const mockPreviewImg = {
+      attrs: { src: pasteRes ? pasteRes.relPath : "" },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); }
+    };
+    sp3.resolveLocalAssetsInScope({ querySelectorAll: (sel) => (sel === "img" ? [mockPreviewImg] : []) });
+
+    let oversizePrevented = false;
+    const beforeOversizeVal = next3Vm.elements.input.value;
+    const oversizeRes = await sp3.handleInputImagePaste({
+      preventDefault: () => { oversizePrevented = true; },
+      clipboardData: {
+        items: [{
+          kind: "file",
+          type: "image/png",
+          getAsFile: () => ({ type: "image/png", size: 5 * 1024 * 1024 + 1 })
+        }],
+        files: []
+      }
+    });
+    const imagePasteOk =
+      pastePrevented === true &&
+      Boolean(pasteRes && sp3.isSafeAssetPath(pasteRes.relPath)) &&
+      pasteRes.relPath.startsWith("assets/ubung-blatt-") &&
+      next3Vm.elements.input.value.includes(`![image](${pasteRes.relPath})`) &&
+      typeof storedAssetsObj[pasteRes.relPath] === "string" &&
+      storedAssetsObj[pasteRes.relPath].startsWith("data:image/png;base64,") &&
+      mockPreviewImg.attrs.src === pasteRes.dataUrl &&
+      next3Uploads.length === 1 &&
+      next3Uploads[0].path === pasteRes.relPath &&
+      oversizePrevented === true &&
+      oversizeRes === null &&
+      next3Vm.elements.input.value === beforeOversizeVal &&
+      /5 MB/i.test(next3Vm.elements.undoToastMessage.textContent || "");
+
+    // N3.2 Mac Join Button + Title Extraction Polish
+    const macLinkOk =
+      sp3.isMacDesktopBrowser() === true &&
+      sp3.buildMacAppOpenUrl({ owner: "bob", repo: "public-pack" }) === "claritypad2://open?space=gh:bob/public-pack" &&
+      sp3.extractSpaceMarkdownTitle("---\ntitle: YAML Title\n---\n\n# Fallback") === "YAML Title" &&
+      sp3.extractSpaceMarkdownTitle("# Heading Only\n\nBody") === "Heading Only";
+    await next3Vm.sb.openSpaceJoinPreview({ provider: "github", owner: "bob", repo: "public-pack", notePath: null, requesterLogin: null });
+    await new Promise(r => setTimeout(r, 25));
+    const joinMacBtn = next3Vm.sb.document.getElementById("joinPreviewOpenMacBtn");
+    const joinNotesDom = next3Vm.sb.document.getElementById("joinPreviewNoteList").children;
+    const firstJoinBtn = joinNotesDom[0] && joinNotesDom[0].children[0];
+    const joinBridgeAndTitleOk =
+      joinMacBtn.hidden === false &&
+      joinMacBtn.getAttribute("href") === "claritypad2://open?space=gh:bob/public-pack" &&
+      Boolean(firstJoinBtn && firstJoinBtn.textContent === "lectures/Week 2 Integrals");
+    next3Vm.sb.closeJoinPreviewStage();
+
+    next3Vm.sb.navigator.platform = "Linux x86_64";
+    next3Vm.sb.navigator.userAgent = "Mozilla/5.0 (X11; Linux x86_64)";
+    const nonMacHiddenOk = sp3.isMacDesktopBrowser() === false;
+
+    // N3.3 TR/DE Diacritic-Insensitive Search + Filter Chips + visibilitychange/online Sync + "Updated by @login" Toast
+    const foldSearchOk =
+      sp3.foldSearchText("Sınav") === "sinav" &&
+      sp3.foldSearchText("İstanbul Şekerleme Öğrenci Çalışma") === "istanbul sekerleme ogrenci calisma" &&
+      sp3.foldSearchText("Übung Straße Größe") === "ubung strasse grosse";
+
+    const pullRes1 = await sp3.spaceSync.pullSpace(n3Folder.folderId, { silent: true });
+    const toastAfterPull1 = next3Vm.elements.undoToastMessage.textContent || "";
+    next3Vm.elements.undoToastMessage.textContent = "";
+    // Force a second pull for the SAME commit SHA by resetting lastSyncedCommitSha cleanly to confirm dedupe
+    vm.runInContext(`workspaceState.folders.find(f => f.id === "${n3Folder.folderId}").sharedSpace.lastSyncedCommitSha = "commit_base_0";`, next3Vm.sb);
+    await sp3.spaceSync.pullSpace(n3Folder.folderId, { silent: true });
+    const toastAfterDupPull = next3Vm.elements.undoToastMessage.textContent || "";
+
+    // Test TR/DE search + Filter Chips (All / Unread / Conflicts) in Sidebar
+    const noteListEl = next3Vm.sb.document.getElementById("noteList");
+    vm.runInContext(`librarySearchQuery = "sinav"; renderLibrarySidebar();`, next3Vm.sb);
+    const searchTrMatched = noteListEl.children.length === 1;
+    vm.runInContext(`librarySearchQuery = "ubung"; renderLibrarySidebar();`, next3Vm.sb);
+    const searchDeMatched = noteListEl.children.length === 1;
+    vm.runInContext(`librarySearchQuery = ""; renderLibrarySidebar();`, next3Vm.sb);
+    const filterChipsShown = next3Vm.sb.document.getElementById("libraryFilterChips").hidden === false;
+    sp3.setLibraryNoteFilter("unread");
+    const unreadFilteredCount = noteListEl.children.length;
+    sp3.setLibraryNoteFilter("conflicts");
+    const conflictFilteredCount = noteListEl.children.length;
+    sp3.setLibraryNoteFilter("all");
+    const allFilteredCount = noteListEl.children.length;
+
+    // Verify visibilitychange === "visible" and window "online" invoke onAppFocusForSpaces()
+    const pollsBefore = next3PollRequests;
+    next3Vm.sb.document.visibilityState = "visible";
+    (next3Vm.sb.document._listeners.visibilitychange || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 20));
+    const pollsAfterVisibility = next3PollRequests;
+    (next3WinListeners.online || []).forEach(fn => fn());
+    await new Promise(r => setTimeout(r, 20));
+    const pollsAfterOnline = next3PollRequests;
+
+    const next3SyncAndFilterOk =
+      pullRes1.pulled === true &&
+      toastAfterPull1 === "Updated by @alice" &&
+      toastAfterDupPull === "" &&
+      searchTrMatched &&
+      searchDeMatched &&
+      filterChipsShown &&
+      unreadFilteredCount === 2 &&
+      conflictFilteredCount === 1 &&
+      allFilteredCount === 4 &&
+      pollsAfterVisibility > pollsBefore &&
+      pollsAfterOnline > pollsAfterVisibility &&
+      !html.includes("<select");
+
+    test("NEXT-3 In-Note Image Paste (<= 5 MB + preview resolve + upload), Mac Join Bridge + Title Polish, TR/DE Search, Filter Chips & Sync Toasts",
+      assetPathValidationOk && imagePasteOk && macLinkOk && joinBridgeAndTitleOk && nonMacHiddenOk && foldSearchOk && next3SyncAndFilterOk,
+      `assetPath=${assetPathValidationOk}, imgPaste=${imagePasteOk}, macLink=${macLinkOk}, joinTitle=${joinBridgeAndTitleOk}, nonMac=${nonMacHiddenOk}, fold=${foldSearchOk}, syncFilter=${next3SyncAndFilterOk}, uploads=${next3Uploads.length}, toast1=${JSON.stringify(toastAfterPull1)}, counts=${unreadFilteredCount}/${conflictFilteredCount}/${allFilteredCount}, polls=${pollsBefore}->${pollsAfterVisibility}->${pollsAfterOnline}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

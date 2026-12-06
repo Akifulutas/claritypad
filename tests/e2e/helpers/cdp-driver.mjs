@@ -220,10 +220,12 @@ class CdpClient {
       }
     });
 
-    ws.addEventListener('close', () => {
+    ws.addEventListener('close', evt => {
+      const wasExpectedClose = this.closed;
       this.closed = true;
+      const suffix = !wasExpectedClose && evt ? ` (code=${evt.code}, wasClean=${Boolean(evt.wasClean)}${evt.reason ? `, reason=${evt.reason}` : ''})` : '';
       for (const [, entry] of this.pending) {
-        entry.reject(new Error(`CDP WebSocket closed before ${entry.method} completed`));
+        entry.reject(new Error(`CDP WebSocket closed before ${entry.method} completed${suffix}`));
       }
       this.pending.clear();
     });
@@ -1027,6 +1029,9 @@ export async function launchBrowser({ headed = false, launchTimeoutMs = 15000 } 
     '--mute-audio',
     '--disable-features=Translate',
   ];
+  if (!headed) {
+    args.push('--disable-gpu');
+  }
   if (!headed && !isHeadlessShell) {
     args.push('--headless=new');
   }
