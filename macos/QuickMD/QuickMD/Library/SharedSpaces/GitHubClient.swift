@@ -719,6 +719,11 @@ actor GitHubClient {
                 throw SharedSpaceError.invitationLimitReached
             }
             throw SharedSpaceError.forbidden(detail)
+        } catch SharedSpaceError.notFound(let detail) {
+            if (try? await fetchUserProfile(username: trimmed)) == nil {
+                throw SharedSpaceError.userNotFound(username: trimmed)
+            }
+            throw SharedSpaceError.notFound(detail)
         } catch SharedSpaceError.unexpectedResponse(let status, let detail) where status == 422 {
             if detail.lowercased().contains("50") || detail.lowercased().contains("limit") || detail.lowercased().contains("24") {
                 throw SharedSpaceError.invitationLimitReached
@@ -1015,7 +1020,12 @@ actor GitHubClient {
             throw SharedSpaceError.cancelled
         } catch let urlErr as URLError {
             if urlErr.code == .cancelled { throw SharedSpaceError.cancelled }
-            if urlErr.code == .notConnectedToInternet || urlErr.code == .networkConnectionLost || urlErr.code == .timedOut {
+            if urlErr.code == .notConnectedToInternet
+                || urlErr.code == .networkConnectionLost
+                || urlErr.code == .timedOut
+                || urlErr.code == .dataNotAllowed
+                || urlErr.code == .cannotFindHost
+                || urlErr.code == .cannotConnectToHost {
                 throw SharedSpaceError.offline
             }
             throw SharedSpaceError.networkError(urlErr.localizedDescription)

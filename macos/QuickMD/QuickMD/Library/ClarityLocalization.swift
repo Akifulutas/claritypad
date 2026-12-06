@@ -544,6 +544,20 @@ final class ClarityL10n: ObservableObject {
         case promptLintSpaceDesc
         case noteTypeLabel
         case noteStatusLabel
+        case coachMarkShareButton
+        case coachMarkSharedFolderStatus
+        case emptySharedFolderTitle
+        case emptySharedFolderWriteNote
+        case emptySharedFolderImportFiles
+        case emptySharedFolderPasteAI
+        case emptySharedFolderInvitePeople
+        case emptySharedFolderExamPromptLink
+        case errorActionKeepAsMyFolder
+        case errorActionChooseFolder
+        case errorActionTryAgain
+        case errorActionShowDetails
+        case errorActionHideDetails
+        case errorGotIt
     }
 
     private struct Translations {
@@ -2798,6 +2812,50 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Type", tr: "Tür", de: "Typ")
         case .noteStatusLabel:
             return Translations(en: "Status", tr: "Durum", de: "Status")
+        case .coachMarkShareButton:
+            return Translations(
+                en: "New: share a folder with friends. They can read without an account.",
+                tr: "Yeni: bir klasörü arkadaşlarınla paylaş. Hesap olmadan okuyabilirler.",
+                de: "Neu: Teile einen Ordner mit Freunden. Sie können auch ohne Konto lesen."
+            )
+        case .coachMarkSharedFolderStatus:
+            return Translations(
+                en: "Changes sync automatically. You'll see who edited what.",
+                tr: "Değişiklikler otomatik olarak eşitlenir. Kimin neyi düzenlediğini görebilirsin.",
+                de: "Änderungen werden automatisch synchronisiert. Du siehst, wer was bearbeitet hat."
+            )
+        case .emptySharedFolderTitle:
+            return Translations(
+                en: "This shared folder is empty",
+                tr: "Bu paylaşılan klasör boş",
+                de: "Dieser geteilte Ordner ist leer"
+            )
+        case .emptySharedFolderWriteNote:
+            return Translations(en: "Write a note", tr: "Not yaz", de: "Notiz schreiben")
+        case .emptySharedFolderImportFiles:
+            return Translations(en: "Import files", tr: "Dosya içe aktar", de: "Dateien importieren")
+        case .emptySharedFolderPasteAI:
+            return Translations(en: "Paste AI answer", tr: "Yapay zekâ cevabı yapıştır", de: "KI-Antwort einfügen")
+        case .emptySharedFolderInvitePeople:
+            return Translations(en: "Invite people", tr: "Kişi davet et", de: "Personen einladen")
+        case .emptySharedFolderExamPromptLink:
+            return Translations(
+                en: "Turn an old exam into notes →",
+                tr: "Eski bir sınavı notlara dönüştür →",
+                de: "Altklausur in Notizen umwandeln →"
+            )
+        case .errorActionKeepAsMyFolder:
+            return Translations(en: "Keep as my folder", tr: "Klasörüm olarak tut", de: "Als meinen Ordner behalten")
+        case .errorActionChooseFolder:
+            return Translations(en: "Choose folder…", tr: "Klasör seç…", de: "Ordner wählen…")
+        case .errorActionTryAgain:
+            return Translations(en: "Try again", tr: "Tekrar dene", de: "Erneut versuchen")
+        case .errorActionShowDetails:
+            return Translations(en: "Show details", tr: "Ayrıntıları göster", de: "Details anzeigen")
+        case .errorActionHideDetails:
+            return Translations(en: "Hide details", tr: "Ayrıntıları gizle", de: "Details ausblenden")
+        case .errorGotIt:
+            return Translations(en: "Dismiss", tr: "Kapat", de: "Schließen")
         }
     }
 }

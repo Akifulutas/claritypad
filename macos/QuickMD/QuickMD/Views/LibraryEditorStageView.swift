@@ -51,8 +51,13 @@ struct LibraryEditorStageView: View {
     var frontmatterStatus: SpaceNoteStatus? = nil
     var lastEditedCaption: String? = nil
     var highlightedAddedLines: Set<Int> = []
+    var showsEmptySharedFolderCard: Bool = false
+    var onPasteAIOutput: (() -> Void)? = nil
+    var onInvitePeople: (() -> Void)? = nil
+    var onOpenExamPrompt: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var l10n = ClarityL10n.shared
     @AppStorage(DocumentFonts.bodyDefaultsKey) private var bodyFontFamily: String = ""
     @AppStorage(DocumentFonts.codeDefaultsKey) private var codeFontFamily: String = ""
@@ -297,10 +302,10 @@ struct LibraryEditorStageView: View {
                     )
                     .padding(.top, isFullScreen ? 8 : 58)
                     .padding(.trailing, 14)
-                    .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95, anchor: .topTrailing)))
                 }
             }
-            .animation(.easeOut(duration: 0.16), value: showSearch)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: showSearch)
         }
     }
 
@@ -409,7 +414,7 @@ struct LibraryEditorStageView: View {
                 .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.10), radius: 10, y: 4)
                 .padding(.trailing, 18)
                 .padding(.bottom, 16)
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
                 .accessibilityIdentifier("preview-back-to-top")
             }
         }
@@ -437,33 +442,50 @@ struct LibraryEditorStageView: View {
                 }
             },
             onCollapse: {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                if reduceMotion {
                     showOutline = false
+                } else {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        showOutline = false
+                    }
                 }
             }
         )
         .frame(width: 220)
     }
 
+    @ViewBuilder
     private var noNoteSelectedState: some View {
-        VStack(spacing: 12) {
-            Text(l10n[.noNoteSelected])
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(palette.textSecondary)
+        if SharedSpacesFeatureGate.isActive && showsEmptySharedFolderCard {
+            EmptySharedFolderCardView(
+                palette: palette,
+                isImporting: isImporting,
+                onWriteNote: onCreateNote,
+                onImportFiles: onImportFiles,
+                onPasteAIOutput: { onPasteAIOutput?() },
+                onInvitePeople: { onInvitePeople?() },
+                onOpenExamPrompt: { onOpenExamPrompt?() }
+            )
+        } else {
+            VStack(spacing: 12) {
+                Text(l10n[.noNoteSelected])
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
 
-            HStack(spacing: 10) {
-                Button(action: onCreateNote) {
-                    Label(l10n[.newNote], systemImage: "square.and.pencil")
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
-                .accessibilityIdentifier("stage-new-note-btn")
+                HStack(spacing: 10) {
+                    Button(action: onCreateNote) {
+                        Label(l10n[.newNote], systemImage: "square.and.pencil")
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 30))
+                    .accessibilityIdentifier("stage-new-note-btn")
 
-                Button(action: onImportFiles) {
-                    Label(l10n[.importMd], systemImage: "square.and.arrow.down")
+                    Button(action: onImportFiles) {
+                        Label(l10n[.importMd], systemImage: "square.and.arrow.down")
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 30))
+                    .disabled(isImporting)
+                    .accessibilityIdentifier("stage-import-md-btn")
                 }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 30))
-                .disabled(isImporting)
-                .accessibilityIdentifier("stage-import-md-btn")
             }
         }
     }
@@ -964,6 +986,109 @@ struct LibraryEditorStageView: View {
                 DocumentOpener.open(resolved) { err in onShowToast(err) }
             }
         }
+    }
+}
+
+/// §7.3 Empty shared folder stage card: three primary actions (Write a note, Import files, Paste AI answer)
+/// plus subtle links to Invite people and open the exam-to-notes prompt.
+struct EmptySharedFolderCardView: View {
+    let palette: ClarityGlassPalette
+    let isImporting: Bool
+    let onWriteNote: () -> Void
+    let onImportFiles: () -> Void
+    let onPasteAIOutput: () -> Void
+    let onInvitePeople: () -> Void
+    let onOpenExamPrompt: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var accessibleProminentFill: Color {
+        palette.isDark
+            ? Color(red: 0.145, green: 0.388, blue: 0.922)
+            : Color(red: 0.114, green: 0.392, blue: 0.847)
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "person.2")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(palette.folderBlue)
+                .accessibilityHidden(true)
+
+            Text(l10n[.emptySharedFolderTitle])
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    primaryButtons
+                }
+                VStack(spacing: 8) {
+                    primaryButtons
+                }
+            }
+
+            HStack(spacing: 16) {
+                Button(l10n[.emptySharedFolderInvitePeople], action: onInvitePeople)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.accentText)
+                    .accessibilityIdentifier("empty-shared-invite-people-btn")
+
+                Text("·")
+                    .foregroundStyle(palette.textMuted)
+                    .accessibilityHidden(true)
+
+                Button(l10n[.emptySharedFolderExamPromptLink], action: onOpenExamPrompt)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.accentText)
+                    .accessibilityIdentifier("empty-shared-exam-prompt-btn")
+            }
+            .padding(.top, 2)
+        }
+        .padding(28)
+        .frame(maxWidth: 520)
+        .background(palette.glassSurface, in: .rect(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(palette.border, lineWidth: 0.75)
+        }
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.28 : 0.06), radius: 20, y: 8)
+        .padding(.horizontal, 24)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: isImporting)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("empty-shared-folder-card")
+    }
+
+    @ViewBuilder
+    private var primaryButtons: some View {
+        Button(action: onWriteNote) {
+            Label(l10n[.emptySharedFolderWriteNote], systemImage: "square.and.pencil")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 34)
+                .background(accessibleProminentFill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("empty-shared-write-note-btn")
+
+        Button(action: onImportFiles) {
+            Label(l10n[.emptySharedFolderImportFiles], systemImage: "square.and.arrow.down")
+        }
+        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 34))
+        .disabled(isImporting)
+        .accessibilityIdentifier("empty-shared-import-btn")
+
+        Button(action: onPasteAIOutput) {
+            Label(l10n[.emptySharedFolderPasteAI], systemImage: "doc.on.clipboard")
+        }
+        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: false, height: 34))
+        .accessibilityIdentifier("empty-shared-paste-ai-btn")
     }
 }
 

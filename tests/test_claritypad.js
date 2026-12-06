@@ -6384,6 +6384,156 @@ function runAllTests(htmlFilePath) {
       `assets=${assetsOk}, headCss=${headAndCssOk}, routes=${routesPureOk}, pwaPure=${pwaHintPureOk}, defTitle=${defaultTitleOk}, actTitle=${activeTitleOk}, v1Hide=${visit1HiddenOk}, v2Show=${visit2ShownOk}, pwaDis=${pwaDismissedOk}, scrNotes=${screenNotesOk}, scrFld=${screenFoldersOk}, fldTap=${tapFolderGoesNotesOk}, nteTap=${tapNoteGoesNoteOk}, mMenu=${mobileMenuOk}, mEdit=${mobileEditDoneShownOk}, mDone=${mobileEditDoneHiddenOk}, tabDef=${tabletDefaultOk}, tabOpen=${tabletDrawerOpenOk}, tabClose=${tabletDrawerClosedOnSelectOk}`
     );
 
+    // 26.14 UX-6 Coach Marks (§7.2), Empty Shared Folder Card (§7.3), 6-Section EN/TR/DE Guide (§7.4), Plain-Language Error Matrix (§8) & Accessibility (§9)
+    const coachPureOk =
+      spInert.nextEligibleCoachMark({ enabled: false, hasAtLeastOneVisibleNote: true }) === null &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasAtLeastOneVisibleNote: false }) === null &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasAtLeastOneVisibleNote: true, isBlockingOverlayPresented: true }) === null &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasAtLeastOneVisibleNote: true }) === "shareButton" &&
+      spInert.nextEligibleCoachMark({ enabled: true, coachMarkShownThisSession: true, hasAtLeastOneVisibleNote: true }) === null &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasSeenShareCoachMark: true, hasAtLeastOneVisibleNote: true }) === null &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasSeenShareCoachMark: true, isActiveFolderShared: true }) === "sharedFolderStatus" &&
+      spInert.nextEligibleCoachMark({ enabled: true, hasSeenSharedFolderCoachMark: true, isActiveFolderShared: true }) === null;
+
+    // 6-section EN/TR/DE built-in guide with ASCII UI diagrams & 0 Git jargon / legacy nouns
+    const guideAllLocalesOk = ["en", "tr", "de"].every(lang => {
+      const md = spInert.buildGettingStartedGuideMd(lang);
+      const secCount = (md.match(/^## [1-6]\./gm) || []).length;
+      const asciiCount = (md.match(/```text/g) || []).length;
+      const hasLegacy = /\b(Space|Alan|Bereich)\b/.test(md);
+      const hasGit = /(?<![a-z])(commit|branch|fork|repo|pull request)(?![a-z])/i.test(md);
+      return secCount === 6 && asciiCount >= 6 && !hasLegacy && !hasGit;
+    });
+
+    // Empty workspace boot never auto-seeds getting started guide
+    const bootEmptyNoGuideOk = (vm.runInContext("workspaceState.notes", defaultBootVm.sb) || []).length === 0;
+
+    // Live UX-6 sandbox: Session 1 shows Share coach mark max 1/session; Session 2 (same prefs) shows Shared Folder coach mark; Empty shared folder CTA; Error matrix & recovery
+    const sharedCoachStorage = new Map();
+    const ux6Boot = (fetchImpl) => bootSpacesSandbox({
+      seedLs: { "claritypad.dev.sharedSpaces": "1" },
+      windowOverrides: {
+        localStorage: {
+          getItem: (k) => (sharedCoachStorage.has(k) ? sharedCoachStorage.get(k) : null),
+          setItem: (k, v) => { sharedCoachStorage.set(k, String(v)); },
+          removeItem: (k) => { sharedCoachStorage.delete(k); }
+        }
+      },
+      fetchFn: fetchImpl
+    });
+
+    const ux6S1 = ux6Boot(async () => ({ ok: true, status: 200, headers: new Map(), json: async () => ({}), text: async () => "" }));
+    const sp6 = ux6S1.sb.window.__claritySpaces;
+    const localFld6 = ux6S1.sb.createFolder("Local Class", { select: false });
+    const localNote6 = ux6S1.sb.createNote(localFld6.id, { title: "Notes 1", content: "# Notes 1", select: true });
+    const s1ShareCoachShownOk =
+      sp6.evaluateCoachMarkIfNeeded() === "shareButton" &&
+      ux6S1.sb.document.getElementById("spaceCoachMarkPopover").hidden === false &&
+      ux6S1.sb.document.getElementById("spaceCoachMarkText").textContent.includes("share a folder with friends");
+    sp6.dismissCoachMark(true);
+    const s1PersistedAndCappedOk =
+      ux6S1.sb.document.getElementById("spaceCoachMarkPopover").hidden === true &&
+      sharedCoachStorage.get("claritypad.coachMark.shareSeen") === "1" &&
+      sp6.evaluateCoachMarkIfNeeded() === null; // strictly max 1 per session even if switching folders!
+
+    // Session 2: same persisted storage, create shared folder with 0 visible notes (only hidden system note README.md) -> shows Empty Shared Folder card + sharedFolderStatus coach mark
+    const ux6S2 = ux6Boot(async (url) => {
+      if (url.includes("/repos/alice/empty-bio/git/trees/")) {
+        return { ok: true, status: 200, headers: new Map(), json: async () => ({ tree: [] }), text: async () => "{}" };
+      }
+      if (url.includes("/repos/alice/empty-bio")) {
+        return { ok: false, status: 403, headers: new Map(), json: async () => ({ message: "Forbidden" }), text: async () => JSON.stringify({ message: "Forbidden" }) };
+      }
+      return { ok: true, status: 200, headers: new Map(), json: async () => ({}), text: async () => "" };
+    });
+    const sp6s2 = ux6S2.sb.window.__claritySpaces;
+    const emptyShFld = ux6S2.sb.createFolder("Empty Bio", { select: false });
+    const realEmptyShFld = ux6S2.sb.workspaceState
+      ? ux6S2.sb.workspaceState.folders.find(f => f.id === emptyShFld.id)
+      : vm.runInContext(`workspaceState.folders.find(f => f.id === "${emptyShFld.id}")`, ux6S2.sb);
+    realEmptyShFld.sharedSpace = {
+      provider: "github", owner: "alice", repo: "empty-bio", branch: "main",
+      visibility: "private", role: "editor", status: "synced", language: "en",
+      lastSyncedCommitSha: "abc123"
+    };
+    const hiddenReadme = ux6S2.sb.createNote(emptyShFld.id, { title: "README.md", content: "# Empty Bio", select: false });
+    vm.runInContext(`workspaceState.notes.find(n => n.id === "${hiddenReadme.id}").remote = { path: "README.md" };`, ux6S2.sb);
+    await ux6S2.sb.selectFolder(emptyShFld.id);
+    const emptySharedCardOk =
+      ux6S2.sb.document.getElementById("folderEmptyState").hidden === false &&
+      ux6S2.sb.document.getElementById("sharedFolderEmptyCard").hidden === false &&
+      ux6S2.sb.document.getElementById("folderLocalEmptyActions").hidden === true &&
+      ux6S2.sb.document.getElementById("sharedEmptyWriteBtn").textContent === "Write a note" &&
+      ux6S2.sb.document.getElementById("sharedEmptyImportBtn").textContent === "Import files" &&
+      ux6S2.sb.document.getElementById("sharedEmptyPasteAiBtn").textContent === "Paste AI answer";
+    const s2SharedCoachShownOk =
+      ux6S2.sb.document.getElementById("spaceCoachMarkPopover").hidden === false &&
+      ux6S2.sb.document.getElementById("spaceCoachMarkText").textContent.includes("sync automatically");
+    sp6s2.dismissCoachMark(true);
+    sp6s2.openExamPromptDetailForFolder(emptyShFld.id);
+    const examPromptOpensOk =
+      ux6S2.sb.document.getElementById("spacePromptsBackdrop").classList.contains("open") &&
+      ux6S2.sb.document.getElementById("spacePromptDetailCard").hidden === false &&
+      ux6S2.sb.document.getElementById("spacePromptDetailTitle").textContent.toLowerCase().includes("exam");
+    ux6S2.sb.closeSpacePromptsModal();
+
+    // §8 Complete Plain-Language Error Matrix + Keep as my folder recovery + Show details token redaction
+    const errInvite50 = sp6s2.mapSpaceErrorPresentation({ status: 422, code: "invite_limit", message: "50 per day limit" });
+    const errUserMissing = sp6s2.mapSpaceErrorPresentation({ status: 404, message: "Not Found" }, { operation: "invite", username: "ghostuser" });
+    const errOffline = sp6s2.mapSpaceErrorPresentation({ code: "offline", message: "Failed to fetch" });
+    const errRateLimit = sp6s2.mapSpaceErrorPresentation({ status: 429, message: "API rate limit exceeded" });
+    const errLostAccess = sp6s2.mapSpaceErrorPresentation({ status: 403, message: "Forbidden" }, { folderName: "Empty Bio" });
+    const errDeletedRem = sp6s2.mapSpaceErrorPresentation({ status: 404, message: "Not Found" }, { folderName: "Empty Bio" });
+    const errPush3x = sp6s2.mapSpaceErrorPresentation({ status: 422, code: "push_failed_3x", message: "Failed with ghp_secret123456789" }, { operation: "push", noteTitle: "Synapse" });
+    const errorMatrixPureOk =
+      errInvite50.kind === "invite_limit" && errInvite50.actionKind === "copyLink" && errInvite50.message.includes("50 a day") &&
+      errUserMissing.kind === "user_not_found" && errUserMissing.actionKind === null && errUserMissing.message.includes("ghostuser") &&
+      errOffline.kind === "offline" && errOffline.actionKind === null && errOffline.message.includes("saved on this device and will sync later") &&
+      errRateLimit.kind === "rate_limited" && errRateLimit.actionKind === "continueWithGitHub" && errRateLimit.message.includes("GitHub is busy") &&
+      errLostAccess.kind === "lost_access" && errLostAccess.actionKind === "keepAsMyFolder" && errLostAccess.message.includes("no longer have access to \"Empty Bio\"") &&
+      errDeletedRem.kind === "folder_deleted" && errDeletedRem.actionKind === "keepAsMyFolder" && errDeletedRem.message.includes("was removed by its owner") &&
+      errPush3x.kind === "push_failed" && errPush3x.actionKind === "tryAgain" && errPush3x.message.includes("Couldn't sync \"Synapse\"") && !errPush3x.technicalDetails.includes("ghp_secret");
+
+    // Trigger Show Details toggle & Keep as my folder recovery on Empty Bio
+    sp6s2.recordSpaceErrorPresentation(emptyShFld.id, { status: 422, code: "push_failed_3x", message: "Sync conflict Bearer tok_abc" }, { operation: "push", noteTitle: "Synapse" });
+    sp6s2.renderActiveSpaceErrorBanner();
+    const detailsToggleOk =
+      ux6S2.sb.document.getElementById("spaceErrorBanner").hidden === false &&
+      ux6S2.sb.document.getElementById("spaceErrorDetailsBtn").hidden === false &&
+      ux6S2.sb.document.getElementById("spaceErrorDetailsBox").hidden === true &&
+      !ux6S2.sb.document.getElementById("spaceErrorDetailsBox").textContent.includes("tok_abc");
+    sp6s2.toggleSpaceErrorDetails();
+    const detailsExpandedOk = ux6S2.sb.document.getElementById("spaceErrorDetailsBox").hidden === false;
+
+    sp6s2.recordSpaceErrorPresentation(emptyShFld.id, { status: 404, message: "Not Found" }, { folderName: "Empty Bio" });
+    sp6s2.renderActiveSpaceErrorBanner();
+    const removedBannerOk =
+      ux6S2.sb.document.getElementById("spaceErrorBanner").getAttribute("data-error-kind") === "folder_deleted" &&
+      ux6S2.sb.document.getElementById("spaceErrorActionBtn").textContent === "Keep as my folder";
+    await sp6s2.performSpaceErrorAction(emptyShFld.id);
+    const keepAsLocalWorkedOk =
+      !realEmptyShFld.sharedSpace &&
+      vm.runInContext(`workspaceState.notes.filter(n => n.folderId === "${emptyShFld.id}").length`, ux6S2.sb) >= 1 &&
+      ux6S2.sb.document.getElementById("spaceErrorBanner").hidden === true;
+
+    // §9 Accessibility & WCAG Contrast & Reduced Motion check
+    const a11yOk =
+      html.includes("--accent-prominent: #1D64D8;") &&
+      html.includes("--accent-prominent: #2563EB;") &&
+      html.includes("var(--accent-prominent)") &&
+      html.includes(":focus-visible") &&
+      html.includes("@media (prefers-reduced-motion: reduce)") &&
+      html.includes('aria-label="Settings"') &&
+      html.includes('aria-label="New Note"') &&
+      html.includes('id="spaceCoachMarkCloseBtn" aria-label="Close"') &&
+      !html.includes("10.5px") &&
+      !html.includes("<select");
+
+    test("UX-6 Coach Marks (max 1/session), Empty Shared Folder Card, 6-Section Guide, Plain-Language Error Matrix & A11y/Contrast",
+      coachPureOk && guideAllLocalesOk && bootEmptyNoGuideOk && s1ShareCoachShownOk && s1PersistedAndCappedOk && emptySharedCardOk && s2SharedCoachShownOk && examPromptOpensOk && errorMatrixPureOk && detailsToggleOk && detailsExpandedOk && removedBannerOk && keepAsLocalWorkedOk && a11yOk,
+      `coachPure=${coachPureOk}, guide=${guideAllLocalesOk}, bootNoGuide=${bootEmptyNoGuideOk}, s1Coach=${s1ShareCoachShownOk}, s1Cap=${s1PersistedAndCappedOk}, emptyCard=${emptySharedCardOk}, s2Coach=${s2SharedCoachShownOk}, exam=${examPromptOpensOk}, errPure=${errorMatrixPureOk}, det=${detailsToggleOk}/${detailsExpandedOk}, remBan=${removedBannerOk}, keepLoc=${keepAsLocalWorkedOk}, a11y=${a11yOk}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

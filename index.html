@@ -75,7 +75,7 @@
       --text-primary: #1C1C1E;
       --text-reader: #121214;
       --text-secondary: #52525B;
-      --text-tertiary: #71717A;
+      --text-tertiary: #63636B;
       --code-bg: #F3F4F6;
       --code-block: #0d1117;
       --code-block-text: #e6edf3;
@@ -84,6 +84,8 @@
 
       --accent: #3584F2;
       --accent-hover: #5CA8FA;
+      --accent-prominent: #1D64D8;
+      --accent-prominent-hover: #1853B8;
       --accent-text: #1E64D8;
       --accent-surface: rgba(53, 132, 242, 0.13);
       --accent-surface-hover: rgba(53, 132, 242, 0.20);
@@ -137,7 +139,7 @@
       --text-primary: #F4F4F6;
       --text-reader: #F5F5F7;
       --text-secondary: #A1A1AA;
-      --text-tertiary: #8E8E93;
+      --text-tertiary: #9B9BA3;
       --code-bg: #27272A;
       --code-block: #161b22;
       --code-block-text: #f0f6fc;
@@ -146,6 +148,8 @@
 
       --accent: #60A5FA;
       --accent-hover: #7DB8FC;
+      --accent-prominent: #2563EB;
+      --accent-prominent-hover: #1D4ED8;
       --accent-text: #93C5FD;
       --accent-surface: rgba(96, 165, 250, 0.20);
       --accent-surface-hover: rgba(96, 165, 250, 0.28);
@@ -1060,9 +1064,9 @@
     }
 
     .math-copy-btn:hover {
-      background: var(--accent);
+      background: var(--accent-prominent);
       color: #ffffff;
-      border-color: var(--accent);
+      border-color: var(--accent-prominent);
     }
 
     .math-display.center mjx-container[display="true"] {
@@ -1993,15 +1997,15 @@
     }
 
     button.btn-primary {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--accent-prominent);
+      border-color: var(--accent-prominent);
       color: #ffffff;
       box-shadow: inset 0 1px 0.8px 0 rgba(255, 255, 255, 0.28), 0 4px 12px var(--accent-glow);
     }
 
     button.btn-primary:hover {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
+      background: var(--accent-prominent-hover);
+      border-color: var(--accent-prominent-hover);
       color: #ffffff;
     }
 
@@ -2303,14 +2307,14 @@
     }
 
     .backup-pill.primary {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--accent-prominent);
+      border-color: var(--accent-prominent);
       color: #ffffff;
     }
 
     .backup-pill.primary:hover:not(:disabled) {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
+      background: var(--accent-prominent-hover);
+      border-color: var(--accent-prominent-hover);
     }
 
     .backup-pill.danger {
@@ -2556,7 +2560,7 @@
       white-space: nowrap;
     }
 
-    .cmd-item:hover { background: var(--accent); color: #ffffff; }
+    .cmd-item:hover { background: var(--accent-prominent); color: #ffffff; }
 
     .cmd-shortcut {
       font-size: 11px;
@@ -3219,7 +3223,7 @@
         padding: 0;
         border-radius: 50%;
         border: 1px solid rgba(255, 255, 255, 0.32);
-        background: var(--accent);
+        background: var(--accent-prominent);
         color: #FFFFFF;
         box-shadow: 0 10px 26px rgba(53, 132, 242, 0.36);
         z-index: 98;
@@ -3660,7 +3664,13 @@
       to { transform: rotate(360deg); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .auth-spinner { animation: none; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+      .auth-spinner { animation: none !important; }
     }
     .auth-guided-steps {
       display: flex;
@@ -3746,13 +3756,13 @@
       background: var(--accent-surface);
     }
     .stage-share-btn.shared {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--accent-prominent);
+      border-color: var(--accent-prominent);
       color: #ffffff;
     }
     .stage-share-btn.shared:hover {
-      background: var(--accent-hover);
-      border-color: var(--accent-hover);
+      background: var(--accent-prominent-hover);
+      border-color: var(--accent-prominent-hover);
     }
     /* Sidebar Pending Invitations (§4.2) */
     .shared-invitation-row {
@@ -3800,8 +3810,8 @@
       cursor: pointer;
     }
     .shared-invite-mini-btn.primary {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--accent-prominent);
+      border-color: var(--accent-prominent);
       color: #ffffff;
     }
     /* Single Share Dialog (§4.4 & §5.3) */
@@ -4304,8 +4314,130 @@
     .space-join-note-btn.active {
       background: rgba(53, 132, 242, 0.14);
       border-color: rgba(53, 132, 242, 0.34);
-      color: var(--folder-blue);
+      color: var(--accent-text);
       font-weight: 600;
+    }
+
+    /* UX-6 Coach Marks (§7.2), Empty Shared Folder Card (§7.3) & Actionable Error Banner (§8) */
+    .space-coach-popover {
+      position: fixed;
+      top: 52px;
+      right: 14px;
+      z-index: 62;
+      max-width: min(300px, calc(100vw - 24px));
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--glass-surface-raised);
+      border: 1px solid var(--accent-border);
+      box-shadow: var(--shadow-floating);
+      backdrop-filter: blur(20px) saturate(170%);
+      -webkit-backdrop-filter: blur(20px) saturate(170%);
+      color: var(--text-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .space-coach-popover[hidden] { display: none !important; }
+    .space-coach-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .shared-folder-empty-card {
+      width: 100%;
+      max-width: 520px;
+      padding: 24px 22px;
+      border-radius: 18px;
+      border: 1px solid var(--glass-border-strong);
+      background: var(--glass-surface-raised);
+      box-shadow: var(--shadow-ambient);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 14px;
+      box-sizing: border-box;
+    }
+    .shared-folder-empty-card[hidden] { display: none !important; }
+    .shared-empty-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 650;
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
+    }
+    .shared-empty-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+    }
+    .shared-empty-btn-row > button {
+      min-height: 38px;
+    }
+    .shared-empty-links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      padding-top: 4px;
+      font-size: 13px;
+    }
+    .shared-empty-link-btn {
+      appearance: none;
+      border: 0;
+      padding: 4px 6px;
+      background: transparent;
+      color: var(--accent-text);
+      font-size: 13px;
+      font-weight: 560;
+      cursor: pointer;
+      box-shadow: none;
+      white-space: normal;
+      text-align: center;
+    }
+    .shared-empty-link-btn:hover {
+      text-decoration: underline;
+      box-shadow: none;
+    }
+
+    .space-stage-error-host {
+      padding: 50px 24px 0;
+      max-width: 820px;
+      width: 100%;
+      margin: 0 auto;
+      box-sizing: border-box;
+      flex-shrink: 0;
+    }
+    .space-stage-error-host[hidden] { display: none !important; }
+    @media(max-width: 820px) {
+      .space-stage-error-host { padding: 10px 14px 0; }
+    }
+    .space-error-details-box {
+      width: 100%;
+      margin-top: 6px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--glass-border);
+      background: var(--bg-canvas);
+      color: var(--text-secondary);
+      font-family: var(--doc-code-font-family);
+      font-size: 12px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .space-error-details-box[hidden] { display: none !important; }
+    .space-banner, .settings-row, .backup-panel, .modal-card {
+      overflow-wrap: anywhere;
+    }
+    .space-banner .backup-pill, .shared-folder-empty-card button, #spaceCoachMarkPopover button {
+      white-space: normal;
     }
     .space-join-preview-body {
       border: 1px solid var(--glass-border);
@@ -4610,7 +4742,7 @@
       .stage-floating-header, .delayed-tooltip, .pane.input-pane, .undo-toast, .cmd-backdrop,
       .code-copy-btn, .math-copy-btn, .mermaid-actions, .heading-anchor, .outline-drawer,
       .find-bar, .reading-progress, .back-to-top, .diagram-modal-backdrop, .drop-overlay,
-      #workspaceEmptyState, #folderEmptyState, #spaceJoinPreviewStage, #spaceNoteBanners,
+      #workspaceEmptyState, #folderEmptyState, #sharedFolderEmptyCard, #spaceJoinPreviewStage, #spaceNoteBanners, #spaceStageErrorHost, #spaceCoachMarkPopover,
       .modal-backdrop, .backup-backdrop, .import-progress-bar,
       #librarySidebar, .library-sidebar, .sidebar-backdrop, #moveNotePopover, .row-menu, #libraryToggleBtn, #newFolderBtn {
         display: none !important;
@@ -4778,6 +4910,26 @@
         </div>
       </div>
       <div class="row-menu mobile-stage-menu" id="mobileStageMoreMenu" role="menu" aria-label="Note actions" hidden></div>
+      <div class="space-coach-popover" id="spaceCoachMarkPopover" role="dialog" aria-live="polite" hidden>
+        <div id="spaceCoachMarkText"></div>
+        <div class="space-coach-actions">
+          <button type="button" class="backup-pill primary" id="spaceCoachMarkGotItBtn" data-i18n="gotItBtn" onclick="dismissCoachMark(true)">Got it</button>
+          <button type="button" class="shared-invite-mini-btn" id="spaceCoachMarkCloseBtn" aria-label="Close" onclick="dismissCoachMark(true)">✕</button>
+        </div>
+      </div>
+      <div class="space-stage-error-host" id="spaceStageErrorHost" hidden>
+        <div class="space-banner warning" id="spaceErrorBanner" role="alert" hidden>
+          <div style="flex:1 1 220px;min-width:0;">
+            <span id="spaceErrorMessage"></span>
+            <pre class="space-error-details-box" id="spaceErrorDetailsBox" hidden></pre>
+          </div>
+          <div class="space-banner-actions">
+            <button type="button" class="backup-pill primary" id="spaceErrorActionBtn" onclick="performActiveSpaceErrorBannerAction()" hidden></button>
+            <button type="button" class="backup-pill" id="spaceErrorDetailsBtn" data-i18n="showDetailsBtn" onclick="toggleSpaceErrorDetails()" hidden>Show details</button>
+            <button type="button" class="shared-invite-mini-btn" id="spaceErrorDismissBtn" aria-label="Dismiss" onclick="dismissActiveSpaceErrorBanner()">✕</button>
+          </div>
+        </div>
+      </div>
 
       <section class="empty-state workspace-empty-state" id="workspaceEmptyState" hidden>
         <button type="button" class="tahoe-circle-btn" id="emptySettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings" style="position:absolute;top:11px;right:14px;z-index:46;">
@@ -4793,9 +4945,21 @@
 
       <section class="empty-state folder-empty-state" id="folderEmptyState" hidden>
         <h2 class="empty-state-title" id="folderEmptyStateTitle" data-i18n="noNoteSelected">No note selected</h2>
-        <div class="empty-state-actions">
+        <div class="empty-state-actions" id="folderLocalEmptyActions">
           <button type="button" class="btn-primary" id="folderNewNoteBtn" data-i18n="newNote" onclick="createNewNoteDirectly()">New Note</button>
           <button type="button" id="folderImportBtn" data-i18n="importMd" onclick="triggerDirectFileImport(getActiveTargetFolderId())">Import .md</button>
+        </div>
+        <div class="shared-folder-empty-card" id="sharedFolderEmptyCard" hidden>
+          <h2 class="shared-empty-title" id="sharedEmptyCardTitle" data-i18n="emptySharedFolderTitle">This shared folder has no notes yet</h2>
+          <div class="shared-empty-btn-row">
+            <button type="button" class="btn-primary" id="sharedEmptyWriteBtn" data-i18n="writeANoteBtn" onclick="createNewNoteDirectly(getActiveTargetFolderId())">Write a note</button>
+            <button type="button" class="backup-pill" id="sharedEmptyImportBtn" data-i18n="importFilesBtn" onclick="triggerDirectFileImport(getActiveTargetFolderId())">Import files</button>
+            <button type="button" class="backup-pill" id="sharedEmptyPasteAiBtn" data-i18n="pasteAiAnswerBtn" onclick="openPasteAiModal(getActiveTargetFolderId())">Paste AI answer</button>
+          </div>
+          <div class="shared-empty-links">
+            <button type="button" class="shared-empty-link-btn" id="sharedEmptyInviteLink" data-i18n="invitePeopleLink" onclick="openShareSpaceModal(getActiveTargetFolderId())">Invite people</button>
+            <button type="button" class="shared-empty-link-btn" id="sharedEmptyExamPromptLink" data-i18n="turnOldExamLink" onclick="openExamPromptDetailForFolder(getActiveTargetFolderId())">Turn an old exam into notes →</button>
+          </div>
         </div>
       </section>
 
@@ -5127,6 +5291,7 @@
               <span class="settings-row-desc" id="settingsGitHubStatus" data-i18n="notSignedIn">Not signed in</span>
             </div>
             <div class="backup-pill-row">
+              <button type="button" class="backup-pill" id="settingsHelpGuideBtn" data-i18n="gettingStartedGuide" onclick="closeSettingsModal(); openGettingStartedGuide();">Getting started with shared folders</button>
               <a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer" class="backup-pill" id="settingsGitHubRevokeLink" data-i18n="revokeAccess" style="text-decoration:none;" hidden>Manage access</a>
               <button type="button" class="backup-pill primary" id="settingsGitHubAuthBtn" data-i18n="signIn" onclick="handleSettingsGithubAuthClick()">Sign in</button>
             </div>
@@ -5522,6 +5687,9 @@
         </div>
 
         <div class="backup-banner" id="peopleErrorBanner" hidden></div>
+        <div class="backup-pill-row" id="peopleErrorActions" style="margin-top:6px;" hidden>
+          <button type="button" class="backup-pill primary" id="peopleErrorCopyLinkBtn" data-i18n="copyLink" onclick="copyOrShareSpaceLink()">Copy link</button>
+        </div>
 
         <!-- Incoming access requests (§5.3-C) -->
         <div class="backup-section" id="shareAccessRequestsSection" hidden>
@@ -6879,7 +7047,25 @@
         noteActionsLabel: "Note actions",
         pwaInstallTitle: "Add ClarityPad to your Home Screen",
         pwaInstallIosHint: "Tap Share ↗ then \"Add to Home Screen\".",
-        installBtn: "Install"
+        installBtn: "Install",
+        coachMarkShareButton: "New: share a folder with friends. They can read without an account.",
+        coachMarkSharedFolderStatus: "Changes sync automatically. You'll see who edited what.",
+        gotItBtn: "Got it",
+        emptySharedFolderTitle: "This shared folder has no notes yet",
+        writeANoteBtn: "Write a note",
+        importFilesBtn: "Import files",
+        pasteAiAnswerBtn: "Paste AI answer",
+        invitePeopleLink: "Invite people",
+        turnOldExamLink: "Turn an old exam into notes →",
+        offlineActionError: "You're offline. Your changes are saved on this device and will sync later.",
+        rateLimitedError: "GitHub is busy. Sign in to load faster, or try again in a few minutes.",
+        errorLostAccess: "You no longer have access to \"{folder}\". Your copy stays on this device as a normal folder.",
+        errorFolderDeletedRemotely: "\"{folder}\" was removed by its owner. Your copy stays on this device as a normal folder.",
+        errorPushFailed3x: "Couldn't sync \"{note}\". Your text is safe on this device.",
+        keepAsMyFolderBtn: "Keep as my folder",
+        tryAgainBtn: "Try again",
+        showDetailsBtn: "Show details",
+        hideDetailsBtn: "Hide details"
       },
       tr: {
         allNotes: "Tüm Notlar",
@@ -7159,7 +7345,25 @@
         noteActionsLabel: "Not işlemleri",
         pwaInstallTitle: "ClarityPad’i Ana Ekrana ekle",
         pwaInstallIosHint: "Paylaş ↗ düğmesine basıp \"Ana Ekrana Ekle\"yi seç.",
-        installBtn: "Yükle"
+        installBtn: "Yükle",
+        coachMarkShareButton: "Yeni: bir klasörü arkadaşlarınla paylaş. Hesap açmadan okuyabilirler.",
+        coachMarkSharedFolderStatus: "Değişiklikler otomatik eşitlenir. Kimin neyi düzenlediğini görürsün.",
+        gotItBtn: "Anladım",
+        emptySharedFolderTitle: "Bu paylaşılan klasörde henüz not yok",
+        writeANoteBtn: "Not yaz",
+        importFilesBtn: "Dosya içe aktar",
+        pasteAiAnswerBtn: "Yapay zekâ cevabını yapıştır",
+        invitePeopleLink: "Kişi davet et",
+        turnOldExamLink: "Eski bir sınavı notlara dönüştür →",
+        offlineActionError: "Çevrimdışısın. Değişikliklerin bu cihazda kaydedildi, daha sonra eşitlenecek.",
+        rateLimitedError: "GitHub şu an yoğun. Daha hızlı yüklemek için giriş yap veya birkaç dakika sonra tekrar dene.",
+        errorLostAccess: "\"{folder}\" klasörüne artık erişimin yok. Kopyan bu cihazda normal bir klasör olarak kalır.",
+        errorFolderDeletedRemotely: "\"{folder}\" sahibi tarafından kaldırıldı. Kopyan bu cihazda normal bir klasör olarak kalır.",
+        errorPushFailed3x: "\"{note}\" eşitlenemedi. Metnin bu cihazda güvende.",
+        keepAsMyFolderBtn: "Benim klasörüm olarak tut",
+        tryAgainBtn: "Tekrar dene",
+        showDetailsBtn: "Ayrıntıları göster",
+        hideDetailsBtn: "Ayrıntıları gizle"
       },
       de: {
         allNotes: "Alle Notizen",
@@ -7439,7 +7643,25 @@
         noteActionsLabel: "Notiz-Aktionen",
         pwaInstallTitle: "ClarityPad zum Home-Bildschirm hinzufügen",
         pwaInstallIosHint: "Teilen ↗ antippen und „Zum Home-Bildschirm“ wählen.",
-        installBtn: "Installieren"
+        installBtn: "Installieren",
+        coachMarkShareButton: "Neu: Ordner mit Freunden teilen. Lesen klappt auch ohne Konto.",
+        coachMarkSharedFolderStatus: "Änderungen synchronisieren automatisch. Du siehst, wer was bearbeitet hat.",
+        gotItBtn: "Verstanden",
+        emptySharedFolderTitle: "Dieser geteilte Ordner enthält noch keine Notizen",
+        writeANoteBtn: "Notiz schreiben",
+        importFilesBtn: "Dateien importieren",
+        pasteAiAnswerBtn: "KI-Antwort einfügen",
+        invitePeopleLink: "Personen einladen",
+        turnOldExamLink: "Altklausur in Notizen umwandeln →",
+        offlineActionError: "Du bist offline. Deine Änderungen sind auf diesem Gerät gespeichert und werden später synchronisiert.",
+        rateLimitedError: "GitHub ist ausgelastet. Melde dich zum schnelleren Laden an oder versuche es in ein paar Minuten erneut.",
+        errorLostAccess: "Du hast keinen Zugriff mehr auf „{folder}“. Deine Kopie bleibt als normaler Ordner auf diesem Gerät.",
+        errorFolderDeletedRemotely: "„{folder}“ wurde vom Eigentümer entfernt. Deine Kopie bleibt als normaler Ordner auf diesem Gerät.",
+        errorPushFailed3x: "„{note}“ konnte nicht synchronisiert werden. Dein Text ist auf diesem Gerät sicher.",
+        keepAsMyFolderBtn: "Als meinen Ordner behalten",
+        tryAgainBtn: "Erneut versuchen",
+        showDetailsBtn: "Details anzeigen",
+        hideDetailsBtn: "Details ausblenden"
       }
     };
 
@@ -11085,6 +11307,9 @@
     }
 
     function scheduleActiveNoteSave(delayMs = 300) {
+      if (typeof spaceRuntime === "object" && spaceRuntime && spaceRuntime.activeCoachMark && typeof dismissCoachMark === "function") {
+        dismissCoachMark(true);
+      }
       activeEditVersion++;
       hasPendingInputSave = true;
       if (saveDot && saveDot.classList) {
@@ -11998,7 +12223,15 @@
           : (workspaceState.activeFolderId
               ? workspaceState.notes.filter(n => n.folderId === workspaceState.activeFolderId)
               : []);
-        const isFolderEmpty = !isWorkspaceEmpty && activeNotes.length === 0;
+        const spacesOn = Boolean(typeof isSharedSpacesEnabled === "function" && isSharedSpacesEnabled());
+        const activeFolderObj = (!isAllView && workspaceState.activeFolderId)
+          ? workspaceState.folders.find(f => f.id === workspaceState.activeFolderId) || null
+          : null;
+        const isActiveSharedFolder = Boolean(activeFolderObj && activeFolderObj.sharedSpace);
+        const visibleActiveNotes = (spacesOn && typeof isSystemHiddenNote === "function")
+          ? activeNotes.filter(n => !isSystemHiddenNote(n))
+          : activeNotes;
+        const isFolderEmpty = !isWorkspaceEmpty && visibleActiveNotes.length === 0;
         const sidebarOpen = isSidebarCurrentlyOpen();
 
         const joinPreviewActive = Boolean(typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive());
@@ -12017,8 +12250,32 @@
         fldEmpty.hidden = joinPreviewActive || !isFolderEmpty;
         fldEmpty.style.display = (!joinPreviewActive && isFolderEmpty) ? "" : "none";
         if (isFolderEmpty && !joinPreviewActive) {
+          const showSharedEmpty = Boolean(spacesOn && isActiveSharedFolder);
           const fldTitle = document.getElementById("folderEmptyStateTitle");
-          if (fldTitle) fldTitle.textContent = t("noNoteSelected");
+          const localEmptyActions = document.getElementById("folderLocalEmptyActions");
+          const sharedEmptyCard = document.getElementById("sharedFolderEmptyCard");
+          if (sharedEmptyCard && typeof sharedEmptyCard.hidden === "boolean") {
+            sharedEmptyCard.hidden = !showSharedEmpty;
+            if (showSharedEmpty) {
+              const scTitle = document.getElementById("sharedEmptyCardTitle");
+              const scWrite = document.getElementById("sharedEmptyWriteBtn");
+              const scImp = document.getElementById("sharedEmptyImportBtn");
+              const scPaste = document.getElementById("sharedEmptyPasteAiBtn");
+              const scInv = document.getElementById("sharedEmptyInviteLink");
+              const scExam = document.getElementById("sharedEmptyExamPromptLink");
+              if (scTitle) scTitle.textContent = t("emptySharedFolderTitle");
+              if (scWrite) scWrite.textContent = t("writeANoteBtn");
+              if (scImp) scImp.textContent = t("importFilesBtn");
+              if (scPaste) scPaste.textContent = t("pasteAiAnswerBtn");
+              if (scInv) scInv.textContent = t("invitePeopleLink");
+              if (scExam) scExam.textContent = t("turnOldExamLink");
+            }
+          }
+          if (localEmptyActions && typeof localEmptyActions.hidden === "boolean") localEmptyActions.hidden = showSharedEmpty;
+          if (fldTitle) {
+            fldTitle.hidden = showSharedEmpty;
+            if (!showSharedEmpty) fldTitle.textContent = t("noNoteSelected");
+          }
         }
         if (wrapEl && wrapEl.style) {
           wrapEl.style.display = (joinPreviewActive || isWorkspaceEmpty || isFolderEmpty) ? "none" : "";
@@ -16373,9 +16630,20 @@
       }
     }
 
-    document.addEventListener("click", () => {
+    document.addEventListener("click", (e) => {
       closeMoreMenu();
       if (typeof closeMobileStageMoreMenu === "function") closeMobileStageMoreMenu();
+      if (typeof spaceRuntime === "object" && spaceRuntime && spaceRuntime.activeCoachMark) {
+        const insidePop = e && e.target && typeof e.target.closest === "function" && e.target.closest("#spaceCoachMarkPopover");
+        const isOpeningClick = Boolean(
+          typeof coachMarkOpeningEvent !== "undefined" && coachMarkOpeningEvent
+            ? (e === coachMarkOpeningEvent)
+            : (typeof coachMarkOpenedThisTick === "boolean" && coachMarkOpenedThisTick)
+        );
+        if (!insidePop && !isOpeningClick) {
+          if (typeof dismissCoachMark === "function") dismissCoachMark(true);
+        }
+      }
     });
     const moreMenuEl = document.getElementById("moreMenu");
     if (moreMenuEl) moreMenuEl.addEventListener("click", e => e.stopPropagation());
@@ -23236,26 +23504,60 @@ ClarityPad ile ders notlarını arkadaşlarınla birlikte düzenleyebilir, sür�
 
 ## 1. Klasör paylaş
 \`\`\`text
-[ 📁+ ] -> Yeni Paylaşılan Klasör…   veya   Klasöre sağ tık -> Klasörü Paylaş…
++-------------------------------------------------------+
+| [ 📁+ ] -> Yeni Paylaşılan Klasör…                    |
+| veya Klasör (⋯) -> Klasörü Paylaş…   veya   [ Paylaş ] |
++-------------------------------------------------------+
 \`\`\`
 Varsayılan olarak klasör yalnızca eklediğin kişilere açıktır. Herkesin hesap açmadan okuyabilmesi için **Bağlantıya sahip herkes görüntüleyebilir** seçeneğini kullanabilirsin.
 
 ## 2. Kişi davet et
+\`\`\`text
++-------------------------------------------------------+
+| Paylaş                                                |
+| [ Kullanıcı adı veya e-posta ekle… ]      [ Davet et ] |
+| Erişimi olan kişiler: @ali · @ayse                    |
+| [ Bağlantıyı kopyala ]   [ Şununla paylaş… ]          |
++-------------------------------------------------------+
+\`\`\`
 Paylaş penceresinden GitHub kullanıcı adı veya e-posta ekle, ya da **Bağlantıyı kopyala** ile davet bağlantısını WhatsApp veya e-posta üzerinden gönder.
 
 ## 3. Davet bağlantısı ile katıl
 \`\`\`text
-[ 📁+ ] -> Davet Bağlantısını Aç… -> Bağlantıyı yapıştır -> Notlarıma ekle / Klasöre katıl
++-------------------------------------------------------+
+| Paylaşılan klasör · @ali · 12 not                     |
+| [ Notlarıma ekle ]  veya  [ Klasöre katıl ]            |
++-------------------------------------------------------+
 \`\`\`
 Herkese açık klasörleri hesap açmadan okuyabilirsin.
 
 ## 4. Değişiklik öner
+\`\`\`text
++-------------------------------------------------------+
+| Düzenlemelerin öneri olarak gönderilecek.             |
+| [ Kısa açıklama… ]                  [ Öneriyi gönder ] |
++-------------------------------------------------------+
+\`\`\`
 Yalnızca görüntüleme iznin olan paylaşılan bir klasörde düzenleme yaptığında değişikliklerin editörlere **Öneri** olarak gönderilir.
 
 ## 5. Sürüm geçmişi
+\`\`\`text
++-------------------------------------------------------+
+| Sürüm Geçmişi  (⌥⇧⌘H)                                 |
+| Bugün · @ali · Düzenlendi                             |
+| Dün   · sen  · Sürüm geri yüklendi [ Bu sürümü yükle ] |
++-------------------------------------------------------+
+\`\`\`
 Herhangi bir paylaşılan notta \`⌥⇧⌘H\` kısayolunu veya not menüsünden **Sürüm Geçmişi** seçeneğini açarak önceki sürümleri görebilir ve tek tıkla geri yükleyebilirsin.
 
 ## 6. Yapay zekâ ile kullan
+\`\`\`text
++-------------------------------------------------------+
+| Yapay zekâ ile kullan                                 |
+| · ChatGPT, Claude, Gemini… için kopyala               |
+| · Hazır komutlar   · Yapay zekâ cevabını yapıştır     |
++-------------------------------------------------------+
+\`\`\`
 Klasör veya not menüsündeki **Yapay zekâ ile kullan** alt menüsünden tüm notları ChatGPT, Claude veya Gemini için tek seferde kopyalayabilir, hazır komutları kullanabilir ve yapay zekâ cevabını yeni not olarak yapıştırabilirsin.
 `;
       }
@@ -23266,26 +23568,60 @@ Mit ClarityPad kannst du Notizen gemeinsam bearbeiten, ältere Versionen wiederh
 
 ## 1. Ordner teilen
 \`\`\`text
-[ 📁+ ] -> Neuer geteilter Ordner…   oder   Rechtsklick -> Ordner teilen…
++-------------------------------------------------------+
+| [ 📁+ ] -> Neuer geteilter Ordner…                    |
+| oder Ordner (⋯) -> Ordner teilen…    oder   [ Teilen ] |
++-------------------------------------------------------+
 \`\`\`
 Standardmäßig haben nur hinzugefügte Personen Zugriff. Wenn alle ohne Konto lesen dürfen, wähle **Jeder mit dem Link kann ansehen**.
 
 ## 2. Personen einladen
+\`\`\`text
++-------------------------------------------------------+
+| Teilen                                                |
+| [ GitHub-Namen oder E-Mail eingeben… ]    [ Einladen ] |
+| Personen mit Zugriff: @ali · @anna                    |
+| [ Link kopieren ]   [ Teilen über… ]                  |
++-------------------------------------------------------+
+\`\`\`
 Gib im Teilen-Dialog einen GitHub-Namen oder eine E-Mail ein oder sende den Link per **Link kopieren** über WhatsApp oder E-Mail.
 
 ## 3. Über einen Einladungslink beitreten
 \`\`\`text
-[ 📁+ ] -> Einladungslink öffnen… -> Link einfügen -> Zu meinen Notizen / Ordner beitreten
++-------------------------------------------------------+
+| Geteilter Ordner · @ali · 12 Notizen                  |
+| [ Zu meinen Notizen ]  oder  [ Ordner beitreten ]     |
++-------------------------------------------------------+
 \`\`\`
 Öffentliche geteilte Ordner lassen sich auch ohne Konto lesen.
 
 ## 4. Änderungen vorschlagen
+\`\`\`text
++-------------------------------------------------------+
+| Deine Änderungen werden als Vorschlag gesendet.       |
+| [ Kurze Notiz… ]               [ Vorschlag senden ]   |
++-------------------------------------------------------+
+\`\`\`
 Wenn du in einem öffentlichen Ordner ohne direkte Schreibrechte bearbeitest, sendest du deine Änderungen als **Vorschlag** an die Bearbeiter.
 
 ## 5. Versionsverlauf
+\`\`\`text
++-------------------------------------------------------+
+| Versionsverlauf  (⌥⇧⌘H)                               |
+| Heute   · @ali · Bearbeitet                           |
+| Gestern · du   · Version wiederhergestellt [ Laden ]  |
++-------------------------------------------------------+
+\`\`\`
 Öffne über \`⌥⇧⌘H\` oder das Notizmenü den **Versionsverlauf**, prüfe Änderungen und stelle frühere Versionen mit einem Klick wieder her.
 
 ## 6. Mit KI verwenden
+\`\`\`text
++-------------------------------------------------------+
+| Mit KI verwenden                                      |
+| · Für ChatGPT, Claude, Gemini… kopieren               |
+| · Fertige Prompts   · KI-Antwort als Notiz einfügen   |
++-------------------------------------------------------+
+\`\`\`
 Über das Untermenü **Mit KI verwenden** kopierst du Notizen für ChatGPT, Claude oder Gemini, nutzt fertige Prompts und fügst KI-Antworten direkt als neue Notiz ein.
 `;
       }
@@ -23295,26 +23631,60 @@ Share folders of Markdown notes with friends, sync automatically, restore past v
 
 ## 1. Share a folder
 \`\`\`text
-[ 📁+ ] -> New Shared Folder…   or   Right-click a folder -> Share Folder…
++-------------------------------------------------------+
+| [ 📁+ ] -> New Shared Folder…                         |
+| or Folder (⋯) -> Share Folder…       or    [ Share ]  |
++-------------------------------------------------------+
 \`\`\`
 Folders start private (**Only people added**). Choose **Anyone with the link can view** when you want people to read without an account.
 
 ## 2. Invite people
+\`\`\`text
++-------------------------------------------------------+
+| Share                                                 |
+| [ GitHub username or e-mail… ]            [ Invite ]  |
+| People with access: @ali · @sarah                     |
+| [ Copy link ]   [ Share via… ]                        |
++-------------------------------------------------------+
+\`\`\`
 Add a GitHub username or e-mail in the Share dialog, or click **Copy link** to send the invite link via WhatsApp or e-mail.
 
 ## 3. Join from an invite link
 \`\`\`text
-[ 📁+ ] -> Open Invite Link… -> Paste link -> Add to my notes / Join folder
++-------------------------------------------------------+
+| Shared folder · @ali · 12 notes                       |
+| [ Add to my notes ]  or  [ Join folder ]              |
++-------------------------------------------------------+
 \`\`\`
 Public shared folders open in Reader mode immediately with no sign-in required.
 
 ## 4. Suggest changes
+\`\`\`text
++-------------------------------------------------------+
+| Your changes will be sent as a suggestion.            |
+| [ Short note… ]                 [ Send suggestion ]   |
++-------------------------------------------------------+
+\`\`\`
 When editing a public folder where you are not an editor, your edits stay local until you click **Send suggestion**.
 
 ## 5. Version history
+\`\`\`text
++-------------------------------------------------------+
+| Version History  (⌥⇧⌘H)                               |
+| Today     · @ali · Edited                             |
+| Yesterday · you  · Restored   [ Restore this version ]|
++-------------------------------------------------------+
+\`\`\`
 Press \`⌥⇧⌘H\` (or choose **Version History** in a note's menu) to inspect earlier edits and restore any version in one click.
 
 ## 6. Use with AI
+\`\`\`text
++-------------------------------------------------------+
+| Use with AI                                           |
+| · Copy for ChatGPT, Claude, Gemini…                   |
+| · Ready-made prompts   · Paste AI answer as new note  |
++-------------------------------------------------------+
+\`\`\`
 Open **Use with AI** from any shared folder or note menu to copy notes for ChatGPT, Claude, or Gemini, pick a ready-made prompt, or paste an AI answer directly as a new note.
 `;
     }
@@ -24214,7 +24584,11 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         lastSeenShaBeforeOpenByNoteId: new Map(),
         suggestionsSelectedId: null,
         suggestionsListCache: [],
-        pendingConfirmAction: null
+        pendingConfirmAction: null,
+        coachMarkShownThisSession: false,
+        activeCoachMark: null,
+        folderErrorPresentations: new Map(),
+        spaceErrorDetailsExpanded: false
       };
 
       const REQUESTED_SPACES_PREF_KEY = "claritypad.spaces.requestedAccess.v1";
@@ -24844,6 +25218,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           if (head.etag) ss.etag = head.etag;
 
           if (head.notModified || (head.sha && head.sha === ss.lastSyncedCommitSha)) {
+            clearSpaceErrorPresentation(folderId);
             await this.refreshOpenSuggestionsCount(folderId);
             if (!Array.isArray(ss.cachedRecentEditors) || ss.cachedRecentEditors.length === 0) {
               void this.refreshFolderCollaborationMeta(folderId, { headSha: head.sha || ss.lastSyncedCommitSha }).catch(() => {});
@@ -25137,6 +25512,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           }
 
           if (baseBatch.length > 0) await putSharedBaseBatch(baseBatch);
+          clearSpaceErrorPresentation(folderId);
           await this.refreshOpenSuggestionsCount(folderId);
           void this.refreshFolderCollaborationMeta(folderId, { headSha }).catch(() => {});
           ss.lastSyncedCommitSha = headSha;
@@ -25157,10 +25533,15 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           }
           return { pulled: true, conflictCreated, sha: headSha };
         } catch (err) {
-          ss.status = (typeof navigator !== "undefined" && navigator.onLine === false) ? "offline" : (prevStatus === "attention" ? "attention" : "offline");
+          const pres = recordSpaceErrorPresentation(folderId, err, { operation: "pull" });
+          ss.status = pres.kind === "offline"
+            ? "offline"
+            : ((pres.kind === "lost_access" || pres.kind === "folder_deleted" || pres.kind === "rate_limited")
+                ? "attention"
+                : (prevStatus === "attention" ? "attention" : "offline"));
           saveWorkspaceIndex();
           syncSharedSpacesChrome();
-          if (!silent) showToast(sanitizeSpaceErrorMessage(err), 4000);
+          if (!silent) showToast(pres.message, 4000);
           throw err;
         } finally {
           spaceRuntime.activeSyncs.delete(folderId);
@@ -25282,6 +25663,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
               ss.deletedRemotePaths = [];
               if (!ss.systemFiles || typeof ss.systemFiles !== "object") ss.systemFiles = {};
               ss.systemFiles["INDEX.md"] = indexMd;
+              clearSpaceErrorPresentation(folderId);
               ss.lastSyncedCommitSha = commitRes.sha;
               ss.lastSyncedAt = now;
               ss.status = hasUnresolvedSpaceConflicts(folderId) ? "attention" : "synced";
@@ -25309,24 +25691,32 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
                   return { pushed: false, conflictCreated: true };
                 }
                 if (attempt < maxRetries) continue;
+                const failNote = (changedItems && changedItems[0] && changedItems[0].note)
+                  || workspaceState.notes.find(n => n.id === workspaceState.activeNoteId && n.folderId === folderId)
+                  || null;
+                const pres = recordSpaceErrorPresentation(folderId, err, { operation: "push", noteTitle: failNote ? failNote.title : folder.name });
                 ss.status = "attention";
                 saveWorkspaceIndex();
                 syncSharedSpacesChrome();
-                if (!silent) showToast(sanitizeSpaceErrorMessage(err), 4500);
+                if (!silent) showToast(pres.message, 4500);
                 return { pushed: false, attention: true };
               }
               throw err;
             }
           }
+          const finalNote = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId && n.folderId === folderId) || null;
+          recordSpaceErrorPresentation(folderId, { code: "push_failed_3x", message: "Push retries exhausted" }, { operation: "push", noteTitle: finalNote ? finalNote.title : folder.name });
           ss.status = "attention";
           saveWorkspaceIndex();
           syncSharedSpacesChrome();
           return { pushed: false, attention: true };
         } catch (err) {
-          ss.status = (typeof navigator !== "undefined" && navigator.onLine === false) ? "offline" : "attention";
+          const activeNoteObj = workspaceState.notes.find(n => n.id === workspaceState.activeNoteId && n.folderId === folderId) || null;
+          const pres = recordSpaceErrorPresentation(folderId, err, { operation: "push", noteTitle: activeNoteObj ? activeNoteObj.title : folder.name });
+          ss.status = pres.kind === "offline" ? "offline" : "attention";
           saveWorkspaceIndex();
           syncSharedSpacesChrome();
-          if (!silent) showToast(sanitizeSpaceErrorMessage(err), 4000);
+          if (!silent) showToast(pres.message, 4000);
           throw err;
         } finally {
           spaceRuntime.activeSyncs.delete(folderId);
@@ -26068,6 +26458,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         saveWorkspaceIndex();
         syncWorkspaceView();
+        if (typeof renderLibrarySidebar === "function") renderLibrarySidebar();
         void pruneUnusedSharedBases();
         return true;
       },
@@ -26785,6 +27176,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         const menu = document.getElementById("stageModeMenu");
         const btn = document.getElementById("stageModePillBtn");
         if (!menu || !btn || btn.disabled) return;
+        if (spaceRuntime.activeCoachMark) dismissCoachMark(true);
         const next = typeof forceOpen === "boolean" ? forceOpen : menu.hidden;
         menu.hidden = !next;
         btn.setAttribute("aria-expanded", String(next));
@@ -26919,6 +27311,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           syncStageModePill(null, false);
           syncStageShareButton(false, false);
           if (banners) { banners.hidden = true; if (banners.style) banners.style.display = "none"; }
+          if (typeof closeSpaceCoachMark === "function") closeSpaceCoachMark(false);
+          const errHost = document.getElementById("spaceStageErrorHost");
+          if (errHost) errHost.hidden = true;
           if (preview && preview.classList) {
             preview.classList.remove("shared-space-note");
             preview.classList.remove("show-changes-mode");
@@ -26937,6 +27332,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         syncStageShareButton(isSharedNote, isLocalNote);
         renderStageEditorAvatars(folder, isSharedNote);
         syncStageModePill(folder, isSharedNote);
+        const shareBtnEl = document.getElementById("stageShareBtn");
+        if (shareBtnEl && typeof shareBtnEl.setAttribute === "function") shareBtnEl.setAttribute("aria-label", t("share"));
+        const modePillEl = document.getElementById("stageModePillBtn");
+        const modeLblEl = document.getElementById("stageModeLabel");
+        if (modePillEl && modeLblEl && typeof modePillEl.setAttribute === "function") {
+          modePillEl.setAttribute("aria-label", modeLblEl.textContent || t("editing"));
+        }
         if (saveDotEl && saveDotEl.style) {
           // §4.1: remove redundant Save Status dot on shared notes while keeping it on local notes
           saveDotEl.style.display = isSharedNote ? "none" : "";
@@ -26964,6 +27366,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (!isSharedNote) {
         if (banners) { banners.hidden = true; if (banners.style) banners.style.display = "none"; }
         if (preview && preview.classList) preview.classList.remove("show-changes-mode");
+        renderActiveSpaceErrorBanner();
+        evaluateCoachMarkIfNeeded();
         return;
       }
 
@@ -27079,6 +27483,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         banners.hidden = !anyBannerVisible;
         if (banners.style) banners.style.display = anyBannerVisible ? "" : "none";
       }
+      renderActiveSpaceErrorBanner();
+      evaluateCoachMarkIfNeeded();
       void annotatePreviewChangesIfActive();
     }
 
@@ -27086,8 +27492,14 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const activeNote = workspaceState && workspaceState.activeNoteId
         ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
         : null;
-      const folder = activeNote ? getSharedFolderById(activeNote.folderId) : null;
+      const folder = activeNote ? getSharedFolderById(activeNote.folderId) : getSharedFolderById(workspaceState && workspaceState.activeFolderId);
       if (!folder) return;
+      const existingErr = spaceRuntime.folderErrorPresentations.get(folder.id);
+      if (existingErr) {
+        existingErr.dismissed = false;
+        renderActiveSpaceErrorBanner();
+        return;
+      }
       if (hasUnresolvedSpaceConflicts(folder.id)) {
         openSpaceConflictCompare(activeNote.id);
         return;
@@ -27773,6 +28185,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     function openShareDialogForActiveNote() {
       if (!isSharedSpacesEnabled()) return;
+      if (spaceRuntime.activeCoachMark === "shareButton") dismissCoachMark(true);
       const activeNote = workspaceState && workspaceState.activeNoteId
         ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId)
         : null;
@@ -28152,6 +28565,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       if (!isSharedSpacesEnabled()) return;
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!folder) return;
+      if (spaceRuntime.activeCoachMark) dismissCoachMark(true);
       setSpacesBanner("shareSpaceBanner", "");
       setSpacesBanner("peopleErrorBanner", "");
       clearShareLookupCards();
@@ -28413,6 +28827,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     async function performInviteByUsername(fid, username) {
       setSpacesBanner("peopleErrorBanner", "");
+      const acts = document.getElementById("peopleErrorActions");
+      if (acts) acts.hidden = true;
       try {
         await spaceSync.inviteSpacePerson(fid, username);
         const inp = document.getElementById("peopleInviteInput");
@@ -28423,6 +28839,9 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       } catch (err) {
         if (err && err.status === 404) {
           setSpacesBanner("peopleErrorBanner", tFmt("userNotFound", { x: username.replace(/^@/, "") }), "error");
+        } else if (err && err.code === "invite_limit") {
+          setSpacesBanner("peopleErrorBanner", t("inviteLimitError"), "warning");
+          if (acts) acts.hidden = false;
         } else {
           setSpacesBanner("peopleErrorBanner", sanitizeSpaceErrorMessage(err), "error");
         }
@@ -29022,9 +29441,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
           }
         }
       } catch (err) {
+        const pres = mapSpaceErrorPresentation(err, { operation: "join" });
         if (statusEl) {
           statusEl.hidden = false;
-          statusEl.textContent = sanitizeSpaceErrorMessage(err);
+          statusEl.textContent = pres.message;
+        }
+        if (pres.kind === "rate_limited" && signInBtn && !deviceFlowAuth.isSignedIn()) {
+          signInBtn.hidden = false;
         }
       }
     }
@@ -29712,6 +30135,35 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
     }
 
     function closeTopSharedSpacesModal() {
+      if (spaceRuntime.activeCoachMark) {
+        dismissCoachMark(true);
+        return true;
+      }
+      const shareMenu = document.getElementById("shareGeneralAccessMenu");
+      if (shareMenu && typeof shareMenu.hidden === "boolean" && !shareMenu.hidden) {
+        toggleShareGeneralAccessMenu(false);
+        return true;
+      }
+      const modeMenu = document.getElementById("stageModeMenu");
+      if (modeMenu && typeof modeMenu.hidden === "boolean" && !modeMenu.hidden) {
+        toggleStageModeMenu(false);
+        return true;
+      }
+      const sugMore = document.getElementById("suggestionsMoreMenu");
+      if (sugMore && typeof sugMore.hidden === "boolean" && !sugMore.hidden) {
+        closeOverflowMenus();
+        return true;
+      }
+      const revMore = document.getElementById("suggestionReviewMoreMenu");
+      if (revMore && typeof revMore.hidden === "boolean" && !revMore.hidden) {
+        closeOverflowMenus();
+        return true;
+      }
+      const mobileMore = document.getElementById("mobileStageMoreMenu");
+      if (mobileMore && typeof mobileMore.hidden === "boolean" && !mobileMore.hidden) {
+        if (typeof closeMobileStageMoreMenu === "function") closeMobileStageMoreMenu();
+        return true;
+      }
       const menu = document.getElementById("folderActionMenu");
       if (menu && typeof menu.hidden === "boolean" && !menu.hidden) {
         closeFolderActionMenu();
@@ -29754,6 +30206,335 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       return true;
     }
 
+    // =========================================================================
+    // UX-6: Coach Marks (§7.2), Exam Prompt CTA (§7.3), Plain Errors (§8) & A11y (§9)
+    // =========================================================================
+    const COACH_SHARE_PREF_KEY = "claritypad.coachMark.shareSeen";
+    const COACH_SHARED_FOLDER_PREF_KEY = "claritypad.coachMark.sharedFolderSeen";
+    let coachMarkOpeningEvent = null;
+    let coachMarkOpenedThisTick = false;
+    let coachMarkOpenTimer = null;
+
+    function hasVisibleActionBannerOrMenu() {
+      if (typeof document === "undefined" || typeof document.getElementById !== "function") return false;
+      const errHost = document.getElementById("spaceStageErrorHost");
+      const errBanner = document.getElementById("spaceErrorBanner");
+      if (errHost && !errHost.hidden && errBanner && !errBanner.hidden && spaceRuntime.folderErrorPresentations.size > 0) {
+        return true;
+      }
+      const banners = document.getElementById("spaceNoteBanners");
+      if (banners && !banners.hidden && (!banners.style || banners.style.display !== "none")) {
+        const bannerIds = [
+          "spaceContributorBar",
+          "spaceReaderEditHint",
+          "spaceConflictBanner",
+          "spaceChangedSinceBanner",
+          "spaceSuggestionsWaitingBanner",
+          "spaceExternalChangesBar"
+        ];
+        if (bannerIds.some(id => {
+          const el = document.getElementById(id);
+          return Boolean(el && !el.hidden && (!el.style || el.style.display !== "none"));
+        })) return true;
+      }
+      const modePillBtn = document.getElementById("stageModePillBtn");
+      const modeMenu = document.getElementById("stageModeMenu");
+      if (modeMenu && !modeMenu.hidden && modePillBtn && modePillBtn.getAttribute && modePillBtn.getAttribute("aria-expanded") === "true") {
+        return true;
+      }
+      const folderMenu = document.getElementById("folderActionMenu");
+      if (folderMenu && !folderMenu.hidden && (!folderMenu.style || folderMenu.style.display !== "none") && folderMenu.getAttribute && folderMenu.getAttribute("data-menu-owner")) {
+        return true;
+      }
+      if (typeof openRowMenuNoteId !== "undefined" && openRowMenuNoteId) return true;
+      const mobileMoreBtn = document.getElementById("mobileStageMoreBtn");
+      const mobileMoreMenu = document.getElementById("mobileStageMoreMenu");
+      if (mobileMoreMenu && !mobileMoreMenu.hidden && mobileMoreBtn && mobileMoreBtn.getAttribute && mobileMoreBtn.getAttribute("aria-expanded") === "true") {
+        return true;
+      }
+      return false;
+    }
+
+    function nextEligibleCoachMark({
+      enabled = true,
+      coachMarkShownThisSession = false,
+      hasSeenShareCoachMark = false,
+      hasSeenSharedFolderCoachMark = false,
+      hasAtLeastOneVisibleNote = false,
+      isActiveFolderShared = false,
+      isBlockingOverlayPresented = false
+    } = {}) {
+      if (!enabled || coachMarkShownThisSession || isBlockingOverlayPresented) return null;
+      if (isActiveFolderShared) {
+        return hasSeenSharedFolderCoachMark ? null : "sharedFolderStatus";
+      }
+      return (hasAtLeastOneVisibleNote && !hasSeenShareCoachMark) ? "shareButton" : null;
+    }
+
+    function closeSpaceCoachMark(markAsSeen = false) {
+      const activeKind = spaceRuntime.activeCoachMark;
+      if (markAsSeen && activeKind) {
+        if (activeKind === "shareButton") safeSetStorage(COACH_SHARE_PREF_KEY, "1");
+        else if (activeKind === "sharedFolderStatus") safeSetStorage(COACH_SHARED_FOLDER_PREF_KEY, "1");
+      }
+      spaceRuntime.activeCoachMark = null;
+      coachMarkOpenedThisTick = false;
+      coachMarkOpeningEvent = null;
+      if (coachMarkOpenTimer) {
+        clearTimeout(coachMarkOpenTimer);
+        coachMarkOpenTimer = null;
+      }
+      const pop = document.getElementById("spaceCoachMarkPopover");
+      if (pop) pop.hidden = true;
+    }
+
+    function dismissCoachMark(markAsSeen = true) {
+      closeSpaceCoachMark(Boolean(markAsSeen));
+    }
+
+    function evaluateCoachMarkIfNeeded() {
+      const enabled = isSharedSpacesEnabled();
+      const pop = document.getElementById("spaceCoachMarkPopover");
+      if (!pop) return null;
+      const isBlockingOverlayPresented =
+        (typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive()) ||
+        hasVisibleActionBannerOrMenu() ||
+        Boolean(typeof document.querySelector === "function" && document.querySelector(".backup-backdrop.open, .modal-backdrop.open, .cmd-backdrop.open"));
+      const notesList = (workspaceState && Array.isArray(workspaceState.notes)) ? workspaceState.notes : [];
+      const hasAtLeastOneVisibleNote = notesList.some(n => !(typeof isSystemHiddenNote === "function" && isSystemHiddenNote(n)));
+      const activeFolder = (workspaceState && workspaceState.activeFolderId)
+        ? (workspaceState.folders || []).find(f => f.id === workspaceState.activeFolderId) || null
+        : null;
+      const isActiveFolderShared = Boolean(activeFolder && activeFolder.sharedSpace);
+
+      if (isBlockingOverlayPresented) {
+        closeSpaceCoachMark(false);
+        return null;
+      }
+
+      if (spaceRuntime.activeCoachMark) return spaceRuntime.activeCoachMark;
+
+      const kind = nextEligibleCoachMark({
+        enabled,
+        coachMarkShownThisSession: Boolean(spaceRuntime.coachMarkShownThisSession),
+        hasSeenShareCoachMark: safeGetStorage(COACH_SHARE_PREF_KEY) === "1",
+        hasSeenSharedFolderCoachMark: safeGetStorage(COACH_SHARED_FOLDER_PREF_KEY) === "1",
+        hasAtLeastOneVisibleNote,
+        isActiveFolderShared,
+        isBlockingOverlayPresented
+      });
+      if (!kind) {
+        pop.hidden = true;
+        return null;
+      }
+      spaceRuntime.activeCoachMark = kind;
+      spaceRuntime.coachMarkShownThisSession = true;
+      const curEv = (typeof window !== "undefined" && window.event && window.event.type === "click") ? window.event : null;
+      coachMarkOpeningEvent = curEv;
+      coachMarkOpenedThisTick = true;
+      if (coachMarkOpenTimer) clearTimeout(coachMarkOpenTimer);
+      if (typeof setTimeout === "function") {
+        coachMarkOpenTimer = setTimeout(() => {
+          coachMarkOpenedThisTick = false;
+          coachMarkOpeningEvent = null;
+          coachMarkOpenTimer = null;
+        }, 0);
+      } else {
+        coachMarkOpenedThisTick = false;
+      }
+      const textEl = document.getElementById("spaceCoachMarkText");
+      const gotItEl = document.getElementById("spaceCoachMarkGotItBtn");
+      if (textEl) {
+        textEl.textContent = kind === "sharedFolderStatus" ? t("coachMarkSharedFolderStatus") : t("coachMarkShareButton");
+      }
+      if (gotItEl) gotItEl.textContent = t("gotItBtn");
+      pop.setAttribute("data-coach-kind", kind);
+      pop.hidden = false;
+      return kind;
+    }
+
+    function stripSensitiveTokensForDetails(text) {
+      return String(text || "")
+        .replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]+\b/g, "[redacted]")
+        .replace(/\bgithub_pat_[A-Za-z0-9_]+\b/g, "[redacted]")
+        .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1[redacted]");
+    }
+
+    function mapSpaceErrorPresentation(err, opts = {}) {
+      const status = err && typeof err === "object" ? err.status : undefined;
+      const code = err && typeof err === "object" ? String(err.code || "") : "";
+      const raw = err && typeof err === "object"
+        ? (typeof err.message === "string" ? err.message : (typeof err.userMessage === "string" ? err.userMessage : String(err)))
+        : String(err == null ? "" : err);
+      const folderName = String(opts.folderName || t("sharedFolder"));
+      const noteTitle = String(opts.noteTitle || folderName);
+      const detailsParts = [];
+      if (status) detailsParts.push(`HTTP ${status}`);
+      if (code) detailsParts.push(`code=${code}`);
+      if (raw) detailsParts.push(stripSensitiveTokensForDetails(raw));
+      const technicalDetails = detailsParts.join(" · ");
+
+      if (code === "invite_limit" || ((status === 403 || status === 422 || status === 429) && /50|invit|daily/i.test(raw))) {
+        return { kind: "invite_limit", message: t("inviteLimitError"), actionKind: "copyLink", actionTitle: t("copyLink"), technicalDetails };
+      }
+      if (code === "user_not_found" || (opts.operation === "invite" && status === 404)) {
+        return { kind: "user_not_found", message: tFmt("userNotFound", { x: opts.username || "" }), actionKind: null, actionTitle: null, technicalDetails };
+      }
+      const isOffline = (typeof navigator !== "undefined" && navigator.onLine === false) || code === "offline" || /offline|networkerror|failed to fetch|enotfound|econnrefused/i.test(raw);
+      if (isOffline) {
+        return { kind: "offline", message: t("offlineActionError"), actionKind: null, actionTitle: null, technicalDetails };
+      }
+      const isRateLimit = status === 429 || (status === 403 && /rate.?limit|secondary|abuse|retry/i.test(raw)) || /rate.?limit/i.test(raw);
+      if (isRateLimit) {
+        return { kind: "rate_limited", message: t("rateLimitedError"), actionKind: "continueWithGitHub", actionTitle: t("continueGitHub"), technicalDetails };
+      }
+      if (status === 404) {
+        return { kind: "folder_deleted", message: tFmt("errorFolderDeletedRemotely", { folder: folderName }), actionKind: "keepAsMyFolder", actionTitle: t("keepAsMyFolderBtn"), technicalDetails };
+      }
+      if (status === 403) {
+        return { kind: "lost_access", message: tFmt("errorLostAccess", { folder: folderName }), actionKind: "keepAsMyFolder", actionTitle: t("keepAsMyFolderBtn"), technicalDetails };
+      }
+      if (opts.operation === "push" || code === "non_fast_forward" || code === "push_failed_3x") {
+        return { kind: "push_failed", message: tFmt("errorPushFailed3x", { note: noteTitle }), actionKind: "tryAgain", actionTitle: t("tryAgainBtn"), technicalDetails };
+      }
+      return { kind: "generic", message: sanitizeSpaceErrorMessage(err), actionKind: "tryAgain", actionTitle: t("tryAgainBtn"), technicalDetails };
+    }
+
+    function recordSpaceErrorPresentation(folderId, err, opts = {}) {
+      const folder = workspaceState && Array.isArray(workspaceState.folders)
+        ? workspaceState.folders.find(f => f.id === folderId) || null
+        : null;
+      const pres = mapSpaceErrorPresentation(err, {
+        ...opts,
+        folderName: opts.folderName || (folder && folder.name) || t("sharedFolder")
+      });
+      pres.folderId = folderId || null;
+      pres.dismissed = false;
+      if (folderId) {
+        spaceRuntime.folderErrorPresentations.set(folderId, pres);
+      }
+      spaceRuntime.spaceErrorDetailsExpanded = false;
+      return pres;
+    }
+
+    function clearSpaceErrorPresentation(folderId) {
+      if (folderId && spaceRuntime.folderErrorPresentations.has(folderId)) {
+        spaceRuntime.folderErrorPresentations.delete(folderId);
+      }
+      spaceRuntime.spaceErrorDetailsExpanded = false;
+    }
+
+    function dismissSpaceErrorPresentation(folderId) {
+      const fid = folderId || (workspaceState && workspaceState.activeFolderId);
+      const pres = fid ? spaceRuntime.folderErrorPresentations.get(fid) : null;
+      if (pres) pres.dismissed = true;
+      renderActiveSpaceErrorBanner();
+    }
+
+    function dismissActiveSpaceErrorBanner() {
+      dismissSpaceErrorPresentation();
+    }
+
+    function getActiveSpaceErrorPresentation() {
+      if (!isSharedSpacesEnabled()) return null;
+      if (typeof isSpaceJoinPreviewActive === "function" && isSpaceJoinPreviewActive()) return null;
+      const activeNote = workspaceState && workspaceState.activeNoteId
+        ? workspaceState.notes.find(n => n.id === workspaceState.activeNoteId) || null
+        : null;
+      const folder = activeNote
+        ? getSharedFolderById(activeNote.folderId)
+        : getSharedFolderById(workspaceState && workspaceState.activeFolderId);
+      if (!folder) return null;
+      const pres = spaceRuntime.folderErrorPresentations.get(folder.id) || null;
+      return (pres && !pres.dismissed) ? pres : null;
+    }
+
+    function toggleSpaceErrorDetails() {
+      spaceRuntime.spaceErrorDetailsExpanded = !spaceRuntime.spaceErrorDetailsExpanded;
+      renderActiveSpaceErrorBanner();
+    }
+
+    function renderActiveSpaceErrorBanner() {
+      const host = document.getElementById("spaceStageErrorHost");
+      const banner = document.getElementById("spaceErrorBanner");
+      if (!host || !banner) return;
+      const pres = getActiveSpaceErrorPresentation();
+      if (!pres) {
+        host.hidden = true;
+        banner.hidden = true;
+        return;
+      }
+      const msgEl = document.getElementById("spaceErrorMessage");
+      const actBtn = document.getElementById("spaceErrorActionBtn");
+      const detBtn = document.getElementById("spaceErrorDetailsBtn");
+      const detBox = document.getElementById("spaceErrorDetailsBox");
+      banner.setAttribute("data-error-kind", pres.kind || "generic");
+      if (msgEl) msgEl.textContent = pres.message || "";
+      if (actBtn) {
+        const hasAction = Boolean(pres.actionKind && pres.actionTitle);
+        actBtn.hidden = !hasAction;
+        if (hasAction) actBtn.textContent = pres.actionTitle;
+      }
+      const hasDetails = Boolean(pres.technicalDetails && (pres.kind === "push_failed" || pres.kind === "generic"));
+      if (detBtn) {
+        detBtn.hidden = !hasDetails;
+        detBtn.textContent = spaceRuntime.spaceErrorDetailsExpanded ? t("hideDetailsBtn") : t("showDetailsBtn");
+        detBtn.setAttribute("aria-expanded", String(Boolean(spaceRuntime.spaceErrorDetailsExpanded)));
+      }
+      if (detBox) {
+        detBox.hidden = !(hasDetails && spaceRuntime.spaceErrorDetailsExpanded);
+        detBox.textContent = pres.technicalDetails || "";
+      }
+      banner.hidden = false;
+      host.hidden = false;
+      closeSpaceCoachMark(false);
+    }
+
+    async function performSpaceErrorAction(folderId) {
+      const fid = folderId || (workspaceState && workspaceState.activeFolderId);
+      const pres = fid ? spaceRuntime.folderErrorPresentations.get(fid) : null;
+      if (!pres || !pres.actionKind) return false;
+      if (pres.actionKind === "copyLink") {
+        spaceRuntime.shareDialogFolderId = fid;
+        await copyOrShareSpaceLink();
+        return true;
+      }
+      if (pres.actionKind === "continueWithGitHub") {
+        requestSignInForAction({ type: "sync", folderId: fid }, () => {
+          if (fid) void spaceSync.syncSpace(fid, { silent: false }).catch(() => {});
+        });
+        return true;
+      }
+      if (pres.actionKind === "keepAsMyFolder") {
+        const ok = spaceSync.keepSharedFolderAsLocalCopy(fid);
+        clearSpaceErrorPresentation(fid);
+        renderActiveSpaceErrorBanner();
+        showToast(t("keepAsMyFolderBtn"), 2500);
+        return ok;
+      }
+      if (pres.actionKind === "tryAgain") {
+        clearSpaceErrorPresentation(fid);
+        renderActiveSpaceErrorBanner();
+        await spaceSync.syncSpace(fid, { silent: false }).catch(() => {});
+        return true;
+      }
+      return false;
+    }
+
+    function performActiveSpaceErrorBannerAction() {
+      const pres = getActiveSpaceErrorPresentation();
+      return performSpaceErrorAction(pres && pres.folderId);
+    }
+
+    function openExamPromptDetailForFolder(folderId) {
+      const fid = folderId || (workspaceState && workspaceState.activeFolderId);
+      if (!fid) return;
+      openSpacePromptsModal(fid);
+      const prompts = spaceSync.getPromptsForSpace(fid);
+      const examPrompt = prompts.find(p => p.filename === "convert-source-to-md.md") || prompts[0];
+      if (examPrompt) showSpacePromptDetail(examPrompt);
+    }
+
     async function initSharedSpaces() {
       loadRequestedSpaceKeys();
       if (!isSharedSpacesEnabled()) {
@@ -29781,11 +30562,38 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
             const sugOpen = document.getElementById("suggestionsBackdrop")?.classList?.contains("open");
             const confOpen = document.getElementById("spaceConfirmBackdrop")?.classList?.contains("open");
             if (e.key === "Escape") {
+              if (spaceRuntime.activeCoachMark) { dismissCoachMark(true); return; }
               if (confOpen) { closeSpaceConfirmDialog(); return; }
               if (vhOpen) { closeVersionHistoryModal(); return; }
               if (sugOpen) { closeSuggestionsModal(); return; }
+              const shareMenu = document.getElementById("shareGeneralAccessMenu");
+              if (shareMenu && !shareMenu.hidden) { toggleShareGeneralAccessMenu(false); return; }
               const modeMenu = document.getElementById("stageModeMenu");
               if (modeMenu && !modeMenu.hidden) { toggleStageModeMenu(false); return; }
+              const folderMenu = document.getElementById("folderActionMenu");
+              if (folderMenu && !folderMenu.hidden) { closeFolderActionMenu(); return; }
+              closeOverflowMenus();
+            }
+            if ((e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") && !sugOpen) {
+              const activeEl = document.activeElement;
+              const openMenu = activeEl && typeof activeEl.closest === "function"
+                ? activeEl.closest('[role="menu"]')
+                : null;
+              if (openMenu && !openMenu.hidden) {
+                const items = Array.from(openMenu.querySelectorAll('button:not([hidden]), [role="menuitem"]:not([hidden]), [role="menuitemradio"]:not([hidden])'))
+                  .filter(el => !el.disabled);
+                if (items.length > 0) {
+                  e.preventDefault();
+                  const idx = items.indexOf(activeEl);
+                  let nextIdx = 0;
+                  if (e.key === "ArrowDown") nextIdx = idx === -1 ? 0 : (idx + 1) % items.length;
+                  else if (e.key === "ArrowUp") nextIdx = idx <= 0 ? items.length - 1 : idx - 1;
+                  else if (e.key === "Home") nextIdx = 0;
+                  else if (e.key === "End") nextIdx = items.length - 1;
+                  if (items[nextIdx] && typeof items[nextIdx].focus === "function") items[nextIdx].focus();
+                  return;
+                }
+              }
             }
             if (sugOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
               const tag = e.target && e.target.tagName;
@@ -29939,6 +30747,18 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         dismissPwaInstallHint,
         refreshPwaInstallHintVisibility,
         initPwaAndMobileRoutes,
+        nextEligibleCoachMark,
+        evaluateCoachMarkIfNeeded,
+        dismissCoachMark,
+        mapSpaceErrorPresentation,
+        recordSpaceErrorPresentation,
+        clearSpaceErrorPresentation,
+        dismissSpaceErrorPresentation,
+        getActiveSpaceErrorPresentation,
+        renderActiveSpaceErrorBanner,
+        toggleSpaceErrorDetails,
+        performSpaceErrorAction,
+        openExamPromptDetailForFolder,
         deviceFlowAuth,
         githubClient,
         spaceSync,

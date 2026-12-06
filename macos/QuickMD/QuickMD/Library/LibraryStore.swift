@@ -33,6 +33,8 @@ final class LibraryStore: ObservableObject {
     private static let rootBookmarkDefaultsKey = "QuickMD.LibraryRootBookmark"
     private static let rootPathDefaultsKey = "QuickMD.LibraryRootPath"
     private static let hasShownFirstShareNoticeDefaultsKey = "ClarityPad2.HasShownFirstShareNotice"
+    private static let hasSeenShareCoachMarkDefaultsKey = "ClarityPad2.HasSeenShareCoachMark"
+    private static let hasSeenSharedFolderCoachMarkDefaultsKey = "ClarityPad2.HasSeenSharedFolderCoachMark"
     private static let requestedAccessKeysDefaultsKey = "ClarityPad2.RequestedAccessSpaceKeys"
 
     // MARK: Published State
@@ -77,9 +79,23 @@ final class LibraryStore: ObservableObject {
             spaceSyncEngine.diskManager.defaults.set(hasShownFirstShareNotice, forKey: Self.hasShownFirstShareNoticeDefaultsKey)
         }
     }
+    @Published var hasSeenShareCoachMark: Bool = false {
+        didSet {
+            spaceSyncEngine.diskManager.defaults.set(hasSeenShareCoachMark, forKey: Self.hasSeenShareCoachMarkDefaultsKey)
+        }
+    }
+    @Published var hasSeenSharedFolderCoachMark: Bool = false {
+        didSet {
+            spaceSyncEngine.diskManager.defaults.set(hasSeenSharedFolderCoachMark, forKey: Self.hasSeenSharedFolderCoachMarkDefaultsKey)
+        }
+    }
+    @Published var coachMarkShownThisSession: Bool = false
+    @Published var activeCoachMark: SpaceCoachMarkKind? = nil
     @Published private(set) var activeSyncingFolderIds: Set<String> = []
     @Published private(set) var pendingContributorNoteIds: Set<String> = []
     @Published private(set) var lastSpaceErrorMessage: String?
+    @Published private(set) var folderErrorPresentations: [String: SpaceErrorPresentation] = [:]
+    @Published var activeSpaceErrorPresentation: SpaceErrorPresentation?
 
     // MARK: Paths & Caches
 
@@ -306,6 +322,8 @@ final class LibraryStore: ObservableObject {
         if SharedSpacesFeatureGate.isActive {
             let defaults = self.spaceSyncEngine.diskManager.defaults
             self.hasShownFirstShareNotice = defaults.bool(forKey: Self.hasShownFirstShareNoticeDefaultsKey)
+            self.hasSeenShareCoachMark = defaults.bool(forKey: Self.hasSeenShareCoachMarkDefaultsKey)
+            self.hasSeenSharedFolderCoachMark = defaults.bool(forKey: Self.hasSeenSharedFolderCoachMarkDefaultsKey)
             if let savedKeys = defaults.array(forKey: Self.requestedAccessKeysDefaultsKey) as? [String] {
                 self.requestedSpaceKeys = Set(savedKeys.map { $0.lowercased() })
             }
@@ -1186,6 +1204,10 @@ final class LibraryStore: ObservableObject {
             markNoteAsSeen(current.id)
             flushPendingSaves()
             saveIndexAtomically()
+            if sharedSpace(forFolderId: folderId) != nil {
+                _ = checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId: folderId)
+            }
+            _ = evaluateCoachMarkIfNeeded()
             return
         }
 
@@ -1210,6 +1232,10 @@ final class LibraryStore: ObservableObject {
             ensureActiveNoteIfNotesExist(preservingSelectedFolder: true)
             saveIndexAtomically()
         }
+        if sharedSpace(forFolderId: folderId) != nil {
+            _ = checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId: folderId)
+        }
+        _ = evaluateCoachMarkIfNeeded()
     }
 
     func selectAllNotes() {
@@ -1426,6 +1452,7 @@ final class LibraryStore: ObservableObject {
         if !promptForSaveOnLeave, !suppressSpacePushScheduling, targetFolder.sharedSpace != nil {
             handleSavedSharedNote(noteId: note.id, content: normalizedContent)
         }
+        _ = evaluateCoachMarkIfNeeded()
         return note
     }
 
@@ -3775,6 +3802,11 @@ final class LibraryStore: ObservableObject {
             SharedSpacesConstants.systemPaths.contains($0.key) || $0.key.hasPrefix(SharedSpacesConstants.metadataPrefix)
         }
         hasShownFirstShareNotice = true
+        hasSeenShareCoachMark = true
+        if activeCoachMark == .shareButton {
+            activeCoachMark = nil
+        }
+        clearSpaceErrorPresentation(forFolderId: folderId)
         saveIndexAtomically()
 
         // Materialize on disk if a parent directory bookmark already exists (or UI triggers chooser)
@@ -3811,6 +3843,7 @@ final class LibraryStore: ObservableObject {
                     current.status = hasUnresolvedConflicts(inFolderId: folderId) ? .attention : .synced
                     current.lastErrorMessage = nil
                     index.folders[idx].sharedSpace = current
+                    clearSpaceErrorPresentation(forFolderId: folderId)
                     saveIndexAtomically()
                 }
 
@@ -3818,6 +3851,7 @@ final class LibraryStore: ObservableObject {
                 applyPullPlan(plan, toFolderId: folderId)
             }
             lastSpaceErrorMessage = nil
+            clearSpaceErrorPresentation(forFolderId: folderId)
         } catch {
             updateSpaceStatusAfterError(error, forFolderId: folderId)
             throw error
@@ -3904,6 +3938,7 @@ final class LibraryStore: ObservableObject {
                         index.folders[curIdx].sharedSpace?.recentEditorsCommitSha = commitSha
                     }
                     pruneUnusedBaseCacheEntries()
+                    clearSpaceErrorPresentation(forFolderId: folderId)
                     saveIndexAtomically()
                     lastSpaceErrorMessage = nil
                     return
@@ -3913,9 +3948,12 @@ final class LibraryStore: ObservableObject {
                         try await pullSpace(folderId: folderId)
                         continue
                     } else {
-                        index.folders[curIdx].sharedSpace?.status = .attention
-                        index.folders[curIdx].sharedSpace?.lastErrorMessage = SharedSpaceError.nonFastForward.localizedDescription
-                        saveIndexAtomically()
+                        let noteTitle = pushFailureNoteTitle(forFolderId: folderId)
+                        let pushFailureErr = SharedSpaceError.pushFailedAfterRetries(
+                            noteTitle: noteTitle,
+                            technicalDetails: SharedSpaceError.nonFastForward.localizedDescription(for: ClarityL10n.shared.language)
+                        )
+                        updateSpaceStatusAfterError(pushFailureErr, forFolderId: folderId, activeNoteTitleOverride: noteTitle)
                         throw SharedSpaceError.nonFastForward
                     }
                 }
@@ -4099,6 +4137,7 @@ final class LibraryStore: ObservableObject {
         spaceSuggestions.removeValue(forKey: folderId)
         spaceCollaborators.removeValue(forKey: folderId)
         cachedSpaceSystemFiles.removeValue(forKey: folderId)
+        clearSpaceErrorPresentation(forFolderId: folderId)
         pruneUnusedBaseCacheEntries()
         saveState = .idle
         saveIndexAtomically()
@@ -4171,6 +4210,7 @@ final class LibraryStore: ObservableObject {
         spaceSuggestions.removeValue(forKey: folderId)
         spaceCollaborators.removeValue(forKey: folderId)
         cachedSpaceSystemFiles.removeValue(forKey: folderId)
+        clearSpaceErrorPresentation(forFolderId: folderId)
 
         index.folders[folderIdx].sharedSpace = nil
         index.folders[folderIdx].updatedAt = Date()
@@ -4287,7 +4327,13 @@ final class LibraryStore: ObservableObject {
     func chooseSpacesParentFolder() -> URL? {
         guard let parent = spaceSyncEngine.diskManager.chooseSpacesParentDirectory() else { return nil }
         for folder in sharedFolders {
+            if folderErrorPresentations[folder.id]?.primaryAction == .chooseStorageFolder {
+                clearSpaceErrorPresentation(forFolderId: folder.id)
+            }
             _ = materializeSpaceToDisk(folderId: folder.id, promptIfNeeded: false)
+        }
+        if activeSpaceErrorPresentation?.primaryAction == .chooseStorageFolder {
+            activeSpaceErrorPresentation = nil
         }
         return parent
     }
@@ -4524,8 +4570,14 @@ final class LibraryStore: ObservableObject {
 
     func inviteCollaborator(folderId: String, username: String) async throws {
         guard let space = sharedSpace(forFolderId: folderId) else { return }
-        try await spaceSyncEngine.invitePerson(config: space, username: username)
-        _ = try? await refreshSpacePeople(folderId: folderId)
+        do {
+            try await spaceSyncEngine.invitePerson(config: space, username: username)
+            clearSpaceErrorPresentation(forFolderId: folderId)
+            _ = try? await refreshSpacePeople(folderId: folderId)
+        } catch {
+            presentSpaceError(error, forFolderId: folderId)
+            throw error
+        }
     }
 
     func removeCollaborator(folderId: String, collaborator: SpaceCollaborator) async throws {
@@ -5035,6 +5087,7 @@ final class LibraryStore: ObservableObject {
             let hasConflicts = !plan.conflicts.isEmpty || hasUnresolvedConflicts(inFolderId: folderId)
             index.folders[folderIdx].sharedSpace?.status = hasConflicts ? .attention : .synced
             index.folders[folderIdx].sharedSpace?.lastErrorMessage = nil
+            clearSpaceErrorPresentation(forFolderId: folderId)
             if !plan.recentEditors.isEmpty {
                 index.folders[folderIdx].sharedSpace?.cachedRecentEditors = plan.recentEditors
                 index.folders[folderIdx].sharedSpace?.recentEditorsCommitSha = plan.newCommitSha
@@ -5100,15 +5153,204 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    private func updateSpaceStatusAfterError(_ error: Error, forFolderId folderId: String) {
-        lastSpaceErrorMessage = error.localizedDescription
+    // MARK: Shared Spaces — UX-6 Coach Marks (§7.2), Errors (§8) & Links (§5.9)
+
+    func sharedFolderGitHubURL(forFolderId folderId: String) -> URL? {
+        guard let space = sharedSpace(forFolderId: folderId) else { return nil }
+        return URL(string: "https://github.com/\(space.owner)/\(space.repo)")
+    }
+
+    func nextEligibleCoachMark() -> SpaceCoachMarkKind? {
+        let currentNoteFolder = activeNote.flatMap { note in
+            index.folders.first(where: { $0.id == note.folderId })
+        }
+        let targetFolder: LibraryFolder?
+        if index.ui.sidebarView == .all {
+            targetFolder = currentNoteFolder
+        } else {
+            targetFolder = activeFolder
+        }
+        let isActiveFolderShared = (targetFolder?.isSharedSpace == true)
+        let hasAtLeastOneVisibleNote = index.notes.contains { note in
+            if let path = note.remote?.path, LibraryNote.isHiddenSystemNotePath(path) {
+                return false
+            }
+            return true
+        }
+        let hasOverlay = (pendingSpaceJoinPreview != nil)
+            || (pendingSpaceJoinTarget != nil)
+            || isSignInSheetPresented
+            || (activeSpaceErrorPresentation != nil)
+
+        return SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: SharedSpacesFeatureGate.isActive,
+            coachMarkShownThisSession: coachMarkShownThisSession,
+            hasSeenShareCoachMark: hasSeenShareCoachMark,
+            hasSeenSharedFolderCoachMark: hasSeenSharedFolderCoachMark,
+            hasAtLeastOneVisibleNote: hasAtLeastOneVisibleNote,
+            isActiveFolderShared: isActiveFolderShared,
+            isBlockingOverlayPresented: hasOverlay
+        )
+    }
+
+    @discardableResult
+    func evaluateCoachMarkIfNeeded() -> SpaceCoachMarkKind? {
+        if let activeCoachMark {
+            return activeCoachMark
+        }
+        guard let next = nextEligibleCoachMark() else { return nil }
+        activeCoachMark = next
+        coachMarkShownThisSession = true
+        return next
+    }
+
+    func dismissActiveCoachMark(markAsSeen: Bool = true) {
+        guard let current = activeCoachMark else { return }
+        activeCoachMark = nil
+        coachMarkShownThisSession = true
+        guard markAsSeen else { return }
+        switch current {
+        case .shareButton:
+            hasSeenShareCoachMark = true
+        case .sharedFolderModeAndStatus:
+            hasSeenSharedFolderCoachMark = true
+        }
+    }
+
+    func errorPresentation(forFolderId folderId: String) -> SpaceErrorPresentation? {
+        folderErrorPresentations[folderId]
+    }
+
+    func presentSpaceError(
+        _ error: Error,
+        forFolderId folderId: String? = nil,
+        activeNoteTitleOverride: String? = nil
+    ) {
+        let folder = folderId.flatMap { fid in index.folders.first(where: { $0.id == fid }) }
+        let noteTitle = activeNoteTitleOverride ?? folderId.flatMap { pushFailureNoteTitle(forFolderId: $0) }
+        let presentation = SpaceErrorMapper.presentation(
+            for: error,
+            folderId: folderId,
+            folderName: folder?.name,
+            folderVisibility: folder?.sharedSpace?.visibility,
+            activeNoteTitle: noteTitle,
+            isSignedIn: isSignedInToGitHub,
+            shareURLString: folder?.sharedSpace?.webShareURLString,
+            language: ClarityL10n.shared.language
+        )
+        lastSpaceErrorMessage = presentation.message
+        if let folderId {
+            folderErrorPresentations[folderId] = presentation
+        }
+        activeSpaceErrorPresentation = presentation
+    }
+
+    func dismissSpaceErrorPresentation(forFolderId folderId: String? = nil) {
+        if let folderId {
+            clearSpaceErrorPresentation(forFolderId: folderId)
+        } else {
+            activeSpaceErrorPresentation = nil
+        }
+    }
+
+    @discardableResult
+    func checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId folderId: String? = nil) -> Bool {
+        guard SharedSpacesFeatureGate.isActive else { return false }
+        let targetId = folderId ?? activeFolder?.id
+        let expectsMaterializedPath = targetId.flatMap { sharedSpace(forFolderId: $0)?.localMaterializedPath } != nil
+        let missing = spaceSyncEngine.diskManager.isParentDirectoryBookmarkStaleOrMissing
+            || (expectsMaterializedPath && spaceSyncEngine.diskManager.resolveSpacesParentDirectory() == nil)
+        guard missing else { return false }
+        presentSpaceError(SharedSpaceError.noMaterializedParentDirectory, forFolderId: targetId)
+        return true
+    }
+
+    @MainActor
+    func performSpaceErrorAction(_ presentation: SpaceErrorPresentation) async {
+        guard let action = presentation.primaryAction else {
+            dismissSpaceErrorPresentation(forFolderId: presentation.folderId)
+            return
+        }
+        switch action {
+        case .copyLink:
+            let link = presentation.shareURLString
+                ?? presentation.folderId.flatMap { sharedSpace(forFolderId: $0)?.webShareURLString }
+                ?? ""
+            if !link.isEmpty {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(link, forType: .string)
+            }
+            dismissSpaceErrorPresentation(forFolderId: presentation.folderId)
+
+        case .continueWithGitHub:
+            dismissSpaceErrorPresentation(forFolderId: presentation.folderId)
+            isSignInSheetPresented = true
+
+        case .keepAsMyFolder:
+            if let folderId = presentation.folderId {
+                _ = keepSharedFolderAsLocalCopy(folderId: folderId)
+            }
+            dismissSpaceErrorPresentation(forFolderId: presentation.folderId)
+
+        case .chooseStorageFolder:
+            if chooseSpacesParentFolder() != nil {
+                dismissSpaceErrorPresentation(forFolderId: presentation.folderId)
+            }
+
+        case .tryAgain:
+            if let folderId = presentation.folderId {
+                dismissSpaceErrorPresentation(forFolderId: folderId)
+                try? await syncSpace(folderId: folderId)
+            } else {
+                dismissSpaceErrorPresentation(forFolderId: nil)
+            }
+        }
+    }
+
+    private func clearSpaceErrorPresentation(forFolderId folderId: String) {
+        folderErrorPresentations.removeValue(forKey: folderId)
+        if activeSpaceErrorPresentation?.folderId == folderId {
+            activeSpaceErrorPresentation = nil
+        }
+        if folderErrorPresentations.isEmpty && activeSpaceErrorPresentation == nil {
+            lastSpaceErrorMessage = nil
+        }
+    }
+
+    private func pushFailureNoteTitle(forFolderId folderId: String) -> String {
+        if let active = activeNote, active.folderId == folderId, !active.isConflictLocalCopy {
+            return active.title
+        }
+        let dirtyCandidate = index.notes.first { note in
+            guard note.folderId == folderId,
+                  !note.isConflictLocalCopy,
+                  !(note.remote.map { LibraryNote.isHiddenSystemNotePath($0.path) } ?? false) else {
+                return false
+            }
+            let localSha = GitBlobHash.sha1Hex(of: contentForNote(id: note.id))
+            return note.remote?.baseBlobSha != localSha
+        }
+        if let dirtyCandidate {
+            return dirtyCandidate.title
+        }
+        return index.folders.first(where: { $0.id == folderId })?.name ?? "Shared folder"
+    }
+
+    private func updateSpaceStatusAfterError(
+        _ error: Error,
+        forFolderId folderId: String,
+        activeNoteTitleOverride: String? = nil
+    ) {
+        presentSpaceError(error, forFolderId: folderId, activeNoteTitleOverride: activeNoteTitleOverride)
+        let presentationMessage = folderErrorPresentations[folderId]?.message ?? error.localizedDescription
         guard let idx = index.folders.firstIndex(where: { $0.id == folderId }) else { return }
         if let spaceErr = error as? SharedSpaceError, case .offline = spaceErr {
             index.folders[idx].sharedSpace?.status = .offline
         } else {
             index.folders[idx].sharedSpace?.status = .attention
         }
-        index.folders[idx].sharedSpace?.lastErrorMessage = error.localizedDescription
+        index.folders[idx].sharedSpace?.lastErrorMessage = presentationMessage
         saveIndexAtomically()
     }
 

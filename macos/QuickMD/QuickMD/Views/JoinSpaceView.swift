@@ -14,6 +14,8 @@ struct JoinSpaceView: View {
     @State private var selectedPreviewNotePath: String?
     @State private var isJoining: Bool = false
     @State private var joinError: String?
+    @State private var joinErrorPresentation: SpaceErrorPresentation?
+    @State private var showJoinErrorDetails: Bool = false
 
     private var palette: ClarityGlassPalette {
         ClarityGlassPalette.resolve(colorScheme: colorScheme)
@@ -107,6 +109,7 @@ struct JoinSpaceView: View {
             }
             .buttonStyle(.plain)
             .help(l10n[.closePreview])
+            .accessibilityLabel(l10n[.closePreview])
         }
     }
 
@@ -135,12 +138,56 @@ struct JoinSpaceView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
 
-            if let err = joinError ?? store.spaceJoinErrorMessage {
-                Text(err)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(palette.destructive)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
+            if let presentation = activeJoinErrorPresentation {
+                VStack(spacing: 10) {
+                    Text(presentation.message)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(palette.destructive)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 440)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 8) {
+                        if presentation.primaryAction == .continueWithGitHub {
+                            Button(presentation.primaryActionTitle ?? l10n[.continueGitHub]) {
+                                if let target = store.pendingSpaceJoinTarget {
+                                    store.requestSignIn(for: .join(target: target))
+                                } else {
+                                    store.isSignInSheetPresented = true
+                                }
+                            }
+                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                        } else if let actionTitle = presentation.primaryActionTitle {
+                            Button(actionTitle) {
+                                Task {
+                                    if presentation.primaryAction == .tryAgain {
+                                        await reinspectCurrentTarget()
+                                    } else {
+                                        await store.performSpaceErrorAction(presentation)
+                                    }
+                                }
+                            }
+                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                        }
+
+                        if presentation.technicalDetails != nil {
+                            Button(showJoinErrorDetails ? l10n[.errorActionHideDetails] : l10n[.errorActionShowDetails]) {
+                                showJoinErrorDetails.toggle()
+                            }
+                            .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+                        }
+                    }
+
+                    if showJoinErrorDetails, let details = presentation.technicalDetails, !details.isEmpty {
+                        Text(details)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(palette.textSecondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: 440, alignment: .leading)
+                            .padding(8)
+                            .background(palette.glassPanel, in: .rect(cornerRadius: 8, style: .continuous))
+                    }
+                }
             }
 
             Spacer()
@@ -576,12 +623,53 @@ struct JoinSpaceView: View {
         }
     }
 
+    private var activeJoinErrorPresentation: SpaceErrorPresentation? {
+        if let joinErrorPresentation {
+            return joinErrorPresentation
+        }
+        guard let err = joinError ?? store.spaceJoinErrorMessage, !err.isEmpty else {
+            return nil
+        }
+        let rateLimitText = SharedSpaceError.rateLimited(resetAt: nil).localizedDescription(for: l10n.language)
+        if err == rateLimitText && !store.isSignedInToGitHub {
+            return SpaceErrorMapper.presentation(
+                for: SharedSpaceError.rateLimited(resetAt: nil),
+                folderName: store.pendingSpaceJoinTarget?.repo,
+                isSignedIn: store.isSignedInToGitHub,
+                language: l10n.language
+            )
+        }
+        return SpaceErrorPresentation(
+            id: "join::\(err)",
+            folderId: nil,
+            folderName: store.pendingSpaceJoinTarget?.repo,
+            message: err,
+            primaryAction: nil,
+            primaryActionTitle: nil,
+            technicalDetails: nil,
+            shareURLString: nil
+        )
+    }
+
+    private func recordJoinError(_ error: Error) {
+        let presentation = SpaceErrorMapper.presentation(
+            for: error,
+            folderName: store.pendingSpaceJoinTarget?.repo,
+            isSignedIn: store.isSignedInToGitHub,
+            language: l10n.language
+        )
+        joinErrorPresentation = presentation
+        joinError = presentation.message
+        showJoinErrorDetails = false
+    }
+
     private func inspectDraft() async {
         joinError = nil
+        joinErrorPresentation = nil
         do {
             _ = try await store.inspectSpaceLink(inputDraft)
         } catch {
-            joinError = error.localizedDescription
+            recordJoinError(error)
         }
     }
 
@@ -589,10 +677,11 @@ struct JoinSpaceView: View {
         let query = store.pendingSpaceJoinTarget?.fullName ?? inputDraft
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         joinError = nil
+        joinErrorPresentation = nil
         do {
             _ = try await store.inspectSpaceLink(query)
         } catch {
-            joinError = error.localizedDescription
+            recordJoinError(error)
         }
     }
 
@@ -600,6 +689,7 @@ struct JoinSpaceView: View {
         guard !isJoining else { return }
         isJoining = true
         joinError = nil
+        joinErrorPresentation = nil
         do {
             let folder = try await store.joinSpace(preview: preview, acceptInvitation: acceptInvitation)
             if store.materializedDirectoryURL(forFolderId: folder.id) == nil {
@@ -608,7 +698,7 @@ struct JoinSpaceView: View {
             isJoining = false
         } catch {
             isJoining = false
-            joinError = error.localizedDescription
+            recordJoinError(error)
         }
     }
 }
@@ -646,6 +736,9 @@ struct JoinSpacePromptSheet: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
 
             TextField(l10n[.joinSpacePlaceholder], text: $input)

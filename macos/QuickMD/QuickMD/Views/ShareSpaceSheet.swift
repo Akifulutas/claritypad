@@ -46,6 +46,8 @@ struct ShareSpaceSheet: View {
     @State private var isInviting: Bool = false
     @State private var busyRequestLogin: String?
     @State private var actionError: String?
+    @State private var actionErrorPresentation: SpaceErrorPresentation?
+    @State private var showErrorDetails: Bool = false
     @State private var showCopyLinkFallbackOnError: Bool = false
 
     // Share / visibility / More options state
@@ -215,6 +217,7 @@ struct ShareSpaceSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel(l10n[.closePreview])
             .help(l10n[.closePreview])
+            .keyboardShortcut(.escape, modifiers: [])
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 15)
@@ -770,10 +773,32 @@ struct ShareSpaceSheet: View {
 
     // MARK: - Actions & Resumption
 
+    private func clearActionError() {
+        actionError = nil
+        actionErrorPresentation = nil
+        showErrorDetails = false
+        showCopyLinkFallbackOnError = false
+    }
+
+    private func setActionError(_ error: Error) {
+        let presentation = SpaceErrorMapper.presentation(
+            for: error,
+            folderId: folderId,
+            folderName: folder?.name,
+            folderVisibility: space?.visibility ?? draftVisibility,
+            isSignedIn: store.isSignedInToGitHub,
+            shareURLString: space?.webShareURLString,
+            language: l10n.language
+        )
+        actionErrorPresentation = presentation
+        actionError = presentation.message
+        showErrorDetails = false
+        showCopyLinkFallbackOnError = (presentation.primaryAction == .copyLink)
+    }
+
     private func scheduleLiveLookup(for raw: String) {
         lookupTask?.cancel()
-        actionError = nil
-        showCopyLinkFallbackOnError = false
+        clearActionError()
         emailLookupResult = nil
 
         let kind = SpaceInviteClassifier.classify(raw)
@@ -848,8 +873,7 @@ struct ShareSpaceSheet: View {
         }
 
         isInviting = true
-        actionError = nil
-        showCopyLinkFallbackOnError = false
+        clearActionError()
         defer { isInviting = false }
 
         do {
@@ -868,18 +892,17 @@ struct ShareSpaceSheet: View {
             lookedUpProfile = nil
             notFoundUsername = nil
             onShowToast?(l10n[.inviteSent])
-        } catch SharedSpaceError.invitationLimitReached {
-            actionError = l10n[.inviteLimitReached]
-            showCopyLinkFallbackOnError = true
+        } catch SharedSpaceError.userNotFound(let unknown) {
+            notFoundUsername = unknown
         } catch {
-            actionError = error.localizedDescription
+            setActionError(error)
         }
     }
 
     private func submitEmailLookup(email: String) async {
         guard !isLookingUp else { return }
         isLookingUp = true
-        actionError = nil
+        clearActionError()
         do {
             let result = try await store.lookupGitHubUserByEmail(email)
             isLookingUp = false
@@ -912,33 +935,29 @@ struct ShareSpaceSheet: View {
                 emailLookupResult = nil
                 NSWorkspace.shared.open(mailURL)
             } catch {
-                actionError = error.localizedDescription
+                setActionError(error)
             }
         }
     }
 
     private func acceptIncomingRequest(_ request: SpaceAccessRequest) async {
         busyRequestLogin = request.login
-        actionError = nil
-        showCopyLinkFallbackOnError = false
+        clearActionError()
         do {
             try await store.acceptAccessRequest(folderId: folderId, requesterLogin: request.login)
             onShowToast?(l10n[.inviteSent])
-        } catch SharedSpaceError.invitationLimitReached {
-            actionError = l10n[.inviteLimitReached]
-            showCopyLinkFallbackOnError = true
         } catch {
-            actionError = error.localizedDescription
+            setActionError(error)
         }
         busyRequestLogin = nil
     }
 
     private func removePerson(_ person: SpaceCollaborator) async {
-        actionError = nil
+        clearActionError()
         do {
             try await store.removeCollaborator(folderId: folderId, collaborator: person)
         } catch {
-            actionError = error.localizedDescription
+            setActionError(error)
         }
     }
 
@@ -962,11 +981,11 @@ struct ShareSpaceSheet: View {
         }
         Task {
             isUpdatingVisibility = true
-            actionError = nil
+            clearActionError()
             do {
                 try await store.updateSpaceVisibility(folderId: folderId, visibility: next)
             } catch {
-                actionError = error.localizedDescription
+                setActionError(error)
             }
             isUpdatingVisibility = false
         }
@@ -1002,7 +1021,7 @@ struct ShareSpaceSheet: View {
                     presentShareViaPicker(folderName: sharedFolder.name, url: shared.webShareURLString)
                 }
             } catch {
-                actionError = error.localizedDescription
+                setActionError(error)
             }
         }
     }
@@ -1100,13 +1119,45 @@ struct ShareSpaceSheet: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.destructive)
                     .padding(.top, 1)
+                    .accessibilityHidden(true)
                 Text(text)
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if showCopyLinkFallbackOnError, let space {
+            if let presentation = actionErrorPresentation {
+                HStack(spacing: 8) {
+                    if let actionTitle = presentation.primaryActionTitle {
+                        Button(actionTitle) {
+                            Task {
+                                await performShareDialogErrorAction(presentation)
+                            }
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                    } else if showCopyLinkFallbackOnError, let space {
+                        Button(l10n[.copyLink]) {
+                            copyInviteLinkAndNotify(space.webShareURLString, showWhatsAppToast: true)
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                    }
+
+                    if presentation.technicalDetails != nil {
+                        Button(showErrorDetails ? l10n[.errorActionHideDetails] : l10n[.errorActionShowDetails]) {
+                            showErrorDetails.toggle()
+                        }
+                        .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                    }
+                }
+
+                if showErrorDetails, let details = presentation.technicalDetails, !details.isEmpty {
+                    Text(details)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(palette.textSecondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if showCopyLinkFallbackOnError, let space {
                 Button(l10n[.copyLink]) {
                     copyInviteLinkAndNotify(space.webShareURLString, showWhatsAppToast: true)
                 }
@@ -1120,6 +1171,29 @@ struct ShareSpaceSheet: View {
         .overlay {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .strokeBorder(palette.destructive.opacity(0.24), lineWidth: 0.75)
+        }
+    }
+
+    @MainActor
+    private func performShareDialogErrorAction(_ presentation: SpaceErrorPresentation) async {
+        guard let kind = presentation.primaryAction else { return }
+        switch kind {
+        case .copyLink:
+            if let space {
+                copyInviteLinkAndNotify(space.webShareURLString, showWhatsAppToast: true)
+            } else {
+                await store.performSpaceErrorAction(presentation)
+                onShowToast?(l10n[.linkCopiedWhatsAppToast])
+            }
+        case .continueWithGitHub:
+            clearActionError()
+            showInlineSignInSheet = true
+        case .keepAsMyFolder:
+            _ = store.keepSharedFolderAsLocalCopy(folderId: folderId)
+            dismiss()
+        case .chooseStorageFolder, .tryAgain:
+            clearActionError()
+            await store.performSpaceErrorAction(presentation)
         }
     }
 
@@ -2115,6 +2189,9 @@ struct CopyForAISheet: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -2600,6 +2677,8 @@ struct PromptTemplateSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
 
             ScrollView {

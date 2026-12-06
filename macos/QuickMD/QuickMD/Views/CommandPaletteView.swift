@@ -29,6 +29,7 @@ struct CommandPaletteView: View {
     let onDismiss: () -> Void
 
     @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
     @FocusState private var isSearchFocused: Bool
@@ -119,6 +120,8 @@ struct CommandPaletteView: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .help(l10n[.clearSearch])
+                .accessibilityLabel(l10n[.clearSearch])
             }
 
             Text(l10n[.commandPaletteEsc])
@@ -215,8 +218,12 @@ struct CommandPaletteView: View {
                     .frame(maxHeight: 360)
                     .onChange(of: selectedIndex) { idx in
                         if visible.indices.contains(idx) {
-                            withAnimation(.easeOut(duration: 0.1)) {
+                            if reduceMotion {
                                 proxy.scrollTo(visible[idx].id, anchor: .center)
+                            } else {
+                                withAnimation(.easeOut(duration: 0.1)) {
+                                    proxy.scrollTo(visible[idx].id, anchor: .center)
+                                }
                             }
                         }
                     }

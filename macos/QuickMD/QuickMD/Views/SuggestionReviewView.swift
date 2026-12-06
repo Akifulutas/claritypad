@@ -266,7 +266,12 @@ struct SuggestionReviewView: View {
             .padding(.vertical, 12)
         }
         .background {
-            // §5.6: ↓ selects the next open suggestion cleanly.
+            // §5.6: ↑ / ↓ navigate suggestions cleanly.
+            Button("") { selectPreviousSuggestion() }
+                .keyboardShortcut(.upArrow, modifiers: [])
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
             Button("") { selectNextSuggestion() }
                 .keyboardShortcut(.downArrow, modifiers: [])
                 .frame(width: 0, height: 0)
@@ -409,6 +414,18 @@ struct SuggestionReviewView: View {
         .background(palette.glassPanel.opacity(0.6))
     }
 
+    private func selectPreviousSuggestion() {
+        let list = allSuggestions
+        guard list.count > 1,
+              let idx = list.firstIndex(where: { $0.id == activeSuggestion.id }) else {
+            return
+        }
+        let prevIdx = (idx - 1 + list.count) % list.count
+        selectedSuggestionId = list[prevIdx].id
+        selectedFilePath = nil
+        errorMessage = nil
+    }
+
     private func selectNextSuggestion() {
         let list = allSuggestions
         guard list.count > 1,
@@ -502,14 +519,18 @@ private struct SpaceWordDiffView: View {
             var part = AttributedString(token.text)
             switch token.kind {
             case .unchanged:
-                part.foregroundColor = Color(nsColor: palette.isDark ? .labelColor : .labelColor)
+                part.foregroundColor = palette.textPrimary
             case .added:
-                part.foregroundColor = .green
+                part.foregroundColor = palette.isDark
+                    ? Color(red: 0.525, green: 0.937, blue: 0.675)
+                    : Color(red: 0.082, green: 0.502, blue: 0.239)
                 part.backgroundColor = Color.green.opacity(palette.isDark ? 0.22 : 0.14)
             case .removed:
-                part.foregroundColor = .red
-                part.strikethroughStyle = .single
-                part.strikethroughColor = .red
+                let removedFg = palette.isDark
+                    ? Color(red: 0.988, green: 0.647, blue: 0.647)
+                    : Color(red: 0.725, green: 0.110, blue: 0.110)
+                part.foregroundColor = removedFg
+                part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: removedFg)
                 part.backgroundColor = Color.red.opacity(palette.isDark ? 0.20 : 0.12)
             }
             result.append(part)
@@ -571,6 +592,8 @@ struct FolderSuggestionsSheet: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(isLoading)
+                .help(l10n[.syncNow])
+                .accessibilityLabel(l10n[.syncNow])
 
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
@@ -579,6 +602,8 @@ struct FolderSuggestionsSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)

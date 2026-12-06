@@ -70,6 +70,9 @@ struct SpaceConflictCompareView: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)

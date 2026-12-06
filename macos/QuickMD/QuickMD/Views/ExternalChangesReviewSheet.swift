@@ -69,6 +69,9 @@ struct ExternalChangesReviewSheet: View {
                         .foregroundStyle(palette.textMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.closePreview])
+                .help(l10n[.closePreview])
+                .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)

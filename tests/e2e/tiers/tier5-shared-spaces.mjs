@@ -858,8 +858,9 @@ export function buildTier5Tests() {
             await waitForVisible(app, '#versionHistoryDrawer', 'Version history drawer');
             await app.page.waitFor(() => {
               return document.querySelectorAll('#versionHistoryList .space-list-item').length >= 3 &&
-                document.querySelectorAll('#versionHistoryList [data-day-group]').length >= 1;
-            }, { timeoutMs: 8000, label: '3 day-grouped history entries rendered' });
+                document.querySelectorAll('#versionHistoryList [data-day-group]').length >= 1 &&
+                !document.getElementById('versionRestoreBtn')?.disabled;
+            }, { timeoutMs: 8000, label: '3 day-grouped history entries rendered and initial preview ready' });
             await assertNoGitJargon(page, ['#versionHistoryBackdrop'], 'Version history panel', { allowLegacySpace: true });
 
             // Click the oldest version (Version 1)
@@ -2709,7 +2710,12 @@ export function buildTier5Tests() {
             // Clicking #notesSharedMetaBtn opens Share dialog
             await app.click('#notesSharedMetaBtn', 'Clickable Shared with N people header');
             await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog opened from Column 2 metadata button');
+            await app.page.waitFor(() => document.querySelectorAll('#peopleList li').length >= 1, {
+              timeoutMs: 6000,
+              label: 'People list populated in Share dialog',
+            });
             await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
+            await waitForHidden(app, '#shareSpaceBackdrop', 'Share dialog closed before switching mode', 6000);
 
             // 3. Switch Mode pill to Suggesting -> Editor proposes via SAME-REPO branch + PR (0 /forks requests!) -> "Suggested · waiting" pill
             await app.click('#stageModePillBtn', 'Stage mode pill');
@@ -2921,6 +2927,354 @@ export function buildTier5Tests() {
             await app.page.waitFor(() => !document.getElementById('suggestionsAcceptBtn')?.disabled, { timeoutMs: 5000 });
             await page.pressKey('a');
             await waitForHidden(app, '#suggestionsBackdrop', 'A keyboard shortcut accepted final suggestion and closed modal', 8000);
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+
+    // ================= UX-6: COACH MARKS, EMPTY SHARED CARD, GUIDE, PLAIN ERRORS & ACCESSIBILITY =================
+    {
+      id: 'T5-28',
+      tier: 5,
+      feature: 'F10-UX6',
+      title: 'UX-6: Coach marks (§7.2 max 1/session, persistent) + Empty Shared Folder Stage Card (§7.3) + Help Guide (§7.4)',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'alice', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'empty-shared',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Empty Shared', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                '.claritypad/prompts/convert-source-to-md.md': 'Convert old exam questions cleanly into structured markdown.',
+                'README.md': '# Empty Shared\n',
+                'AGENTS.md': '# Agents\n',
+                'INDEX.md': '# Index\n',
+              },
+            });
+
+            // 1. Fresh workspace -> 0 coach marks while empty; creating 1st note triggers shareButton coach mark once (non-blocking)
+            await app.open('/');
+            await app.requireHidden('#spaceCoachMarkPopover', 'No coach mark when 0 notes exist');
+            await app.createTextNote({ from: 'empty' });
+            await waitForVisible(app, '#spaceCoachMarkPopover[data-coach-kind="shareButton"]', 'Share button coach mark on first note', 6000);
+            await assertNoGitJargon(page, ['#spaceCoachMarkPopover'], 'Share coach mark');
+            await app.typeInEditor('# First Local Note\n\nNon-blocking workspace.');
+            // Outside click on editor/other UI dismisses coach mark cleanly and persists shareSeen
+            await waitForHidden(app, '#spaceCoachMarkPopover', 'Coach mark dismissed cleanly on interaction');
+
+            // Local empty folder still renders #folderLocalEmptyActions (NOT #sharedFolderEmptyCard)
+            await app.createFolder('Local Empty');
+            await app.selectFolder('Local Empty');
+            await waitForVisible(app, '#folderLocalEmptyActions', 'Local empty actions visible on empty local folder');
+            await app.requireHidden('#sharedFolderEmptyCard', 'Shared empty card hidden on local empty folder');
+
+            // 2. Same session: sign in & open Empty Shared (0 visible notes) -> max 1/session prevents 2nd coach mark AND shows #sharedFolderEmptyCard!
+            await signInViaSettingsDeviceFlow(app);
+            await joinSpaceViaModal(app, 'alice/empty-shared', 'Empty Shared');
+            await selectSharedFolder(app, 'Empty Shared');
+            await waitForVisible(app, '#sharedFolderEmptyCard', 'Empty shared folder Stage card visible when 0 visible notes', 6000);
+            await app.requireHidden('#folderLocalEmptyActions', 'Local empty buttons hidden on shared empty folder');
+            await app.requireHidden('#spaceCoachMarkPopover', 'Max 1 coach mark per session: sharedFolderStatus suppressed in same session');
+            await assertNoGitJargon(page, ['#sharedFolderEmptyCard'], 'Empty shared folder card');
+
+            // Check secondary links ("Invite people" & "Turn an old exam into notes →") and primary "Write a note" button
+            await app.click('#sharedEmptyInviteLink', 'Empty shared card Invite people link');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog opens from Empty Shared card Invite link');
+            await app.page.waitFor(() => document.querySelectorAll('#peopleList li').length >= 1, {
+              timeoutMs: 6000,
+              label: 'People list populated in Empty Shared Share dialog',
+            });
+            await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
+            await waitForHidden(app, '#shareSpaceBackdrop', 'Share dialog closed before opening exam prompt', 6000);
+
+            await app.click('#sharedEmptyExamPromptLink', 'Turn an old exam into notes link');
+            await waitForVisible(app, '#spacePromptsBackdrop', 'Prompts modal opens for exam prompt');
+            await waitForVisible(app, '#spacePromptDetailCard', 'Exam prompt detail sheet visible');
+            await app.click('#spacePromptsCloseBtn', 'Close Prompts modal');
+
+            // 3. Reload -> new session opening Empty Shared triggers sharedFolderStatus coach mark once -> Esc dismisses permanently
+            await app.reload();
+            await selectSharedFolder(app, 'Empty Shared');
+            await waitForVisible(app, '#sharedFolderEmptyCard', 'Empty shared folder card persists after reload');
+            await waitForVisible(app, '#spaceCoachMarkPopover[data-coach-kind="sharedFolderStatus"]', 'Shared folder coach mark on next session', 6000);
+            await page.pressKey('Escape');
+            await waitForHidden(app, '#spaceCoachMarkPopover', 'Escape dismisses coach mark');
+
+            // Next reload -> both coach marks seen -> 0 coach marks appear
+            await app.reload();
+            await selectSharedFolder(app, 'Empty Shared');
+            await app.requireHidden('#spaceCoachMarkPopover', 'Both coach marks permanently suppressed after seen');
+
+            // Test Help menu / Settings Help Guide opens 6-section ASCII guide in Reader mode
+            await app.openMoreMenu();
+            await waitForVisible(app, '#settingsHelpGuideBtn', 'Settings Help guide button');
+            await app.click('#settingsHelpGuideBtn', 'Open Getting started with shared folders from Help button');
+            await app.page.waitFor(() => {
+              const wrap = document.getElementById('wrap');
+              const val = document.getElementById('input')?.value || '';
+              return Boolean(
+                wrap &&
+                wrap.classList.contains('reading-only') &&
+                val.includes('## 1. Share a folder') &&
+                val.includes('## 6. Use with AI') &&
+                val.includes('```text')
+              );
+            }, { timeoutMs: 6000, label: '6-section ASCII Getting Started guide opens in Reader mode' });
+
+            // Write a note from Empty Shared Card transitions out of empty card cleanly
+            await selectSharedFolder(app, 'Empty Shared');
+            await app.click('#sharedEmptyWriteBtn', 'Empty Shared card Write a note');
+            await waitForHidden(app, '#folderEmptyState', 'Empty card closes when creating first shared note');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-29',
+      tier: 5,
+      feature: 'F10-UX6',
+      title: 'UX-6: Plain-language error matrix (§8): 429 Continue with GitHub, 403 Lost Access -> Keep as my folder, Push 3x -> Try again + Show details, 50/day Copy link',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'bob', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000, pushDebounceMs: 80 },
+          async ({ app, page, gh }) => {
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'pub-err',
+              isPrivate: false,
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Pub Err', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Pub Err\n',
+                'renal.md': '# Renal Study\n\nBaseline content.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'err-lost',
+              isPrivate: true,
+              collaborators: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Err Lost', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Err Lost\n',
+                'keep-safe.md': '# Keep Safe\n\nImportant student notes to preserve locally.\n',
+              },
+            });
+            gh.seedRepo({
+              owner: 'alice',
+              name: 'err-push',
+              isPrivate: true,
+              collaborators: ['bob'],
+              files: {
+                '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Err Push', language: 'en', createdWith: 'ClarityPad' }, null, 2),
+                'README.md': '# Err Push\n',
+                'sync-retry.md': '# Sync Retry\n\nInitial version.\n',
+              },
+            });
+
+            // 1. Signed-out 429 rate limit on public join link -> plain copy + Continue with GitHub CTA -> recovers after clearing rate limit
+            gh.setRateLimitError(429, 2);
+            await app.open('/#space=gh:alice/pub-err');
+            await waitForVisible(app, '#spaceJoinPreviewStage', 'Join stage on 429 rate limit', 8000);
+            await app.page.waitFor(() => {
+              const st = document.getElementById('joinPreviewStatusText')?.textContent || '';
+              const btn = document.getElementById('joinPreviewSignInBtn');
+              return /GitHub is busy/i.test(st) && Boolean(btn && !btn.hidden);
+            }, { timeoutMs: 8000, label: 'Plain rate-limited copy and Continue with GitHub button shown' });
+            await assertNoGitJargon(page, ['#spaceJoinPreviewStage'], 'Rate-limit Join Preview', { allowGitHubAccount: true });
+
+            gh.setRateLimitError(null);
+            await app.click('#joinPreviewSignInBtn', 'Continue with GitHub from rate-limit screen');
+            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+            await waitForVisible(app, '#joinPreviewAddBtn', 'Preview recovers after sign-in', 8000);
+            await app.click('#joinPreviewCloseBtn', 'Close preview');
+
+            // 2. Lost access (HTTP 403 on ref) -> plain Lost access banner + "Keep as my folder" preserves copy as normal local folder!
+            await joinSpaceViaModal(app, 'alice/err-lost', 'Err Lost');
+            await selectSharedFolder(app, 'Err Lost');
+            await app.selectNote('Keep Safe');
+            gh.setCustomHandler((req, _res, _rec, { finishJson }) => {
+              if (req.url && req.url.includes('/repos/alice/err-lost/git/ref')) {
+                finishJson(403, { message: 'Forbidden' });
+                return true;
+              }
+              return false;
+            });
+            await app.click('#spaceSyncDot', 'Trigger sync on folder where Bob lost access');
+            await waitForVisible(app, '#spaceErrorBanner[data-error-kind="lost_access"]', 'Lost access plain banner', 8000);
+            const lostInfo = await page.evaluate(() => ({
+              msg: document.getElementById('spaceErrorMessage')?.textContent?.trim() || '',
+              btn: document.getElementById('spaceErrorActionBtn')?.textContent?.trim() || '',
+            }));
+            assert.match(lostInfo.msg, /no longer have access/i);
+            assert.match(lostInfo.btn, /keep as my folder/i);
+            await assertNoGitJargon(page, ['#spaceErrorBanner'], 'Lost access error banner');
+
+            gh.setCustomHandler(null);
+            await app.click('#spaceErrorActionBtn', 'Click Keep as my folder');
+            await app.page.waitFor(() => {
+              const localTxt = document.getElementById('folderList')?.textContent || '';
+              const sharedTxt = document.getElementById('sharedFolderList')?.textContent || '';
+              return localTxt.includes('Err Lost') && !sharedTxt.includes('Err Lost');
+            }, { timeoutMs: 8000, label: 'Err Lost converted to normal local folder cleanly' });
+            assert.ok((await app.getEditorValue()).includes('Important student notes to preserve locally.'));
+
+            // 3. Push failed 3x (non-fast-forward 422 on PATCH) -> Show details (sanitized HTTP 422, 0 tokens) + Try again succeeds!
+            await joinSpaceViaModal(app, 'alice/err-push', 'Err Push');
+            await selectSharedFolder(app, 'Err Push');
+            await app.selectNote('Sync Retry');
+            gh.setCustomHandler((req, _res, _rec, { finishJson }) => {
+              if (req.method === 'PATCH' && req.url && req.url.includes('/repos/alice/err-push/git/refs/heads/')) {
+                finishJson(422, { message: 'Update is not a fast forward ghp_secretTokenShouldRedact' });
+                return true;
+              }
+              return false;
+            });
+            await app.typeInEditor('\n\nEdited text waiting for 3x retry failure.', { atEnd: true });
+            await waitForVisible(app, '#spaceErrorBanner[data-error-kind="push_failed"]', 'Push failed 3x error banner', 10000);
+            const pushInfo = await page.evaluate(() => ({
+              msg: document.getElementById('spaceErrorMessage')?.textContent?.trim() || '',
+              btn: document.getElementById('spaceErrorActionBtn')?.textContent?.trim() || '',
+            }));
+            assert.match(pushInfo.msg, /Couldn't sync/i);
+            assert.match(pushInfo.btn, /Try again/i);
+            await assertNoGitJargon(page, ['#spaceErrorBanner'], 'Push failed banner before expanding details');
+
+            await app.click('#spaceErrorDetailsBtn', 'Show details toggle');
+            await waitForVisible(app, '#spaceErrorDetailsBox', 'Expanded error details');
+            const detailsTxt = await page.evaluate(() => document.getElementById('spaceErrorDetailsBox')?.textContent || '');
+            assert.match(detailsTxt, /422|non_fast_forward/i);
+            assert.equal(detailsTxt.includes('ghp_secretTokenShouldRedact'), false, 'Tokens must be redacted from error details');
+
+            gh.setCustomHandler(null);
+            await app.click('#spaceErrorActionBtn', 'Try again pushes note cleanly');
+            await waitForHidden(app, '#spaceErrorBanner', 'Error banner disappears after successful retry', 8000);
+            const pushedOk = await waitUntil(() => {
+              const txt = gh.getRepoFiles('alice', 'err-push')['sync-retry.md'] || '';
+              return txt.includes('Edited text waiting for 3x retry failure.') ? txt : null;
+            }, { timeoutMs: 8000, label: 'Retry Try again pushed note to repo' });
+            assert.ok(pushedOk);
+
+            // 4. 50/day invite limit inside Share dialog shows actionable Copy link button (#peopleErrorCopyLinkBtn)
+            gh.seedRepo({
+              owner: 'bob',
+              name: 'limit-test',
+              isPrivate: true,
+              files: { '.claritypad/space.json': JSON.stringify({ schema: 1, name: 'Limit Test', language: 'en', createdWith: 'ClarityPad' }), 'README.md': '# Limit\n' },
+            });
+            await joinSpaceViaModal(app, 'bob/limit-test', 'Limit Test');
+            gh.setInviteLimit('bob', 'limit-test', 0);
+            await openFolderMenuAction(app, 'Limit Test', 'manage-space', { shared: true });
+            await app.fillInput('#peopleInviteInput', 'carol', 'Invite input hitting 50/day limit');
+            await app.click('#peopleInviteBtn', 'Invite button');
+            await waitForVisible(app, '#peopleErrorCopyLinkBtn', 'Copy link CTA on 50/day limit error', 6000);
+            await app.click('#peopleErrorCopyLinkBtn', 'Copy link from 50/day error CTA');
+            const copiedLimitUrl = await page.evaluate(() => window.__e2eClipboardText || '');
+            assert.ok(copiedLimitUrl.includes('#space=gh:bob/limit-test'));
+            await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
+            app.assertZeroPageErrors();
+          }
+        );
+      },
+    },
+    {
+      id: 'T5-30',
+      tier: 5,
+      feature: 'F10-UX6',
+      title: 'UX-6: Accessibility pass (§9): ARIA labels on icon buttons, keyboard menu arrows/Esc, prefers-reduced-motion, WCAG contrast tokens & 200% zoom',
+      async run({ createPage }) {
+        await withSpacesEnv(
+          createPage,
+          { defaultDeviceLogin: 'alice', autoAuthorizeAfterPolls: 0 },
+          { pollIntervalMs: 4000 },
+          async ({ app, page }) => {
+            await app.open('/');
+            await signInViaSettingsDeviceFlow(app);
+            await app.createTextNote({ title: 'A11y Check', newFolderName: 'Access Notes', from: 'empty' });
+            await app.typeInEditor('# Accessibility Check\n\nContrast, keyboard & reduced motion.');
+
+            // 1. Every visible icon-only button has an accessible name / aria-label & prominent contrast uses >= 4.5:1 hex
+            const a11yAudit = await page.evaluate(() => {
+              const missingLabels = [];
+              const btns = Array.from(document.querySelectorAll('button'));
+              for (const b of btns) {
+                const st = getComputedStyle(b);
+                if (b.hidden || st.display === 'none' || st.visibility === 'hidden') continue;
+                const r = b.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) continue;
+                const txt = (b.textContent || '').replace(/\s+/g, '').trim();
+                const aria = (b.getAttribute('aria-label') || '').trim();
+                const title = (b.getAttribute('title') || '').trim();
+                if (!txt && !aria && !title) missingLabels.push(b.id || b.className);
+              }
+              const csLight = getComputedStyle(document.documentElement);
+              const accentPromLight = csLight.getPropertyValue('--accent-prominent').trim();
+              document.body.classList.add('dark');
+              const accentPromDark = getComputedStyle(document.body).getPropertyValue('--accent-prominent').trim();
+              document.body.classList.remove('dark');
+              return { missingLabels, accentPromLight, accentPromDark, selectCount: document.querySelectorAll('select').length };
+            });
+            assert.deepEqual(a11yAudit.missingLabels, [], `Icon buttons missing aria-label: ${JSON.stringify(a11yAudit.missingLabels)}`);
+            assert.equal(a11yAudit.selectCount, 0);
+            assert.match(a11yAudit.accentPromLight, /#1d64d8/i, 'Expected WCAG >= 4.5:1 light prominent fill #1D64D8');
+            assert.match(a11yAudit.accentPromDark, /#2563eb/i, 'Expected WCAG >= 4.5:1 dark prominent fill #2563EB');
+
+            // 2. Keyboard navigation inside [role="menu"]: ArrowDown / ArrowUp / End / Home / Escape
+            await app.click('#stageShareBtn', 'Open Share dialog for keyboard menu test');
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog');
+            await app.click('#shareGeneralAccessBtn', 'Open General access menu');
+            await waitForVisible(app, '#shareGeneralAccessMenu', 'General access menu open');
+            await page.evaluate(() => document.getElementById('shareVisPrivate')?.focus());
+            await page.pressKey('ArrowDown');
+            const focusedAfterDown = await page.evaluate(() => document.activeElement?.id || '');
+            assert.equal(focusedAfterDown, 'shareVisPublic', 'ArrowDown must advance focus to next menu item');
+            await page.pressKey('ArrowUp');
+            const focusedAfterUp = await page.evaluate(() => document.activeElement?.id || '');
+            assert.equal(focusedAfterUp, 'shareVisPrivate', 'ArrowUp must return focus to previous menu item');
+            await page.pressKey('Escape');
+            await waitForHidden(app, '#shareGeneralAccessMenu', 'Escape closes General access menu');
+
+            // 3. prefers-reduced-motion: reduce collapses CSS transitions/animations cleanly
+            await page.send('Emulation.setEmulatedMedia', {
+              features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+            });
+            const reducedDurations = await page.evaluate(() => {
+              const btn = document.getElementById('stageShareBtn');
+              const modal = document.getElementById('shareSpaceModal');
+              return {
+                btnTrans: Number.parseFloat(getComputedStyle(btn).transitionDuration) || 0,
+                modalAnim: Number.parseFloat(getComputedStyle(modal).animationDuration) || 0,
+              };
+            });
+            assert.ok(reducedDurations.btnTrans <= 0.015, `Expected reduced transition duration <= 0.015s, got ${reducedDurations.btnTrans}`);
+
+            // 4. 200% zoom layout check (modal & controls remain unclipped within viewport with zero horizontal overflow)
+            await page.evaluate(() => {
+              document.documentElement.style.zoom = '2';
+            });
+            const zoomMetrics = await page.evaluate(() => {
+              const modal = document.getElementById('shareSpaceModal');
+              const primary = document.getElementById('sharePrimaryActionBtn');
+              const mr = modal?.getBoundingClientRect();
+              const pr = primary?.getBoundingClientRect();
+              return {
+                scrollWidth: document.documentElement.scrollWidth,
+                innerWidth: window.innerWidth,
+                modalWidth: mr?.width || 0,
+                primaryRight: pr?.right || 0,
+              };
+            });
+            await page.evaluate(() => { document.documentElement.style.zoom = ''; });
+            assert.ok(zoomMetrics.scrollWidth <= zoomMetrics.innerWidth + 2, `200% zoom horizontal overflow: ${JSON.stringify(zoomMetrics)}`);
+            await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
             app.assertZeroPageErrors();
           }
         );

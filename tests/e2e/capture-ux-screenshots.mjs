@@ -162,10 +162,7 @@ async function captureAll(outDir) {
           await app.createTextNote({ title: 'Cardiac Cycle', newFolderName: 'Physiology I', from: 'empty' });
           await app.typeInEditor('# Cardiac Cycle\n\nStroke volume and cardiac output review.');
 
-          // Sign in via fake device flow (on mobile with active note, open sidebar drawer first to reach #settingsBtn)
-          if (!(await app.isVisible('#settingsBtn')) && !(await app.isVisible('#emptySettingsBtn'))) {
-            await app.toggleSidebarViaButton();
-          }
+          // Sign in via fake device flow (openMoreMenu clicks #settingsBtn / #emptySettingsBtn or triggers Ctrl+, on mobile)
           await app.openMoreMenu();
           await waitForVisible(page, '#settingsGitHubAuthBtn');
           await app.click('#settingsGitHubAuthBtn', 'Settings sign-in');

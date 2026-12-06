@@ -619,17 +619,42 @@ enum SpaceTemplates {
                 ## 2. Invite people
                 Add friends by GitHub username or send the invite link via Messages, WhatsApp, or Mail. Everyone invited to a private folder can edit directly; switch General access to **Anyone with the link can view** so anyone can read without an account.
 
+                ```text
+                Share with friends  ->  alice@example.com
+                Access request: @bob asks for access   [Add] [Ignore]
+                ```
+
                 ## 3. Open an invite link
                 Paste any invite link under **File ▸ Open Invite Link…** (or the **[📁+]** menu). Public folders open immediately for reading — click **Add to my notes** to keep them synced.
+
+                ```text
+                Shared by @akif · 12 notes · updated 5 min ago
+                [ Add to my notes ]
+                ```
 
                 ## 4. Suggest changes
                 When you open a public shared folder while signed in, ClarityPad switches to **Suggesting** mode. Your edits stay safe locally until you click **Send suggestion** for the folder's editors to **Accept** or **Reject**.
 
+                ```text
+                Suggesting  |  Your changes will be sent as a suggestion   [ Send suggestion ]
+                ```
+
                 ## 5. Version History
                 Every synced change is saved automatically. Press **⌥⇧⌘H** (or **File ▸ Version History…**) to browse earlier versions and click **Restore this version** without losing newer edits.
 
+                ```text
+                Today      · Selin Kaya · Edited · 5 min ago     [ Restore this version ]
+                Yesterday  · Akif       · Suggestion accepted
+                ```
+
                 ## 6. Use with AI
                 Right-click any shared folder or note and choose **Use with AI** to copy a ready-to-paste context pack for ChatGPT, Claude, or Gemini, copy ready-made prompts, paste an AI answer as a new note, or copy the local folder path for desktop AI coding apps.
+
+                ```text
+                Use with AI  ▸  Copy for ChatGPT, Claude, Gemini…  (≈ 4,200 words)
+                             ▸  Ready-made prompts ▸  Turn an old exam into notes
+                             ▸  Paste AI answer as new note
+                ```
                 """
             )
 
@@ -654,17 +679,42 @@ enum SpaceTemplates {
                 ## 2. Kişi davet et
                 Arkadaşlarını GitHub kullanıcı adıyla ekle veya davet bağlantısını WhatsApp, Mesajlar ya da e-posta ile gönder. Gizli klasöre eklenen herkes düzenleyebilir; hesapsız okuma için genel erişimi **Bağlantıya sahip herkes görüntüleyebilir** yapabilirsin.
 
+                ```text
+                Arkadaşlarınla paylaş  ->  zeynep@ornek.com
+                Erişim isteği: @deniz erişim istiyor   [Ekle] [Yoksay]
+                ```
+
                 ## 3. Davet bağlantısını aç
                 Bir davet bağlantısını **Dosya ▸ Davet Bağlantısını Aç…** (veya **[📁+]** menüsü) üzerinden yapıştır. Herkese açık klasörler hesap gerekmeden hemen açılır; eşitli tutmak için **Notlarıma ekle** düğmesine tıkla.
+
+                ```text
+                Paylaşan: @akif · 12 not · 5 dk önce güncellendi
+                [ Notlarıma ekle ]
+                ```
 
                 ## 4. Değişiklik öner
                 Giriş yapmışken herkese açık bir klasörü açtığında ClarityPad **Öneride bulunma** moduna geçer. Düzenlemelerin cihazında güvenle kalır; hazır olduğunda **Öneriyi gönder** ile düzenleyicilerin onayına sunabilirsin.
 
+                ```text
+                Öneride bulunma  |  Değişikliklerin öneri olarak gönderilecek   [ Öneriyi gönder ]
+                ```
+
                 ## 5. Sürüm Geçmişi
                 Eşitlenen her değişiklik otomatik olarak saklanır. **⌥⇧⌘H** (veya **Dosya ▸ Sürüm Geçmişi…**) ile önceki sürümlere göz atabilir ve **Bu sürümü geri yükle** diyebilirsin.
 
+                ```text
+                Bugün  · Selin Kaya · Düzenlendi · 5 dk önce     [ Bu sürümü geri yükle ]
+                Dün    · Akif       · Öneri kabul edildi
+                ```
+
                 ## 6. Yapay zekâ ile kullan
                 Herhangi bir paylaşılan klasöre veya nota sağ tıklayıp **Yapay zekâ ile kullan** alt menüsünden ChatGPT, Claude veya Gemini için hazır bağlam kopyalayabilir, hazır komutları kullanabilir, yapay zekâ cevabını yeni not olarak yapıştırabilir veya masaüstü yapay zekâ uygulamaları için klasör yolunu kopyalayabilirsin.
+
+                ```text
+                Yapay zekâ ile kullan  ▸  ChatGPT, Claude, Gemini… için kopyala (≈ 4.200 kelime)
+                                       ▸  Hazır komutlar ▸  Eski bir sınavı notlara dönüştür
+                                       ▸  Yapay zekâ cevabını yeni not olarak yapıştır
+                ```
                 """
             )
 
@@ -689,17 +739,42 @@ enum SpaceTemplates {
                 ## 2. Personen einladen
                 Lade Freunde per GitHub-Benutzernamen ein oder sende den Link über Nachrichten, WhatsApp oder Mail. In privaten Ordnern können alle Eingeladenen bearbeiten; stelle den allgemeinen Zugriff auf **Jeder mit dem Link kann ansehen**, damit alle ohne Konto lesen können.
 
+                ```text
+                Mit Freunden teilen  ->  lena@beispiel.de
+                Zugriffsanfrage: @max bittet um Zugriff   [Hinzufügen] [Ignorieren]
+                ```
+
                 ## 3. Einladungslink öffnen
                 Füge einen Einladungslink unter **Ablage ▸ Einladungslink öffnen…** (oder im **[📁+]**-Menü) ein. Öffentliche Ordner lassen sich sofort ohne Konto lesen — mit **Zu meinen Notizen** bleiben sie synchronisiert.
+
+                ```text
+                Geteilt von @akif · 12 Notizen · vor 5 Min. aktualisiert
+                [ Zu meinen Notizen ]
+                ```
 
                 ## 4. Änderungen vorschlagen
                 Wenn du angemeldet einen öffentlichen geteilten Ordner öffnest, wechselt ClarityPad in den Modus **Vorschlagen**. Deine Änderungen bleiben sicher auf diesem Gerät, bis du **Vorschlag senden** wählst.
 
+                ```text
+                Vorschlagen  |  Deine Änderungen werden als Vorschlag gesendet   [ Vorschlag senden ]
+                ```
+
                 ## 5. Versionsverlauf
                 Jede synchronisierte Änderung wird automatisch gesichert. Mit **⌥⇧⌘H** (oder **Ablage ▸ Versionsverlauf…**) kannst du ältere Versionen ansehen und mit **Diese Version wiederherstellen** zurückholen.
 
+                ```text
+                Heute    · Selin Kaya · Bearbeitet · vor 5 Min.   [ Diese Version wiederherstellen ]
+                Gestern  · Akif       · Vorschlag angenommen
+                ```
+
                 ## 6. Mit KI verwenden
                 Klicke mit rechts auf einen geteilten Ordner oder eine Notiz und wähle **Mit KI verwenden**, um Kontext für ChatGPT, Claude oder Gemini zu kopieren, fertige Prompts zu nutzen, eine KI-Antwort als neue Notiz einzufügen oder den lokalen Ordnerpfad für KI-Apps zu kopieren.
+
+                ```text
+                Mit KI verwenden  ▸  Für ChatGPT, Claude, Gemini… kopieren (≈ 4.200 Wörter)
+                                  ▸  Fertige Prompts ▸  Altklausur in Notizen umwandeln
+                                  ▸  KI-Antwort als neue Notiz einfügen
+                ```
                 """
             )
         }

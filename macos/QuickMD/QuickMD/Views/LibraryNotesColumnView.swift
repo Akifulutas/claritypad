@@ -254,6 +254,7 @@ struct LibraryNotesColumnView: View {
                 }
                 .buttonStyle(.plain)
                 .help(l10n[.clearSearch])
+                .accessibilityLabel(l10n[.clearSearch])
             }
         }
         .padding(.horizontal, 10)
@@ -315,6 +316,7 @@ private struct NoteCardRowView: View {
     let onCompareConflict: (() -> Void)?
 
     @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @State private var isDropTargeted = false
     @FocusState private var isRenameFocused: Bool
@@ -392,7 +394,7 @@ private struct NoteCardRowView: View {
             .scaleEffect(0.55 + 0.45 * revealProgress)
             .opacity(revealProgress)
             .allowsHitTesting(swipeState.offsetX <= NoteSwipePhysics.openThreshold)
-            .animation(.easeOut(duration: 0.14), value: isFullSwipeArmed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isFullSwipeArmed)
         }
     }
 
@@ -498,11 +500,12 @@ private struct NoteCardRowView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 9))
+                        .accessibilityHidden(true)
                     Text(l10n[.twoVersionsCompare])
                         .font(.system(size: 10, weight: .medium))
                         .lineLimit(1)
                 }
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(palette.isDark ? Color.orange : Color(red: 0.706, green: 0.325, blue: 0.035))
                 .padding(.top, 1)
             }
         }
@@ -791,7 +794,7 @@ private final class NotesSwipeCoordinator: ObservableObject {
     private func close(noteId: String, animated: Bool) {
         let rowState = state(for: noteId)
         guard rowState.offsetX != 0 else { return }
-        if animated {
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                 rowState.offsetX = 0
             }
@@ -968,15 +971,23 @@ private final class NotesSwipeCoordinator: ObservableObject {
                 anchors[noteId]?.onDelete()
             case .open:
                 revealedNoteId = noteId
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     rowState.offsetX = NoteSwipePhysics.revealOffset
+                } else {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        rowState.offsetX = NoteSwipePhysics.revealOffset
+                    }
                 }
             case .closed:
                 if revealedNoteId == noteId {
                     revealedNoteId = nil
                 }
-                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     rowState.offsetX = 0
+                } else {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        rowState.offsetX = 0
+                    }
                 }
             }
             return nil

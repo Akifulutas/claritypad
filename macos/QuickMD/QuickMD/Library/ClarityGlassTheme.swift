@@ -19,6 +19,8 @@ struct ClarityGlassPalette: Equatable, Sendable {
     let accent: Color
     let accentHover: Color
     let accentText: Color
+    let accentProminentFill: Color
+    let accentProminentHover: Color
     let accentSurface: Color
     let accentBorder: Color
 
@@ -40,6 +42,8 @@ struct ClarityGlassPalette: Equatable, Sendable {
         accent: Color(hex: "#3584F2"),
         accentHover: Color(hex: "#2B7EF0"),
         accentText: Color(hex: "#1D64D8"),
+        accentProminentFill: Color(hex: "#1D64D8"),
+        accentProminentHover: Color(hex: "#1853B8"),
         accentSurface: Color(hex: "#3584F2").opacity(0.12),
         accentBorder: Color(hex: "#3584F2").opacity(0.32),
         textPrimary: Color(hex: "#1C1C1E"),
@@ -61,6 +65,8 @@ struct ClarityGlassPalette: Equatable, Sendable {
         accent: Color(hex: "#60A5FA"),
         accentHover: Color(hex: "#7DB8FC"),
         accentText: Color(hex: "#93C5FD"),
+        accentProminentFill: Color(hex: "#2563EB"),
+        accentProminentHover: Color(hex: "#1D4ED8"),
         accentSurface: Color(hex: "#60A5FA").opacity(0.20),
         accentBorder: Color(hex: "#60A5FA").opacity(0.42),
         textPrimary: Color(hex: "#F4F4F6"),
@@ -129,6 +135,8 @@ struct ClarityCapsuleButtonStyle: ButtonStyle {
     var isActive: Bool = false
     var height: CGFloat = 28
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium))
@@ -148,8 +156,8 @@ struct ClarityCapsuleButtonStyle: ButtonStyle {
                         LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center)
                     )
             }
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.985 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
     private var foregroundColor: Color {
@@ -160,7 +168,7 @@ struct ClarityCapsuleButtonStyle: ButtonStyle {
 
     private func backgroundColor(pressed: Bool) -> Color {
         if isProminent {
-            return pressed ? palette.accentHover : palette.accent
+            return pressed ? palette.accentProminentHover : palette.accentProminentFill
         }
         if isActive {
             return palette.accentSurface
@@ -169,7 +177,7 @@ struct ClarityCapsuleButtonStyle: ButtonStyle {
     }
 
     private var borderColor: Color {
-        if isProminent { return palette.accentBorder }
+        if isProminent { return palette.accentProminentFill }
         if isActive { return palette.accentBorder }
         return palette.border
     }
@@ -181,6 +189,8 @@ struct ClarityIconButtonStyle: ButtonStyle {
     var isActive: Bool = false
     var size: CGFloat = 36
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 15, weight: .medium))
@@ -188,8 +198,8 @@ struct ClarityIconButtonStyle: ButtonStyle {
             .frame(width: size, height: size)
             .clarityTahoeCircleGlass(palette: palette, isActive: isActive, isPressed: configuration.isPressed)
             .contentShape(Circle())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.96 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 

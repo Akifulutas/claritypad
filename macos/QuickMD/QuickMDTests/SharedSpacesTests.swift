@@ -4872,6 +4872,379 @@ final class SharedSpacesTests: XCTestCase {
         }
     }
 
+    // =========================================================================
+    // MARK: - 11. UX-6 Tests (Coach Marks, Getting Started Guide, §8 Error Matrix, §5.9, §9 A11y)
+    // =========================================================================
+
+    @MainActor
+    func testUX6CoreCoachMarksGuideAndPlainErrorMatrix() async throws {
+        let suiteName = "ClarityPadTests.UX6.\(UUID().uuidString)"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. SpaceCoachMarkPlanner pure state table (§7.2)
+        XCTAssertNil(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: false,
+            coachMarkShownThisSession: false,
+            hasSeenShareCoachMark: false,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: true,
+            isActiveFolderShared: false
+        ))
+        XCTAssertNil(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: true,
+            coachMarkShownThisSession: true,
+            hasSeenShareCoachMark: false,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: true,
+            isActiveFolderShared: false
+        ))
+        XCTAssertNil(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: true,
+            coachMarkShownThisSession: false,
+            hasSeenShareCoachMark: false,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: true,
+            isActiveFolderShared: false,
+            isBlockingOverlayPresented: true
+        ))
+        XCTAssertNil(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: true,
+            coachMarkShownThisSession: false,
+            hasSeenShareCoachMark: false,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: false,
+            isActiveFolderShared: false
+        ))
+        XCTAssertEqual(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: true,
+            coachMarkShownThisSession: false,
+            hasSeenShareCoachMark: false,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: true,
+            isActiveFolderShared: false
+        ), .shareButton)
+        XCTAssertEqual(SpaceCoachMarkPlanner.nextCoachMark(
+            isFeatureEnabled: true,
+            coachMarkShownThisSession: false,
+            hasSeenShareCoachMark: true,
+            hasSeenSharedFolderCoachMark: false,
+            hasAtLeastOneVisibleNote: false,
+            isActiveFolderShared: true
+        ), .sharedFolderModeAndStatus)
+
+        let (initialStore, engine, sessionID, rootURL) = try makeMockStore(
+            subDirectory: "ux6-core",
+            defaults: isolatedDefaults
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("PUT", "/repos/Akifulutas/neuro/collaborators/nobody-exists"):
+                return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+            case ("GET", "/users/nobody-exists"):
+                return mockJSONResponse(url: req.url, status: 404, json: ["message": "Not Found"])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        // 2. Store coach mark persistence + max-1-per-session + no auto-seeded Getting Started guide
+        XCTAssertFalse(initialStore.index.notes.contains(where: { $0.title == "Getting started with shared folders" }),
+                       "Boot must NEVER auto-seed Getting started note (§7.4)")
+        let localFolder = initialStore.createFolder(name: "Personal")
+        _ = initialStore.createNote(in: localFolder.id, title: "Draft 1", content: "# Draft\n\nBody.", select: true)
+        XCTAssertEqual(initialStore.activeCoachMark, .shareButton)
+        XCTAssertTrue(initialStore.coachMarkShownThisSession)
+
+        initialStore.dismissActiveCoachMark(markAsSeen: true)
+        XCTAssertNil(initialStore.activeCoachMark)
+        XCTAssertTrue(initialStore.hasSeenShareCoachMark)
+
+        var store = initialStore
+        let sharedFolder = store.createFolder(name: "Neuro Shared")
+        let sharedNote = store.createNote(in: sharedFolder.id, title: "Synapses", content: "# Synapses\n\nContent.", kind: .markdownFile, titleManual: true, select: false)
+        store = try attachSharedSpaceMetadata(
+            store: store,
+            folderId: sharedFolder.id,
+            config: SharedSpaceConfig(
+                owner: "Akifulutas",
+                repo: "neuro",
+                role: .editor,
+                visibility: .private,
+                lastSyncedCommitSha: "head_1",
+                status: .synced
+            ),
+            noteId: sharedNote.id,
+            remote: SharedNoteRemote(path: "synapses.md", baseBlobSha: GitBlobHash.sha1Hex(of: "# Synapses\n\nContent."))
+        )
+        // Reloaded store has coachMarkShownThisSession == false + hasSeenShareCoachMark == true
+        XCTAssertTrue(store.hasSeenShareCoachMark)
+        XCTAssertFalse(store.hasSeenSharedFolderCoachMark)
+        store.selectFolder(sharedFolder.id)
+        XCTAssertEqual(store.activeCoachMark, .sharedFolderModeAndStatus)
+        store.dismissActiveCoachMark(markAsSeen: true)
+        XCTAssertTrue(store.hasSeenSharedFolderCoachMark)
+
+        let thirdLaunch = LibraryStore(rootURL: rootURL, preloadActiveNote: true, spaceSyncEngine: engine)
+        XCTAssertNil(thirdLaunch.evaluateCoachMarkIfNeeded(), "Once both coach marks are dismissed, none reappear")
+
+        // 3. Getting Started Guide EN/TR/DE 6 sections + ASCII screenshots + Reader mode on demand (§7.4)
+        for lang in AppLanguage.allCases {
+            let guide = SpaceTemplates.gettingStartedGuideMarkdown(language: lang)
+            for sectionNum in 1...6 {
+                XCTAssertTrue(guide.content.contains("## \(sectionNum)."), "Guide missing section \(sectionNum) in \(lang)")
+            }
+            XCTAssertTrue(guide.content.contains("```text"), "Guide should include clean ASCII UI preview in \(lang)")
+        }
+        thirdLaunch.setEditorLayout(.split)
+        let openedGuide = thirdLaunch.openGettingStartedGuide(language: .english)
+        XCTAssertEqual(openedGuide.title, "Getting started with shared folders")
+        XCTAssertEqual(thirdLaunch.index.ui.editorLayout, .readerOnly, "Guide opens in Reader mode")
+        XCTAssertNil(thirdLaunch.sharedSpace(forFolderId: openedGuide.folderId), "Guide lives in a local folder")
+        let reopenedGuide = thirdLaunch.openGettingStartedGuide(language: .english)
+        XCTAssertEqual(reopenedGuide.id, openedGuide.id, "Re-opening guide reuses existing note without duplicates")
+
+        // 4. Plain-language Error Matrix (§8) + actions across EN / TR / DE
+        let invLimit = SpaceErrorMapper.presentation(
+            for: SharedSpaceError.invitationLimitReached,
+            folderId: sharedFolder.id,
+            folderName: "Neuro Shared",
+            isSignedIn: true,
+            shareURLString: "https://akifulutas.github.io/claritypad/#space=gh:Akifulutas/neuro",
+            language: .english
+        )
+        XCTAssertEqual(invLimit.primaryAction, .copyLink)
+        XCTAssertEqual(invLimit.primaryActionTitle, "Copy link")
+        XCTAssertTrue(invLimit.message.contains("50"))
+        XCTAssertNil(invLimit.technicalDetails)
+
+        // Unknown collaborator returns userNotFound(username:)
+        do {
+            try await thirdLaunch.inviteCollaborator(folderId: sharedFolder.id, username: "nobody-exists")
+            XCTFail("Expected userNotFound")
+        } catch let err as SharedSpaceError {
+            XCTAssertEqual(err, .userNotFound(username: "nobody-exists"))
+            XCTAssertTrue(err.localizedDescription(for: .english).contains("No GitHub user called \"nobody-exists\""))
+            XCTAssertTrue(err.localizedDescription(for: .turkish).contains("nobody-exists"))
+            XCTAssertTrue(err.localizedDescription(for: .german).contains("nobody-exists"))
+        }
+
+        // Offline copy
+        XCTAssertEqual(
+            SharedSpaceError.offline.localizedDescription(for: .english),
+            "You're offline. Your changes are saved on this device and will sync later."
+        )
+
+        // Rate limited while signed out vs signed in
+        let rateSignedOut = SpaceErrorMapper.presentation(
+            for: SharedSpaceError.rateLimited(resetAt: nil),
+            isSignedIn: false,
+            language: .english
+        )
+        XCTAssertEqual(rateSignedOut.primaryAction, .continueWithGitHub)
+        XCTAssertEqual(rateSignedOut.primaryActionTitle, "Continue with GitHub")
+        let rateSignedIn = SpaceErrorMapper.presentation(
+            for: SharedSpaceError.rateLimited(resetAt: nil),
+            isSignedIn: true,
+            language: .english
+        )
+        XCTAssertNil(rateSignedIn.primaryAction)
+
+        // Lost access -> Keep as my folder converts shared folder locally without data loss
+        thirdLaunch.presentSpaceError(SharedSpaceError.forbidden("Forbidden"), forFolderId: sharedFolder.id)
+        let lostPres = try XCTUnwrap(thirdLaunch.errorPresentation(forFolderId: sharedFolder.id))
+        XCTAssertEqual(lostPres.primaryAction, .keepAsMyFolder)
+        XCTAssertEqual(lostPres.primaryActionTitle, "Keep as my folder")
+        XCTAssertTrue(lostPres.message.contains("You no longer have access to \"Neuro Shared\""))
+
+        await thirdLaunch.performSpaceErrorAction(lostPres)
+        XCTAssertNil(thirdLaunch.sharedSpace(forFolderId: sharedFolder.id), "Keep as my folder must convert to local folder")
+        XCTAssertNil(thirdLaunch.errorPresentation(forFolderId: sharedFolder.id))
+        let preservedNote = try XCTUnwrap(thirdLaunch.index.notes.first(where: { $0.id == sharedNote.id }))
+        XCTAssertNil(preservedNote.remote, "Local conversion strips remote metadata while preserving note")
+        XCTAssertEqual(thirdLaunch.contentForNote(id: preservedNote.id), "# Synapses\n\nContent.")
+
+        // Deleted public folder on GitHub -> Keep as my folder with owner-removed wording
+        let deletedPres = SpaceErrorMapper.presentation(
+            for: SharedSpaceError.notFound("Not Found"),
+            folderId: "f_pub",
+            folderName: "Physics",
+            folderVisibility: .public,
+            isSignedIn: true,
+            language: .english
+        )
+        XCTAssertEqual(deletedPres.primaryAction, .keepAsMyFolder)
+        XCTAssertTrue(deletedPres.message.contains("\"Physics\" was removed by its owner"))
+
+        // Missing/stale Mac storage bookmark -> Choose folder…
+        let staleDir = tempRoot.appendingPathComponent("missing-storage-parent", isDirectory: true)
+        try FileManager.default.createDirectory(at: staleDir, withIntermediateDirectories: true)
+        engine.diskManager.registerSpacesParentDirectory(staleDir)
+        XCTAssertFalse(engine.diskManager.isParentDirectoryBookmarkStaleOrMissing)
+        try FileManager.default.removeItem(at: staleDir)
+        XCTAssertTrue(engine.diskManager.isParentDirectoryBookmarkStaleOrMissing)
+        XCTAssertTrue(thirdLaunch.checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId: localFolder.id))
+        XCTAssertEqual(thirdLaunch.activeSpaceErrorPresentation?.primaryAction, .chooseStorageFolder)
+        XCTAssertEqual(thirdLaunch.activeSpaceErrorPresentation?.primaryActionTitle, "Choose folder…")
+
+        // Push failed 3x -> Try again + Show details
+        let pushFailPres = SpaceErrorMapper.presentation(
+            for: SharedSpaceError.nonFastForward,
+            folderId: "f2",
+            folderName: "Chem",
+            activeNoteTitle: "Acid-Base",
+            isSignedIn: true,
+            language: .english
+        )
+        XCTAssertEqual(pushFailPres.primaryAction, .tryAgain)
+        XCTAssertEqual(pushFailPres.primaryActionTitle, "Try again")
+        XCTAssertTrue(pushFailPres.message.contains("Couldn't sync \"Acid-Base\". Your text is safe on this device."))
+        XCTAssertNotNil(pushFailPres.technicalDetails)
+
+        // 5. §5.9 helper URLs
+        XCTAssertNil(thirdLaunch.sharedFolderGitHubURL(forFolderId: sharedFolder.id))
+        let ghFolder = thirdLaunch.createFolder(name: "Bio")
+        let sBio = try attachSharedSpaceMetadata(
+            store: thirdLaunch,
+            folderId: ghFolder.id,
+            config: SharedSpaceConfig(owner: "Akifulutas", repo: "bio-2026", role: .owner, visibility: .private)
+        )
+        XCTAssertEqual(
+            sBio.sharedFolderGitHubURL(forFolderId: ghFolder.id)?.absoluteString,
+            "https://github.com/Akifulutas/bio-2026"
+        )
+    }
+
+    @MainActor
+    func testUX6CoachMarksEmptyCardErrorBannerAccessibilityAndLocalization() throws {
+        let quickMDDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("QuickMD")
+        let viewsDir = quickMDDir.appendingPathComponent("Views")
+
+        let workspaceSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryWorkspaceView.swift"), encoding: .utf8)
+        let stageSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryEditorStageView.swift"), encoding: .utf8)
+        let shareSource = try String(contentsOf: viewsDir.appendingPathComponent("ShareSpaceSheet.swift"), encoding: .utf8)
+        let joinSource = try String(contentsOf: viewsDir.appendingPathComponent("JoinSpaceView.swift"), encoding: .utf8)
+        let suggestionSource = try String(contentsOf: viewsDir.appendingPathComponent("SuggestionReviewView.swift"), encoding: .utf8)
+        let foldersSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"), encoding: .utf8)
+        let notesSource = try String(contentsOf: viewsDir.appendingPathComponent("LibraryNotesColumnView.swift"), encoding: .utf8)
+        let commandPaletteSource = try String(contentsOf: viewsDir.appendingPathComponent("CommandPaletteView.swift"), encoding: .utf8)
+        let appSource = try String(contentsOf: quickMDDir.appendingPathComponent("QuickMDApp.swift"), encoding: .utf8)
+
+        // 1. §7.2 Non-blocking anchored coach marks + one-click dismiss
+        XCTAssertTrue(workspaceSource.contains("coachMarkPopover(message: l10n[.coachMarkShareButton], identifier: \"coach-mark-share-button\")"))
+        XCTAssertTrue(workspaceSource.contains("coachMarkPopover(message: l10n[.coachMarkSharedFolderStatus], identifier: \"coach-mark-shared-folder\")"))
+        XCTAssertTrue(workspaceSource.contains("store.evaluateCoachMarkIfNeeded()"))
+        XCTAssertTrue(workspaceSource.contains("store.dismissActiveCoachMark()"))
+        XCTAssertTrue(workspaceSource.contains(".keyboardShortcut(.cancelAction)"))
+
+        // 2. §7.3 Empty shared folder card (3 prominent CTAs + Invite + Exam prompt)
+        XCTAssertTrue(stageSource.contains("struct EmptySharedFolderCardView: View"))
+        XCTAssertTrue(stageSource.contains(".accessibilityIdentifier(\"empty-shared-folder-card\")"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderTitle]"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderWriteNote]"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderImportFiles]"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderPasteAI]"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderInvitePeople]"))
+        XCTAssertTrue(stageSource.contains("l10n[.emptySharedFolderExamPromptLink]"))
+        XCTAssertTrue(stageSource.contains("EmptySharedFolderCardView("))
+        XCTAssertTrue(workspaceSource.contains("convert-source-to-md"))
+
+        // 3. §7.4 Getting started guide wired in Help menu & Cmd+K palette
+        XCTAssertTrue(workspaceSource.contains("id: \"cmd-space-getting-started\""))
+        XCTAssertTrue(workspaceSource.contains("openGettingStartedGuide(language: l10n.language)"))
+        XCTAssertTrue(appSource.contains("openGettingStartedGuideAction"))
+        XCTAssertTrue(appSource.contains("openGettingStartedGuide()"))
+
+        // 4. §8 Actionable plain-language error banner & modal error mappers
+        XCTAssertTrue(workspaceSource.contains("private struct SpaceErrorPresentationBanner: View"))
+        XCTAssertTrue(workspaceSource.contains("store.activeSpaceErrorPresentation"))
+        XCTAssertTrue(workspaceSource.contains("store.performSpaceErrorAction("))
+        XCTAssertTrue(workspaceSource.contains("store.checkStorageBookmarkStatusAndPromptIfNeeded("))
+        XCTAssertTrue(workspaceSource.contains(".accessibilityIdentifier(\"space-error-primary-action\")"))
+        XCTAssertTrue(workspaceSource.contains(".accessibilityIdentifier(\"space-error-toggle-details\")"))
+        XCTAssertTrue(workspaceSource.contains(".accessibilityIdentifier(\"space-error-dismiss\")"))
+        XCTAssertTrue(workspaceSource.contains("l10n[.errorActionShowDetails]"))
+        XCTAssertTrue(workspaceSource.contains("l10n[.errorActionHideDetails]"))
+        XCTAssertTrue(shareSource.contains("l10n[.errorActionShowDetails]"))
+        XCTAssertTrue(joinSource.contains("l10n[.errorActionShowDetails]"))
+
+        // 5. §9 Accessibility labels, keyboard nav, contrast tokens & Reduce Motion
+        for (name, src) in [
+            ("LibraryWorkspaceView", workspaceSource),
+            ("LibraryEditorStageView", stageSource),
+            ("LibraryNotesColumnView", notesSource),
+            ("CommandPaletteView", commandPaletteSource),
+        ] {
+            XCTAssertTrue(
+                src.contains("accessibilityReduceMotion") || src.contains("accessibilityDisplayShouldReduceMotion"),
+                "\(name) must respect Reduce Motion accessibility preference (§9)"
+            )
+        }
+        XCTAssertTrue(suggestionSource.contains(".keyboardShortcut(.upArrow, modifiers: [])"))
+        XCTAssertTrue(suggestionSource.contains(".keyboardShortcut(.downArrow, modifiers: [])"))
+        XCTAssertTrue(stageSource.contains("accessibleProminentFill"))
+        XCTAssertTrue(workspaceSource.contains("accessibleProminentFill"))
+        XCTAssertTrue(foldersSource.contains("l10n.notesChangedSinceLastVisit(unreadCount)"))
+
+        // 6. UX-6 localization keys & error actions audited across EN / TR / DE (0 Git jargon, 0 legacy nouns)
+        let ux6Keys: [ClarityL10n.Key] = [
+            .coachMarkShareButton,
+            .coachMarkSharedFolderStatus,
+            .emptySharedFolderTitle,
+            .emptySharedFolderWriteNote,
+            .emptySharedFolderImportFiles,
+            .emptySharedFolderPasteAI,
+            .emptySharedFolderInvitePeople,
+            .emptySharedFolderExamPromptLink,
+            .errorActionKeepAsMyFolder,
+            .errorActionChooseFolder,
+            .errorActionTryAgain,
+            .errorActionShowDetails,
+            .errorActionHideDetails,
+            .errorGotIt,
+        ]
+        let forbiddenRegex = try NSRegularExpression(
+            pattern: #"\b(git|commit|commits|push|pushes|pushed|pull|pulls|pulled|branch|branches|merge|merges|merged|pull\s+request|pull\s+requests|pr|prs|repository|repositories|fork|forks|forked|token|tokens|relay|sha|sha1|ortak\s+alan|geteilter\s+bereich|space|spaces)\b"#,
+            options: [.caseInsensitive]
+        )
+        for lang in AppLanguage.allCases {
+            var samples = ux6Keys.map { ClarityL10n.string(for: $0, language: lang) }
+            for action in [
+                SpaceErrorActionKind.copyLink,
+                .continueWithGitHub,
+                .keepAsMyFolder,
+                .chooseStorageFolder,
+                .tryAgain,
+            ] {
+                samples.append(SpaceErrorMapper.actionTitle(for: action, language: lang))
+            }
+            samples.append(contentsOf: [
+                SharedSpaceError.userNotFound(username: "ali").localizedDescription(for: lang),
+                SharedSpaceError.lostAccess(folderName: "Anatomy").localizedDescription(for: lang),
+                SharedSpaceError.folderDeletedRemotely(folderName: "Anatomy").localizedDescription(for: lang),
+                SharedSpaceError.pushFailedAfterRetries(noteTitle: "Synapses", technicalDetails: "409").localizedDescription(for: lang),
+                SharedSpaceError.invitationLimitReached.localizedDescription(for: lang),
+                SharedSpaceError.noMaterializedParentDirectory.localizedDescription(for: lang),
+                SharedSpaceError.offline.localizedDescription(for: lang),
+            ])
+            let guide = SpaceTemplates.gettingStartedGuideMarkdown(language: lang)
+            samples.append(guide.title)
+            samples.append(guide.content)
+
+            for sample in samples {
+                XCTAssertFalse(sample.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                let range = NSRange(sample.startIndex..<sample.endIndex, in: sample)
+                if let match = forbiddenRegex.firstMatch(in: sample, options: [], range: range),
+                   let swiftRange = Range(match.range, in: sample) {
+                    XCTFail("Forbidden term '\(sample[swiftRange])' leaked into UX-6 \(lang.rawValue) text: \(sample)")
+                }
+            }
+        }
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

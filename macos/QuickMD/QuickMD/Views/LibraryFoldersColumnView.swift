@@ -126,6 +126,7 @@ struct LibraryFoldersColumnView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help(l10n[.joinASpace])
+                                .accessibilityLabel(l10n[.joinASpace])
                             }
                         }
                         .padding(.horizontal, 10)
@@ -366,8 +367,14 @@ private struct FolderRowView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(palette.accent, in: Capsule())
+                        .background(
+                            palette.isDark
+                                ? Color(red: 0.145, green: 0.388, blue: 0.922)
+                                : Color(red: 0.114, green: 0.392, blue: 0.847),
+                            in: Capsule()
+                        )
                         .help(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount))
+                        .accessibilityLabel(l10n.suggestionsWaitingBanner(openSuggestionsCount))
                 }
                 if unreadCount > 0 {
                     Circle()
@@ -387,6 +394,7 @@ private struct FolderRowView: View {
                 }
                 .buttonStyle(.plain)
                 .help(l10n[.deleteFolderTooltip])
+                .accessibilityLabel(l10n[.deleteFolder])
             }
 
             Text("\(count)")

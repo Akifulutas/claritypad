@@ -2058,6 +2058,10 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
     case notFound(String)
     case rateLimited(resetAt: Date?)
     case invitationLimitReached
+    case userNotFound(username: String)
+    case lostAccess(folderName: String)
+    case folderDeletedRemotely(folderName: String)
+    case pushFailedAfterRetries(noteTitle: String, technicalDetails: String)
     case nonFastForward
     case fileTooLarge(path: String, bytes: Int)
     case invalidPath(String)
@@ -2096,75 +2100,181 @@ enum SharedSpaceError: LocalizedError, Equatable, Sendable {
     }
 
     var errorDescription: String? {
-        switch self {
-        case .featureDisabled:
-            return "Shared folders are not enabled."
-        case .notConfigured:
-            return "GitHub sign-in is not configured in this build."
-        case .notSignedIn:
-            return "Sign in with your GitHub account to continue."
-        case .unauthorized:
-            return "Your GitHub sign-in expired. Please sign in again."
-        case .forbidden(let detail):
-            return Self.sanitizeUserFacingDetail(
-                detail,
-                fallback: "You do not have permission to perform this action in this folder."
-            )
-        case .notFound(let detail):
-            return Self.sanitizeUserFacingDetail(
-                detail,
-                fallback: "This shared folder could not be found or is private."
-            )
-        case .rateLimited(let resetAt):
-            if let resetAt {
-                let mins = max(1, Int(ceil(resetAt.timeIntervalSinceNow / 60)))
-                return "GitHub is busy. Sign in to load faster, or try again in about \(mins) min."
-            }
-            return "GitHub is busy. Sign in to load faster, or try again in a few minutes."
-        case .invitationLimitReached:
-            return "You've invited many people today. GitHub allows 50 a day — try again tomorrow, or share the link and let people request access."
-        case .nonFastForward:
-            return "Someone else updated this folder at the same time. Syncing changes before retrying."
-        case .fileTooLarge(let path, let bytes):
-            let mb = String(format: "%.2f", Double(bytes) / 1_048_576.0)
-            return "\(path) (\(mb) MB) exceeds the 1 MB per-note sync limit."
-        case .invalidPath(let path):
-            return "Unsupported note path: \(path)"
-        case .invalidJoinLink:
-            return "Enter a valid ClarityPad invite link or owner/name."
-        case .deviceFlowExpired:
-            return "The code expired."
-        case .deviceFlowDenied:
-            return "Sign-in was cancelled on GitHub."
-        case .cancelled:
-            return "Operation cancelled."
-        case .offline:
-            return "You're offline. Your changes are saved on this device and will sync later."
-        case .noMaterializedParentDirectory:
-            return "ClarityPad needs to know where to keep shared folders on this Mac."
-        case .networkError(let msg):
-            return Self.sanitizeUserFacingDetail(msg, fallback: "Connection error. Please try again.")
-        case .unexpectedResponse(let status, let msg):
-            return Self.sanitizeUserFacingDetail(msg, fallback: "Sync request failed (status \(status)).")
-        }
+        localizedDescription(for: .english)
     }
 
     func localizedDescription(for language: AppLanguage) -> String {
-        switch (self, language) {
-        case (.deviceFlowExpired, .english):
-            return "The code expired."
-        case (.deviceFlowExpired, .turkish):
-            return "Kodun süresi doldu."
-        case (.deviceFlowExpired, .german):
-            return "Der Code ist abgelaufen."
-        case (.deviceFlowDenied, .english):
-            return "Sign-in was cancelled on GitHub."
-        case (.deviceFlowDenied, .turkish):
-            return "GitHub'da oturum açma iptal edildi."
-        case (.deviceFlowDenied, .german):
-            return "Anmeldung bei GitHub abgebrochen."
-        default:
-            return errorDescription ?? ""
+        switch self {
+        case .featureDisabled:
+            switch language {
+            case .english: return "Shared folders are not enabled."
+            case .turkish: return "Paylaşılan klasörler etkin değil."
+            case .german: return "Geteilte Ordner sind nicht aktiviert."
+            }
+        case .notConfigured:
+            switch language {
+            case .english: return "GitHub sign-in is not configured in this build."
+            case .turkish: return "GitHub ile giriş bu sürümde yapılandırılmamış."
+            case .german: return "Die GitHub-Anmeldung ist in dieser Version nicht eingerichtet."
+            }
+        case .notSignedIn:
+            switch language {
+            case .english: return "Sign in with your GitHub account to continue."
+            case .turkish: return "Devam etmek için GitHub hesabınızla giriş yapın."
+            case .german: return "Melde dich mit deinem GitHub-Konto an, um fortzufahren."
+            }
+        case .unauthorized:
+            switch language {
+            case .english: return "Your GitHub sign-in expired. Please sign in again."
+            case .turkish: return "GitHub oturumunuzun süresi doldu. Lütfen yeniden giriş yapın."
+            case .german: return "Deine GitHub-Anmeldung ist abgelaufen. Bitte melde dich erneut an."
+            }
+        case .forbidden(let detail):
+            let fallback: String
+            switch language {
+            case .english: fallback = "You do not have permission to perform this action in this folder."
+            case .turkish: fallback = "Bu klasörde bu işlemi yapmak için izniniz yok."
+            case .german: fallback = "Du hast keine Berechtigung für diese Aktion in diesem Ordner."
+            }
+            return Self.sanitizeUserFacingDetail(detail, fallback: fallback)
+        case .notFound(let detail):
+            let fallback: String
+            switch language {
+            case .english: fallback = "This shared folder could not be found or is private."
+            case .turkish: fallback = "Bu paylaşılan klasör bulunamadı veya gizli."
+            case .german: fallback = "Dieser geteilte Ordner wurde nicht gefunden oder ist privat."
+            }
+            return Self.sanitizeUserFacingDetail(detail, fallback: fallback)
+        case .rateLimited(let resetAt):
+            if let resetAt {
+                let mins = max(1, Int(ceil(resetAt.timeIntervalSinceNow / 60)))
+                switch language {
+                case .english: return "GitHub is busy. Sign in to load faster, or try again in about \(mins) min."
+                case .turkish: return "GitHub şu anda yoğun. Daha hızlı yüklemek için giriş yapın veya yaklaşık \(mins) dk sonra tekrar deneyin."
+                case .german: return "GitHub ist gerade ausgelastet. Melde dich an, um schneller zu laden, oder versuche es in etwa \(mins) Min. erneut."
+                }
+            }
+            switch language {
+            case .english: return "GitHub is busy. Sign in to load faster, or try again in a few minutes."
+            case .turkish: return "GitHub şu anda yoğun. Daha hızlı yüklemek için giriş yapın veya birkaç dakika sonra tekrar deneyin."
+            case .german: return "GitHub ist gerade ausgelastet. Melde dich an, um schneller zu laden, oder versuche es in ein paar Minuten erneut."
+            }
+        case .invitationLimitReached:
+            switch language {
+            case .english:
+                return "You've invited many people today. GitHub allows 50 a day — try again tomorrow, or share the link and let people request access."
+            case .turkish:
+                return "Bugün çok fazla kişi davet ettiniz. GitHub günde en fazla 50 davete izin verir — yarın tekrar deneyin veya bağlantıyı paylaşıp erişim istemelerini sağlayın."
+            case .german:
+                return "Du hast heute viele Personen eingeladen. GitHub erlaubt 50 pro Tag — versuche es morgen erneut oder teile den Link, damit andere Zugriff anfordern können."
+            }
+        case .userNotFound(let username):
+            switch language {
+            case .english:
+                return "No GitHub user called \"\(username)\". Check the spelling or invite by e-mail."
+            case .turkish:
+                return "\"\(username)\" adında bir GitHub kullanıcısı bulunamadı. Yazımı kontrol edin veya e-posta ile davet edin."
+            case .german:
+                return "Kein GitHub-Konto namens \u{201E}\(username)\u{201C} gefunden. Schreibweise prüfen oder per E-Mail einladen."
+            }
+        case .lostAccess(let folderName):
+            switch language {
+            case .english:
+                return "You no longer have access to \"\(folderName)\". Your copy stays on this device as a normal folder."
+            case .turkish:
+                return "\"\(folderName)\" klasörüne artık erişiminiz yok. Kopyanız bu cihazda normal bir klasör olarak kalır."
+            case .german:
+                return "Du hast keinen Zugriff mehr auf \u{201E}\(folderName)\u{201C}. Deine Kopie bleibt auf diesem Gerät als normaler Ordner erhalten."
+            }
+        case .folderDeletedRemotely(let folderName):
+            switch language {
+            case .english:
+                return "\"\(folderName)\" was removed by its owner. Your copy stays on this device as a normal folder."
+            case .turkish:
+                return "\"\(folderName)\" sahibi tarafından kaldırıldı. Kopyanız bu cihazda normal bir klasör olarak kalır."
+            case .german:
+                return "\u{201E}\(folderName)\u{201C} wurde vom Eigentümer entfernt. Deine Kopie bleibt auf diesem Gerät als normaler Ordner erhalten."
+            }
+        case .pushFailedAfterRetries(let noteTitle, _):
+            switch language {
+            case .english:
+                return "Couldn't sync \"\(noteTitle)\". Your text is safe on this device."
+            case .turkish:
+                return "\"\(noteTitle)\" eşitlenemedi. Metnin bu cihazda güvende."
+            case .german:
+                return "\u{201E}\(noteTitle)\u{201C} konnte nicht synchronisiert werden. Dein Text ist auf diesem Gerät sicher."
+            }
+        case .nonFastForward:
+            switch language {
+            case .english: return "Someone else updated this folder at the same time. Syncing changes before retrying."
+            case .turkish: return "Başka biri bu klasörü aynı anda güncelledi. Yeniden denemeden önce değişiklikler eşitleniyor."
+            case .german: return "Jemand anderes hat diesen Ordner gleichzeitig aktualisiert. Änderungen werden vor dem erneuten Versuch synchronisiert."
+            }
+        case .fileTooLarge(let path, let bytes):
+            let mb = String(format: "%.2f", Double(bytes) / 1_048_576.0)
+            switch language {
+            case .english: return "\(path) (\(mb) MB) exceeds the 1 MB per-note sync limit."
+            case .turkish: return "\(path) (\(mb) MB), not başına 1 MB eşitleme sınırını aşıyor."
+            case .german: return "\(path) (\(mb) MB) überschreitet das Synchronisierungslimit von 1 MB pro Notiz."
+            }
+        case .invalidPath(let path):
+            switch language {
+            case .english: return "Unsupported note path: \(path)"
+            case .turkish: return "Desteklenmeyen not yolu: \(path)"
+            case .german: return "Nicht unterstützter Notizpfad: \(path)"
+            }
+        case .invalidJoinLink:
+            switch language {
+            case .english: return "Enter a valid ClarityPad invite link or owner/name."
+            case .turkish: return "Geçerli bir ClarityPad davet bağlantısı veya sahip/ad girin."
+            case .german: return "Gib einen gültigen ClarityPad-Einladungslink oder Eigentümer/Name ein."
+            }
+        case .deviceFlowExpired:
+            switch language {
+            case .english: return "The code expired."
+            case .turkish: return "Kodun süresi doldu."
+            case .german: return "Der Code ist abgelaufen."
+            }
+        case .deviceFlowDenied:
+            switch language {
+            case .english: return "Sign-in was cancelled on GitHub."
+            case .turkish: return "GitHub'da oturum açma iptal edildi."
+            case .german: return "Anmeldung bei GitHub abgebrochen."
+            }
+        case .cancelled:
+            switch language {
+            case .english: return "Operation cancelled."
+            case .turkish: return "İşlem iptal edildi."
+            case .german: return "Vorgang abgebrochen."
+            }
+        case .offline:
+            switch language {
+            case .english: return "You're offline. Your changes are saved on this device and will sync later."
+            case .turkish: return "Çevrimdışısınız. Değişiklikleriniz bu cihaza kaydedildi ve daha sonra eşitlenecek."
+            case .german: return "Du bist offline. Deine Änderungen wurden auf diesem Gerät gespeichert und werden später synchronisiert."
+            }
+        case .noMaterializedParentDirectory:
+            switch language {
+            case .english: return "ClarityPad needs to know where to keep shared folders on this Mac."
+            case .turkish: return "ClarityPad'in paylaşılan klasörleri bu Mac'te nerede saklayacağını bilmesi gerekiyor."
+            case .german: return "ClarityPad muss wissen, wo geteilte Ordner auf diesem Mac gespeichert werden sollen."
+            }
+        case .networkError(let msg):
+            let fallback: String
+            switch language {
+            case .english: fallback = "Connection error. Please try again."
+            case .turkish: fallback = "Bağlantı hatası. Lütfen tekrar deneyin."
+            case .german: fallback = "Verbindungsfehler. Bitte versuche es erneut."
+            }
+            return Self.sanitizeUserFacingDetail(msg, fallback: fallback)
+        case .unexpectedResponse(let status, let msg):
+            let fallback: String
+            switch language {
+            case .english: fallback = "Sync request failed (status \(status))."
+            case .turkish: fallback = "Eşitleme isteği başarısız oldu (durum \(status))."
+            case .german: fallback = "Synchronisierungsanfrage fehlgeschlagen (Status \(status))."
+            }
+            return Self.sanitizeUserFacingDetail(msg, fallback: fallback)
         }
     }
 }
@@ -2451,5 +2561,158 @@ enum SpaceRelativeTimeFormatter {
         fmt.dateStyle = .medium
         fmt.timeStyle = .none
         return fmt.string(from: date)
+    }
+}
+
+// MARK: - First-Run Coach Marks (§7.2 — Max 1 per Session, Never Blocking Boot)
+
+enum SpaceCoachMarkKind: String, Equatable, Hashable, Sendable {
+    case shareButton
+    case sharedFolderModeAndStatus
+}
+
+enum SpaceCoachMarkPlanner {
+    static func nextCoachMark(
+        isFeatureEnabled: Bool,
+        coachMarkShownThisSession: Bool,
+        hasSeenShareCoachMark: Bool,
+        hasSeenSharedFolderCoachMark: Bool,
+        hasAtLeastOneVisibleNote: Bool,
+        isActiveFolderShared: Bool,
+        isBlockingOverlayPresented: Bool = false
+    ) -> SpaceCoachMarkKind? {
+        guard isFeatureEnabled,
+              !coachMarkShownThisSession,
+              !isBlockingOverlayPresented else {
+            return nil
+        }
+        if isActiveFolderShared && !hasSeenSharedFolderCoachMark {
+            return .sharedFolderModeAndStatus
+        }
+        if !isActiveFolderShared && hasAtLeastOneVisibleNote && !hasSeenShareCoachMark {
+            return .shareButton
+        }
+        return nil
+    }
+}
+
+// MARK: - Actionable Plain-Language Error Presentations (§8)
+
+enum SpaceErrorActionKind: String, Equatable, Hashable, Sendable {
+    case copyLink
+    case continueWithGitHub
+    case keepAsMyFolder
+    case chooseStorageFolder
+    case tryAgain
+}
+
+struct SpaceErrorPresentation: Identifiable, Equatable, Sendable {
+    let id: String
+    let folderId: String?
+    let folderName: String?
+    let message: String
+    let primaryAction: SpaceErrorActionKind?
+    let primaryActionTitle: String?
+    let technicalDetails: String?
+    let shareURLString: String?
+}
+
+enum SpaceErrorMapper {
+    static func actionTitle(for kind: SpaceErrorActionKind, language: AppLanguage) -> String {
+        switch (kind, language) {
+        case (.copyLink, .english): return "Copy link"
+        case (.copyLink, .turkish): return "Bağlantıyı kopyala"
+        case (.copyLink, .german): return "Link kopieren"
+        case (.continueWithGitHub, .english): return "Continue with GitHub"
+        case (.continueWithGitHub, .turkish): return "GitHub ile devam et"
+        case (.continueWithGitHub, .german): return "Mit GitHub fortfahren"
+        case (.keepAsMyFolder, .english): return "Keep as my folder"
+        case (.keepAsMyFolder, .turkish): return "Klasörüm olarak tut"
+        case (.keepAsMyFolder, .german): return "Als meinen Ordner behalten"
+        case (.chooseStorageFolder, .english): return "Choose folder…"
+        case (.chooseStorageFolder, .turkish): return "Klasör seç…"
+        case (.chooseStorageFolder, .german): return "Ordner wählen…"
+        case (.tryAgain, .english): return "Try again"
+        case (.tryAgain, .turkish): return "Tekrar dene"
+        case (.tryAgain, .german): return "Erneut versuchen"
+        }
+    }
+
+    static func presentation(
+        for error: Error,
+        folderId: String? = nil,
+        folderName: String? = nil,
+        folderVisibility: SharedSpaceVisibility? = nil,
+        activeNoteTitle: String? = nil,
+        isSignedIn: Bool,
+        shareURLString: String? = nil,
+        language: AppLanguage
+    ) -> SpaceErrorPresentation {
+        let trimmedFolder = folderName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedFolder = trimmedFolder.isEmpty ? "Shared folder" : trimmedFolder
+        let trimmedNote = activeNoteTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedNote = trimmedNote.isEmpty ? resolvedFolder : trimmedNote
+
+        let mappedError: SharedSpaceError
+        if let spaceErr = error as? SharedSpaceError {
+            switch spaceErr {
+            case .forbidden where folderId != nil:
+                mappedError = .lostAccess(folderName: resolvedFolder)
+            case .notFound(let detail) where folderId != nil:
+                if folderVisibility == .public || detail.lowercased().contains("removed") || detail.lowercased().contains("deleted") {
+                    mappedError = .folderDeletedRemotely(folderName: resolvedFolder)
+                } else {
+                    mappedError = .lostAccess(folderName: resolvedFolder)
+                }
+            case .nonFastForward:
+                mappedError = .pushFailedAfterRetries(noteTitle: resolvedNote, technicalDetails: spaceErr.localizedDescription(for: language))
+            default:
+                mappedError = spaceErr
+            }
+        } else {
+            mappedError = .networkError(error.localizedDescription)
+        }
+
+        let primaryAction: SpaceErrorActionKind?
+        let technicalDetails: String?
+        switch mappedError {
+        case .invitationLimitReached:
+            primaryAction = .copyLink
+            technicalDetails = nil
+        case .rateLimited:
+            primaryAction = isSignedIn ? nil : .continueWithGitHub
+            technicalDetails = nil
+        case .lostAccess, .folderDeletedRemotely:
+            primaryAction = (folderId != nil) ? .keepAsMyFolder : nil
+            technicalDetails = nil
+        case .noMaterializedParentDirectory:
+            primaryAction = .chooseStorageFolder
+            technicalDetails = nil
+        case .pushFailedAfterRetries(_, let details):
+            primaryAction = (folderId != nil) ? .tryAgain : nil
+            technicalDetails = details.isEmpty ? nil : details
+        case .unexpectedResponse(let status, let msg):
+            primaryAction = (folderId != nil) ? .tryAgain : nil
+            technicalDetails = "Status \(status): \(msg)"
+        case .networkError(let msg):
+            primaryAction = (folderId != nil) ? .tryAgain : nil
+            technicalDetails = msg.isEmpty ? nil : msg
+        default:
+            primaryAction = nil
+            technicalDetails = nil
+        }
+
+        let message = mappedError.localizedDescription(for: language)
+        let actionTitleText = primaryAction.map { actionTitle(for: $0, language: language) }
+        return SpaceErrorPresentation(
+            id: "\(folderId ?? "global")::\(message)",
+            folderId: folderId,
+            folderName: folderName,
+            message: message,
+            primaryAction: primaryAction,
+            primaryActionTitle: actionTitleText,
+            technicalDetails: technicalDetails,
+            shareURLString: shareURLString
+        )
     }
 }

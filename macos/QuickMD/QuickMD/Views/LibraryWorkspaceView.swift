@@ -13,6 +13,7 @@ struct LibraryWorkspaceView: View {
     @StateObject private var editorHolder = LibraryEditorControllerHolder()
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(DefaultZoom.defaultsKey) private var defaultZoomSetting: Double = 1.0
 
     @State private var fontScale: Double = DefaultZoom.current
@@ -38,6 +39,7 @@ struct LibraryWorkspaceView: View {
     @State private var pendingStopSharingFolder: LibraryFolder?
     @State private var activeVersionHistoryNoteId: String?
     @State private var attentionAlertFolder: LibraryFolder?
+    @State private var showErrorTechnicalDetails: Bool = false
 
     private enum ActiveSpaceSheet: Identifiable {
         case shareSpace(folderId: String, tab: ShareSpaceTab)
@@ -111,7 +113,7 @@ struct LibraryWorkspaceView: View {
         .focusedSceneValue(\.openCommandPaletteAction, { showCommandPalette.toggle() })
         .focusedSceneValue(\.exportLaTeXAction, { exportLaTeX() })
         .focusedSceneValue(\.toggleLibrarySidebarAction, {
-            withAnimation(.easeInOut(duration: 0.18)) { store.toggleSidebar() }
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) { store.toggleSidebar() }
         })
     }
 
@@ -196,12 +198,12 @@ struct LibraryWorkspaceView: View {
         })
         .focusedSceneValue(\.toggleToCAction, {
             if store.activeNote != nil {
-                withAnimation(.easeInOut(duration: 0.18)) { showOutline.toggle() }
+                runAccessibleAnimation(.easeInOut(duration: 0.18)) { showOutline.toggle() }
             }
         })
         .focusedSceneValue(\.copyDocumentAction, { copyCleanMarkdown() })
         .focusedSceneValue(\.toggleDocumentListAction, {
-            withAnimation(.easeInOut(duration: 0.18)) { store.toggleSidebar() }
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) { store.toggleSidebar() }
         })
         .focusedSceneValue(\.reloadDocumentAction, {
             store.reloadFromDisk()
@@ -237,28 +239,53 @@ struct LibraryWorkspaceView: View {
                 Task {
                     await store.refreshGitHubAccountIfSignedIn()
                     if let activeFolder = store.activeFolder, activeFolder.isSharedSpace {
+                        _ = store.checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId: activeFolder.id)
                         await store.refreshFolderEditorAvatars(folderId: activeFolder.id)
                     }
                     if let activeNote = store.activeNote, store.sharedSpace(forNoteId: activeNote.id) != nil {
                         await store.refreshNoteLastEditedAttribution(noteId: activeNote.id)
                     }
                 }
+                DispatchQueue.main.async {
+                    _ = store.evaluateCoachMarkIfNeeded()
+                }
             }
         }
         .onChange(of: store.activeFolder?.id) { newFolderId in
             guard SharedSpacesFeatureGate.isActive, let fid = newFolderId else { return }
             if store.sharedSpace(forFolderId: fid) != nil {
+                _ = store.checkStorageBookmarkStatusAndPromptIfNeeded(forFolderId: fid)
                 Task { await store.refreshFolderEditorAvatars(folderId: fid) }
+            }
+            DispatchQueue.main.async {
+                _ = store.evaluateCoachMarkIfNeeded()
             }
         }
         .onChange(of: store.activeNote?.id) { newNoteId in
             if activeVersionHistoryNoteId != nil && activeVersionHistoryNoteId != newNoteId {
                 activeVersionHistoryNoteId = nil
             }
-            guard SharedSpacesFeatureGate.isActive, let nid = newNoteId, store.sharedSpace(forNoteId: nid) != nil else {
+            guard SharedSpacesFeatureGate.isActive else { return }
+            DispatchQueue.main.async {
+                _ = store.evaluateCoachMarkIfNeeded()
+            }
+            guard let nid = newNoteId, store.sharedSpace(forNoteId: nid) != nil else {
                 return
             }
             Task { await store.refreshNoteLastEditedAttribution(noteId: nid) }
+        }
+        .onChange(of: store.index.notes.count) { _ in
+            guard SharedSpacesFeatureGate.isActive else { return }
+            DispatchQueue.main.async {
+                _ = store.evaluateCoachMarkIfNeeded()
+            }
+        }
+        .onChange(of: store.activeSpaceErrorPresentation?.id) { _ in
+            showErrorTechnicalDetails = false
+            guard SharedSpacesFeatureGate.isActive else { return }
+            DispatchQueue.main.async {
+                _ = store.evaluateCoachMarkIfNeeded()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if SharedSpacesFeatureGate.isActive {
@@ -634,6 +661,10 @@ struct LibraryWorkspaceView: View {
                                 $0.kind == .added ? $0.newLineNumber : nil
                             })
                         }()
+                        let showsEmptySharedCard = SharedSpacesFeatureGate.isActive
+                            && store.activeNote == nil
+                            && store.activeFolder?.isSharedSpace == true
+                            && visibleNotesCount == 0
                         LibraryEditorStageView(
                             note: store.activeNote,
                             noteURL: activeNoteURL,
@@ -667,7 +698,15 @@ struct LibraryWorkspaceView: View {
                             frontmatterType: activeFrontmatter?.type,
                             frontmatterStatus: activeFrontmatter?.status,
                             lastEditedCaption: activeLastEditedCaption,
-                            highlightedAddedLines: highlightedAddedLines
+                            highlightedAddedLines: highlightedAddedLines,
+                            showsEmptySharedFolderCard: showsEmptySharedCard,
+                            onPasteAIOutput: { pasteAIOutputFromClipboard(inFolderId: store.activeFolder?.id) },
+                            onInvitePeople: {
+                                if let fid = store.activeFolder?.id {
+                                    activeSpaceSheet = .shareSpace(folderId: fid, tab: .people)
+                                }
+                            },
+                            onOpenExamPrompt: { openExamPromptForActiveSharedFolder() }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -752,6 +791,8 @@ struct LibraryWorkspaceView: View {
                             .foregroundStyle(palette.textMuted)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(l10n[.errorGotIt])
+                    .help(l10n[.errorGotIt])
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -841,7 +882,7 @@ struct LibraryWorkspaceView: View {
 
     private func focusAllNotesSearch() {
         if !store.showsNotesColumn {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
                 store.setSidebarOpen(true)
             }
         }
@@ -924,7 +965,20 @@ struct LibraryWorkspaceView: View {
                                 palette: palette,
                                 onTap: {
                                     if effectiveStatus == .attention {
-                                        attentionAlertFolder = store.index.folders.first(where: { $0.id == activeNote.folderId })
+                                        if let existing = store.errorPresentation(forFolderId: activeNote.folderId) {
+                                            store.activeSpaceErrorPresentation = existing
+                                        } else if let errText = space.lastErrorMessage, !errText.isEmpty {
+                                            store.presentSpaceError(
+                                                SharedSpaceError.pushFailedAfterRetries(
+                                                    noteTitle: activeNote.title,
+                                                    technicalDetails: errText
+                                                ),
+                                                forFolderId: activeNote.folderId,
+                                                activeNoteTitleOverride: activeNote.title
+                                            )
+                                        } else {
+                                            attentionAlertFolder = store.index.folders.first(where: { $0.id == activeNote.folderId })
+                                        }
                                     } else {
                                         openShareDialog(for: activeNote.folderId)
                                     }
@@ -949,6 +1003,15 @@ struct LibraryWorkspaceView: View {
                                     store.requestSignIn(for: .suggest(noteId: activeNote.id))
                                 }
                             )
+                            .popover(
+                                isPresented: Binding(
+                                    get: { store.activeCoachMark == .sharedFolderModeAndStatus && store.activeNote != nil },
+                                    set: { if !$0 && store.activeCoachMark == .sharedFolderModeAndStatus { store.dismissActiveCoachMark() } }
+                                ),
+                                arrowEdge: .bottom
+                            ) {
+                                coachMarkPopover(message: l10n[.coachMarkSharedFolderStatus], identifier: "coach-mark-shared-folder")
+                            }
                         }
 
                         LibraryViewModeButton(
@@ -960,7 +1023,7 @@ struct LibraryWorkspaceView: View {
                         )
 
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
+                            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
                                 showOutline.toggle()
                             }
                         } label: {
@@ -1037,7 +1100,7 @@ struct LibraryWorkspaceView: View {
 
     private func toggleSidebarToolbarButton(help: String, label: String) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
                 store.toggleSidebar()
             }
         } label: {
@@ -1089,6 +1152,15 @@ struct LibraryWorkspaceView: View {
         .help(l10n.shareDialogTitle(for: folderName))
         .accessibilityLabel(l10n[.createSpace])
         .accessibilityIdentifier("toolbar-share-button")
+        .popover(
+            isPresented: Binding(
+                get: { store.activeCoachMark == .shareButton },
+                set: { if !$0 && store.activeCoachMark == .shareButton { store.dismissActiveCoachMark() } }
+            ),
+            arrowEdge: .bottom
+        ) {
+            coachMarkPopover(message: l10n[.coachMarkShareButton], identifier: "coach-mark-share-button")
+        }
     }
 
     private var notesToolbarTitle: some View {
@@ -1104,6 +1176,41 @@ struct LibraryWorkspaceView: View {
                 .foregroundStyle(palette.textMuted)
                 .lineLimit(1)
         }
+        .popover(
+            isPresented: Binding(
+                get: {
+                    store.activeCoachMark == .sharedFolderModeAndStatus
+                        && store.activeNote == nil
+                        && store.activeFolder?.isSharedSpace == true
+                },
+                set: { if !$0 && store.activeCoachMark == .sharedFolderModeAndStatus { store.dismissActiveCoachMark() } }
+            ),
+            arrowEdge: .bottom
+        ) {
+            coachMarkPopover(message: l10n[.coachMarkSharedFolderStatus], identifier: "coach-mark-shared-folder")
+        }
+    }
+
+    private func coachMarkPopover(message: String, identifier: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(message)
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Spacer()
+                Button(l10n[.errorGotIt]) {
+                    store.dismissActiveCoachMark()
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 24))
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(14)
+        .frame(width: 270)
+        .background(palette.canvas)
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -1179,7 +1286,7 @@ struct LibraryWorkspaceView: View {
     private func promptNewFolder() {
         newFolderDraft = ""
         if !store.showsFoldersColumn {
-            withAnimation(.easeInOut(duration: 0.18)) {
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
                 store.setSidebarOpen(true)
             }
             DispatchQueue.main.async {
@@ -1309,15 +1416,23 @@ struct LibraryWorkspaceView: View {
         }
     }
 
+    private func runAccessibleAnimation(_ animation: Animation?, _ body: () -> Void) {
+        if reduceMotion {
+            body()
+        } else {
+            withAnimation(animation, body)
+        }
+    }
+
     private func showToast(_ text: String) {
         toastDismissTask?.cancel()
-        withAnimation(.easeInOut(duration: 0.15)) {
+        runAccessibleAnimation(.easeInOut(duration: 0.15)) {
             toastMessage = text
         }
         toastDismissTask = Task {
             try? await Task.sleep(nanoseconds: 2_200_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.15)) {
+            runAccessibleAnimation(.easeInOut(duration: 0.15)) {
                 toastMessage = nil
             }
         }
@@ -1607,6 +1722,26 @@ struct LibraryWorkspaceView: View {
 
     @ViewBuilder
     private var sharedSpaceContextualBanners: some View {
+        // -0.5 Actionable plain-language Shared Folder error banner (§8)
+        if let errPresentation = store.activeSpaceErrorPresentation {
+            SpaceErrorPresentationBanner(
+                presentation: errPresentation,
+                palette: palette,
+                showDetails: $showErrorTechnicalDetails,
+                onPerformAction: {
+                    Task {
+                        await store.performSpaceErrorAction(errPresentation)
+                        if errPresentation.primaryAction == .copyLink {
+                            showToast(l10n[.linkCopiedWhatsAppToast])
+                        }
+                    }
+                },
+                onDismiss: {
+                    store.dismissSpaceErrorPresentation(forFolderId: errPresentation.folderId)
+                }
+            )
+        }
+
         // 0. Window-focus clipboard invite prompt (§4.2)
         if let clipboardTarget = store.detectedClipboardInviteTarget {
             let folderLabel = store.index.folders.first(where: {
@@ -1674,6 +1809,8 @@ struct LibraryWorkspaceView: View {
                             .foregroundStyle(palette.textMuted)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(l10n[.errorGotIt])
+                    .help(l10n[.errorGotIt])
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -1884,9 +2021,29 @@ struct LibraryWorkspaceView: View {
                 try await store.syncSpace(folderId: folderId)
                 showToast(l10n[.spaceSynced])
             } catch {
-                showToast(error.localizedDescription)
+                store.presentSpaceError(error, forFolderId: folderId)
             }
         }
+    }
+
+    private func openExamPromptForActiveSharedFolder() {
+        guard let folder = store.activeFolder else { return }
+        let prompts = store.promptsForSpace(folderId: folder.id)
+        let target = prompts.first(where: {
+            $0.id == SpacePromptKind.convertSourceToMd.rawValue
+                || $0.path.lowercased().contains("convert-source-to-md")
+                || $0.name.lowercased().contains("convert-source-to-md")
+        }) ?? prompts.first ?? SpacePromptTemplate(
+            id: SpacePromptKind.convertSourceToMd.rawValue,
+            name: SpacePromptKind.convertSourceToMd.displayName(language: l10n.language),
+            path: SpacePromptKind.convertSourceToMd.filePath,
+            content: SpaceTemplates.promptMarkdown(
+                kind: .convertSourceToMd,
+                spaceName: folder.name,
+                language: l10n.language
+            )
+        )
+        activeSpaceSheet = .promptTemplate(target)
     }
 
     private func copySpaceLink(folderId: String) {
@@ -1947,7 +2104,7 @@ struct LibraryWorkspaceView: View {
                 }
             } catch {
                 isSendingSuggestion = false
-                showToast(error.localizedDescription)
+                store.presentSpaceError(error, forFolderId: note.folderId, activeNoteTitleOverride: note.title)
             }
         }
     }
@@ -2204,29 +2361,133 @@ private struct StopSharingConfirmationSheet: View {
     }
 }
 
+/// §8 Actionable plain-language shared folder error card with primary recovery CTA,
+/// optional collapsible technical details, and single-click dismiss.
+private struct SpaceErrorPresentationBanner: View {
+    let presentation: SpaceErrorPresentation
+    let palette: ClarityGlassPalette
+    @Binding var showDetails: Bool
+    let onPerformAction: () -> Void
+    let onDismiss: () -> Void
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var accessibleProminentFill: Color {
+        palette.isDark
+            ? Color(red: 0.145, green: 0.388, blue: 0.922)
+            : Color(red: 0.114, green: 0.392, blue: 0.847)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(palette.destructive)
+                    .padding(.top, 2)
+                    .accessibilityHidden(true)
+
+                Text(presentation.message)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let actionTitle = presentation.primaryActionTitle {
+                    Button(actionTitle, action: onPerformAction)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .frame(minHeight: 24)
+                        .background(accessibleProminentFill, in: Capsule())
+                        .accessibilityIdentifier("space-error-primary-action")
+                }
+
+                if presentation.technicalDetails != nil {
+                    Button(showDetails ? l10n[.errorActionHideDetails] : l10n[.errorActionShowDetails]) {
+                        if reduceMotion {
+                            showDetails.toggle()
+                        } else {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                showDetails.toggle()
+                            }
+                        }
+                    }
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 24))
+                    .accessibilityIdentifier("space-error-toggle-details")
+                }
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(palette.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n[.errorGotIt])
+                .help(l10n[.errorGotIt])
+                .accessibilityIdentifier("space-error-dismiss")
+            }
+
+            if showDetails, let details = presentation.technicalDetails, !details.isEmpty {
+                ScrollView {
+                    Text(details)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.textSecondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 88)
+                .padding(8)
+                .background(palette.glassPanel, in: .rect(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 0.5)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 640)
+        .background(palette.glassSurfaceRaised, in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(palette.destructive.opacity(0.45), lineWidth: 0.85)
+        }
+        .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
+        .accessibilityIdentifier("space-error-presentation-banner")
+    }
+}
+
 /// §0.2 / §4.1 item 5 toolbar Share button style: filled cerulean on shared notes, outlined on local notes.
 private struct ClarityToolbarShareButtonStyle: ButtonStyle {
     let palette: ClarityGlassPalette
     let isShared: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(isShared ? Color.white : palette.textPrimary)
             .padding(.horizontal, 13)
-            .frame(height: 32)
+            .frame(minHeight: 32)
             .background(backgroundColor(pressed: configuration.isPressed), in: Capsule())
             .overlay {
                 Capsule()
                     .strokeBorder(isShared ? palette.accentBorder : palette.borderStrong, lineWidth: isShared ? 0.75 : 1.0)
             }
             .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.97 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
     private func backgroundColor(pressed: Bool) -> Color {
         if isShared {
-            return pressed ? palette.accentHover : palette.accent
+            if palette.isDark {
+                return pressed ? Color(red: 0.114, green: 0.306, blue: 0.847) : Color(red: 0.145, green: 0.388, blue: 0.922)
+            }
+            return pressed ? Color(red: 0.090, green: 0.322, blue: 0.729) : Color(red: 0.114, green: 0.392, blue: 0.847)
         }
         return pressed ? palette.glassSurfaceRaised : Color.clear
     }

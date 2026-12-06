@@ -177,10 +177,35 @@ final class SpaceDiskManager {
         ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
     }
 
+    private static func directoryExists(at url: URL) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    /// True if a storage folder bookmark or path was previously configured on this Mac.
+    var hasConfiguredSpacesParentDirectory: Bool {
+        if defaults.data(forKey: Self.parentBookmarkDefaultsKey) != nil {
+            return true
+        }
+        if let savedPath = defaults.string(forKey: Self.parentPathDefaultsKey), !savedPath.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    /// True when the previously chosen Mac storage folder is missing or its bookmark can no longer resolve (§8).
+    var isParentDirectoryBookmarkStaleOrMissing: Bool {
+        hasConfiguredSpacesParentDirectory && resolveSpacesParentDirectory() == nil
+    }
+
     /// Resolves the previously chosen spaces parent folder if still valid.
     func resolveSpacesParentDirectory() -> URL? {
         if let activeScopedParentURL {
-            return activeScopedParentURL
+            if Self.directoryExists(at: activeScopedParentURL) {
+                return activeScopedParentURL
+            }
+            activeScopedParentURL.stopAccessingSecurityScopedResource()
+            self.activeScopedParentURL = nil
         }
         if let bookmark = defaults.data(forKey: Self.parentBookmarkDefaultsKey) {
             var stale = false
@@ -190,11 +215,19 @@ final class SpaceDiskManager {
                 relativeTo: nil,
                 bookmarkDataIsStale: &stale
             ) {
+                if Self.isSandboxed {
+                    guard resolved.startAccessingSecurityScopedResource() else { return nil }
+                }
+                guard Self.directoryExists(at: resolved) else {
+                    if Self.isSandboxed {
+                        resolved.stopAccessingSecurityScopedResource()
+                    }
+                    return nil
+                }
                 if stale, let refreshed = try? resolved.bookmarkData(options: Self.isSandboxed ? [.withSecurityScope] : []) {
                     defaults.set(refreshed, forKey: Self.parentBookmarkDefaultsKey)
                 }
                 if Self.isSandboxed {
-                    guard resolved.startAccessingSecurityScopedResource() else { return nil }
                     activeScopedParentURL = resolved
                 }
                 return resolved
@@ -204,7 +237,7 @@ final class SpaceDiskManager {
            let savedPath = defaults.string(forKey: Self.parentPathDefaultsKey),
            !savedPath.isEmpty {
             let url = URL(fileURLWithPath: savedPath, isDirectory: true)
-            if FileManager.default.fileExists(atPath: url.path) {
+            if Self.directoryExists(at: url) {
                 return url
             }
         }
