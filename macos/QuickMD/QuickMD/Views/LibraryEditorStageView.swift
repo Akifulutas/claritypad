@@ -161,12 +161,14 @@ struct LibraryEditorStageView: View {
             heightCache.removeAll()
             if let newId {
                 parseTask?.cancel()
+                parseGeneration &+= 1
+                scrollRequest = nil
                 blocks = []
                 textBlockMeta = [:]
                 measured = .empty
                 headings = []
                 onHeadingsChanged([])
-                renderedNoteId = newId
+                renderedNoteId = ""
                 contentVersion &+= 1
                 syncEditorBuffer(noteId: newId, text: rawText, forceReload: true)
                 editorHolder.controller.scrollToTopImmediate()
@@ -178,6 +180,8 @@ struct LibraryEditorStageView: View {
                 }
             } else {
                 parseTask?.cancel()
+                parseGeneration &+= 1
+                scrollRequest = nil
                 editorHolder.loadedNoteId = nil
                 renderedNoteId = ""
                 blocks = []
@@ -401,6 +405,7 @@ struct LibraryEditorStageView: View {
                     jumpToSourceLine(sourceLine)
                 }
             )
+            .id(note?.id ?? "no-note")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear {
                 previewBridge.onFractionChange = { fraction in
@@ -636,7 +641,7 @@ struct LibraryEditorStageView: View {
                 return (parsedBlocks, meta, measuredOffMain)
             }.value
 
-            guard !Task.isCancelled, gen == parseGeneration else { return }
+            guard !Task.isCancelled, gen == parseGeneration, noteIdSnapshot == (note?.id ?? "") else { return }
 
             let finalBlocks = MathRendering.swiftMath.substitutingUntypesettableMath(in: offMain.0)
             let newTable: MeasuredBlocks

@@ -2347,13 +2347,13 @@ enum ClarityAppMenuSpec {
         case (.newNote, .turkish): return "Yeni Not"
         case (.newNote, .german): return "Neue Notiz"
 
-        case (.newFolder, .english): return "New Folder"
-        case (.newFolder, .turkish): return "Yeni Klasör"
-        case (.newFolder, .german): return "Neuer Ordner"
+        case (.newFolder, .english): return "New Project"
+        case (.newFolder, .turkish): return "Yeni Proje"
+        case (.newFolder, .german): return "Neues Projekt"
 
-        case (.newSharedFolder, .english): return "New Shared Folder…"
-        case (.newSharedFolder, .turkish): return "Yeni Paylaşılan Klasör…"
-        case (.newSharedFolder, .german): return "Neuer geteilter Ordner…"
+        case (.newSharedFolder, .english): return "New Shared Project…"
+        case (.newSharedFolder, .turkish): return "Yeni Paylaşılan Proje…"
+        case (.newSharedFolder, .german): return "Neues geteiltes Projekt…"
 
         case (.openInviteLink, .english): return "Open Invite Link…"
         case (.openInviteLink, .turkish): return "Davet Bağlantısını Aç…"

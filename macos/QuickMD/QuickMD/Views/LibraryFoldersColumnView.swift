@@ -203,41 +203,27 @@ struct LibraryFoldersColumnView: View {
                     }
 
                     if SharedSpacesFeatureGate.isActive && (!sharedFolders.isEmpty || !pendingInvitations.isEmpty) {
-                        HStack(spacing: 4) {
-                            Button {
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    isSharedSectionCollapsed.toggle()
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(l10n[.sharedHeader])
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(palette.textMuted)
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 9, weight: .semibold))
-                                        .foregroundStyle(palette.textMuted.opacity(0.75))
-                                        .rotationEffect(.degrees(isSharedSectionCollapsed ? -90 : 0))
-                                }
-                                .contentShape(Rectangle())
+                        Button {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isSharedSectionCollapsed.toggle()
                             }
-                            .buttonStyle(.plain)
-
-                            Spacer(minLength: 4)
-
-                            if let onJoinSpace {
-                                Button(action: onJoinSpace) {
-                                    Image(systemName: "plus")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(palette.textMuted)
-                                }
-                                .buttonStyle(.plain)
-                                .help(l10n[.joinASpace])
-                                .accessibilityLabel(l10n[.joinASpace])
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(l10n[.sharedHeader])
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(palette.textMuted)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(palette.textMuted.opacity(0.75))
+                                    .rotationEffect(.degrees(isSharedSectionCollapsed ? -90 : 0))
+                                Spacer(minLength: 4)
                             }
+                            .padding(.horizontal, 10)
+                            .padding(.top, 12)
+                            .padding(.bottom, 4)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.top, 12)
-                        .padding(.bottom, 4)
+                        .buttonStyle(.plain)
 
                         if !isSharedSectionCollapsed {
                             ForEach(pendingInvitations) { invitation in
@@ -823,7 +809,15 @@ private struct FolderRowView: View {
             of: [.plainText, .text],
             delegate: FolderMoveDropDelegate(
                 isDropTargeted: $isDropTargeted,
-                onDropNoteId: onDropNoteId
+                onDropNoteId: { noteId in
+                    isDropTargeted = false
+                    isHovered = false
+                    onDropNoteId(noteId)
+                    DispatchQueue.main.async {
+                        isDropTargeted = false
+                        isHovered = false
+                    }
+                }
             )
         )
     }
@@ -979,7 +973,6 @@ private struct FolderRowView: View {
 
     private var backgroundFill: Color {
         if isDropTargeted { return palette.accentSurface }
-        if isSelected { return palette.neutralSelectionFill }
         if isHovered || showActionMenuPopover { return palette.glassSurface.opacity(0.65) }
         return .clear
     }

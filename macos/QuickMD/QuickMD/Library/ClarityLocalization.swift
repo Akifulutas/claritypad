@@ -1519,11 +1519,11 @@ final class ClarityL10n: ObservableObject {
         case .foldersHeader:
             return Translations(en: "Projects", tr: "Projeler", de: "Projekte")
         case .newFolder:
-            return Translations(en: "New Folder", tr: "Yeni Klasör", de: "Neuer Ordner")
+            return Translations(en: "New Project", tr: "Yeni Proje", de: "Neues Projekt")
         case .newFolderShortcutHelp:
-            return Translations(en: "New Folder (⇧⌘N)", tr: "Yeni Klasör (⇧⌘N)", de: "Neuer Ordner (⇧⌘N)")
+            return Translations(en: "New Project (⇧⌘N)", tr: "Yeni Proje (⇧⌘N)", de: "Neues Projekt (⇧⌘N)")
         case .folderNamePlaceholder:
-            return Translations(en: "Folder name", tr: "Klasör adı", de: "Ordnername")
+            return Translations(en: "Project name", tr: "Proje adı", de: "Projektname")
         case .hideSidebarHelp:
             return Translations(en: "Hide Sidebar (⌘\\)", tr: "Kenar Çubuğunu Gizle (⌘\\)", de: "Seitenleiste ausblenden (⌘\\)")
         case .showSidebar:
@@ -2538,9 +2538,9 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Share…", tr: "Paylaş…", de: "Teilen…")
         case .newSharedFolder:
             return Translations(
-                en: "New Shared Folder…",
-                tr: "Yeni Paylaşılan Klasör…",
-                de: "Neuer geteilter Ordner…"
+                en: "New Shared Project…",
+                tr: "Yeni Paylaşılan Proje…",
+                de: "Neues geteiltes Projekt…"
             )
         case .peopleWithAccess:
             return Translations(

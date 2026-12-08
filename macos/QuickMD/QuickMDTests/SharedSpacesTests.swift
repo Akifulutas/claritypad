@@ -2805,7 +2805,7 @@ final class SharedSpacesTests: XCTestCase {
             (.share, "Share", "Paylaş", "Teilen"),
             (.sharedHeader, "Shared", "Paylaşılanlar", "Geteilt"),
             (.space, "Shared folder", "Paylaşılan klasör", "Geteilter Ordner"),
-            (.newSharedFolder, "New Shared Folder…", "Yeni Paylaşılan Klasör…", "Neuer geteilter Ordner…"),
+            (.newSharedFolder, "New Shared Project…", "Yeni Paylaşılan Proje…", "Neues geteiltes Projekt…"),
             (.joinASpace, "Open Invite Link…", "Davet Bağlantısını Aç…", "Einladungslink öffnen…"),
             (.invitePersonPlaceholder, "Add people (GitHub username or e-mail)", "Kişi ekle (GitHub kullanıcı adı veya e-posta)", "Personen hinzufügen (GitHub-Name oder E-Mail)"),
             (.peopleWithAccess, "People with access", "Erişimi olan kişiler", "Personen mit Zugriff"),
@@ -3138,7 +3138,7 @@ final class SharedSpacesTests: XCTestCase {
                 XCTAssertFalse(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        XCTAssertEqual(ClarityAppMenuSpec.title(.newSharedFolder, language: .english), "New Shared Folder…")
+        XCTAssertEqual(ClarityAppMenuSpec.title(.newSharedFolder, language: .english), "New Shared Project…")
         XCTAssertEqual(ClarityAppMenuSpec.title(.openInviteLink, language: .english), "Open Invite Link…")
         XCTAssertEqual(ClarityAppMenuSpec.title(.sendCopyMenu, language: .english), "Send a Copy")
         XCTAssertEqual(ClarityAppMenuSpec.title(.versionHistory, language: .english), "Version History…")
