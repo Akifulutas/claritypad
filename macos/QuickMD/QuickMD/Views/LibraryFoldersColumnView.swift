@@ -41,6 +41,22 @@ struct LibraryFoldersColumnView: View {
     let onRenameFolder: (String, String) -> Void
     let onDeleteFolder: (String) -> Void
     let onMoveNoteToFolder: (String, String) -> Void
+    // Unified single-column Projects tree props
+    var notesByFolderId: [String: [LibraryNote]] = [:]
+    var activeNoteId: String? = nil
+    @Binding var searchQuery: String
+    var focusSearchTrigger: Int = 0
+    var unreadNoteIds: Set<String> = []
+    var onSelectNote: ((String) -> Void)? = nil
+    var onRenameNote: ((String, String) -> Void)? = nil
+    var onDeleteNote: ((String) -> Void)? = nil
+    var onRevealNoteInFinder: ((LibraryNote) -> Void)? = nil
+    var onOpenVersionHistory: ((LibraryNote) -> Void)? = nil
+    var onCopyLinkToNote: ((LibraryNote) -> Void)? = nil
+    var onCopyNoteForAI: ((LibraryNote) -> Void)? = nil
+    var onSendCopyMarkdown: ((LibraryNote) -> Void)? = nil
+    var onSendCopyPDF: ((LibraryNote) -> Void)? = nil
+    var onCompareConflict: ((LibraryNote) -> Void)? = nil
     var syncingFolderIds: Set<String> = []
     var openSuggestionCounts: [String: Int] = [:]
     var unreadCounts: [String: Int] = [:]
@@ -70,6 +86,12 @@ struct LibraryFoldersColumnView: View {
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingFolderId: String?
     @State private var renameDraft: String = ""
+    @State private var renamingNoteId: String?
+    @State private var renameNoteDraft: String = ""
+    @State private var collapsedFolderIds: Set<String> = []
+    @State private var isProjectsSectionCollapsed: Bool = false
+    @State private var isSharedSectionCollapsed: Bool = false
+    @FocusState private var isSearchFocused: Bool
 
     private var localFolders: [LibraryFolder] {
         guard SharedSpacesFeatureGate.isActive else { return folders }
@@ -83,45 +105,129 @@ struct LibraryFoldersColumnView: View {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    private var foldedSearchQuery: String {
+        NoteTextUtilities.foldSearchText(searchQuery).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func visibleNotes(for folder: LibraryFolder) -> [LibraryNote] {
+        let all = notesByFolderId[folder.id] ?? []
+        let q = foldedSearchQuery
+        guard !q.isEmpty else { return all }
+        let folderFolded = NoteTextUtilities.foldSearchText(folder.name)
+        if folderFolded.contains(q) { return all }
+        return all.filter { note in
+            NoteTextUtilities.foldSearchText(note.searchText).contains(q)
+                || NoteTextUtilities.foldSearchText(note.title).contains(q)
+        }
+    }
+
+    private func isFolderExpanded(_ folder: LibraryFolder) -> Bool {
+        if !foldedSearchQuery.isEmpty {
+            return !visibleNotes(for: folder).isEmpty
+        }
+        return !collapsedFolderIds.contains(folder.id)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
                 .frame(height: isFullScreen ? 4 : 52)
 
+            // Compact Search Field at top of unified sidebar
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(palette.textMuted)
+
+                TextField(l10n[.searchNotesPlaceholder], text: $searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.textPrimary)
+                    .focused($isSearchFocused)
+                    .onExitCommand { searchQuery = "" }
+                    .accessibilityLabel(l10n[.searchNotesPlaceholder])
+
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(palette.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(l10n[.clearSearch])
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(palette.isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.05))
+            )
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+            .onChange(of: focusSearchTrigger) { _ in
+                isSearchFocused = true
+            }
+
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 3) {
-                    AllNotesRowView(
-                        count: totalNoteCount,
-                        isSelected: isAllView,
-                        palette: palette,
-                        onSelect: onSelectAllNotes
-                    )
-                    .padding(.bottom, 6)
-
-                    Text(l10n[.foldersHeader])
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(palette.textMuted)
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    // Collapsible "Projects" / "Projeler" section header
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isProjectsSectionCollapsed.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(l10n[.foldersHeader])
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.textMuted)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(palette.textMuted.opacity(0.75))
+                                .rotationEffect(.degrees(isProjectsSectionCollapsed ? -90 : 0))
+                            Spacer(minLength: 4)
+                        }
                         .padding(.horizontal, 10)
-                        .padding(.bottom, 2)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("projects-section-toggle")
 
-                    ForEach(localFolders) { folder in
-                        folderRow(for: folder)
+                    if !isProjectsSectionCollapsed {
+                        ForEach(localFolders) { folder in
+                            projectTreeBranch(for: folder)
+                        }
                     }
 
                     if SharedSpacesFeatureGate.isActive && (!sharedFolders.isEmpty || !pendingInvitations.isEmpty) {
-                        HStack {
-                            Text(l10n.uppercased(l10n[.sharedHeader]))
-                                .font(.system(size: 10, weight: .semibold))
-                                .tracking(0.6)
-                                .foregroundStyle(palette.textMuted)
+                        HStack(spacing: 4) {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    isSharedSectionCollapsed.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(l10n[.sharedHeader])
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(palette.textMuted)
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(palette.textMuted.opacity(0.75))
+                                        .rotationEffect(.degrees(isSharedSectionCollapsed ? -90 : 0))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
 
                             Spacer(minLength: 4)
 
                             if let onJoinSpace {
                                 Button(action: onJoinSpace) {
                                     Image(systemName: "plus")
-                                        .font(.system(size: 10, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(palette.textMuted)
                                 }
                                 .buttonStyle(.plain)
@@ -130,25 +236,27 @@ struct LibraryFoldersColumnView: View {
                             }
                         }
                         .padding(.horizontal, 10)
-                        .padding(.top, 10)
-                        .padding(.bottom, 2)
+                        .padding(.top, 12)
+                        .padding(.bottom, 4)
 
-                        ForEach(pendingInvitations) { invitation in
-                            PendingInvitationRowView(
-                                invitation: invitation,
-                                palette: palette,
-                                onAccept: { onAcceptInvitation?(invitation) },
-                                onDecline: { onDeclineInvitation?(invitation) }
-                            )
-                        }
+                        if !isSharedSectionCollapsed {
+                            ForEach(pendingInvitations) { invitation in
+                                PendingInvitationRowView(
+                                    invitation: invitation,
+                                    palette: palette,
+                                    onAccept: { onAcceptInvitation?(invitation) },
+                                    onDecline: { onDeclineInvitation?(invitation) }
+                                )
+                            }
 
-                        ForEach(sharedFolders) { folder in
-                            folderRow(for: folder)
+                            ForEach(sharedFolders) { folder in
+                                projectTreeBranch(for: folder)
+                            }
                         }
                     }
                 }
                 .padding(.horizontal, 8)
-                .padding(.top, 4)
+                .padding(.top, 2)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
@@ -183,19 +291,88 @@ struct LibraryFoldersColumnView: View {
         .accessibilityIdentifier("library-folders-column")
     }
 
-    private func folderRow(for folder: LibraryFolder) -> some View {
+    @ViewBuilder
+    private func projectTreeBranch(for folder: LibraryFolder) -> some View {
+        let notes = visibleNotes(for: folder)
+        let expanded = isFolderExpanded(folder)
+        let shouldShowBranch = foldedSearchQuery.isEmpty
+            || !notes.isEmpty
+            || NoteTextUtilities.foldSearchText(folder.name).contains(foldedSearchQuery)
+
+        if shouldShowBranch {
+            folderRow(for: folder, isExpanded: expanded)
+
+            if expanded {
+                ForEach(notes) { note in
+                    TreeNoteRowView(
+                        note: note,
+                        folders: folders,
+                        isSelected: activeNoteId == note.id,
+                        isUnread: unreadNoteIds.contains(note.id),
+                        isRenaming: renamingNoteId == note.id,
+                        renameDraft: renamingNoteId == note.id ? $renameNoteDraft : .constant(note.title),
+                        palette: palette,
+                        onSelect: {
+                            onSelectNote?(note.id)
+                        },
+                        onBeginRename: {
+                            renameNoteDraft = note.title
+                            renamingNoteId = note.id
+                        },
+                        onCommitRename: {
+                            let trimmed = renameNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                onRenameNote?(note.id, trimmed)
+                            }
+                            renamingNoteId = nil
+                        },
+                        onCancelRename: {
+                            renamingNoteId = nil
+                        },
+                        onMoveToFolder: { targetFolderId in
+                            onMoveNoteToFolder(note.id, targetFolderId)
+                        },
+                        onDelete: {
+                            onDeleteNote?(note.id)
+                        },
+                        onRevealInFinder: {
+                            onRevealNoteInFinder?(note)
+                        },
+                        onOpenVersionHistory: onOpenVersionHistory.map { cb in { cb(note) } },
+                        onCopyLinkToNote: onCopyLinkToNote.map { cb in { cb(note) } },
+                        onCopyNoteForAI: onCopyNoteForAI.map { cb in { cb(note) } },
+                        onSendCopyMarkdown: onSendCopyMarkdown.map { cb in { cb(note) } },
+                        onSendCopyPDF: onSendCopyPDF.map { cb in { cb(note) } },
+                        onCompareConflict: onCompareConflict.map { cb in { cb(note) } }
+                    )
+                }
+            }
+        }
+    }
+
+    private func folderRow(for folder: LibraryFolder, isExpanded: Bool) -> some View {
         FolderRowView(
             folder: folder,
             count: folderCounts[folder.id, default: 0],
             openSuggestionsCount: openSuggestionCounts[folder.id, default: 0],
             unreadCount: unreadCounts[folder.id, default: 0],
-            isSelected: !isAllView && activeFolderId == folder.id,
+            isSelected: activeFolderId == folder.id && activeNoteId == nil,
+            isExpanded: isExpanded,
             canDelete: canDeleteFolder(folder.id),
             isRenaming: renamingFolderId == folder.id,
             isSyncing: syncingFolderIds.contains(folder.id),
             renameDraft: renamingFolderId == folder.id ? $renameDraft : .constant(folder.name),
             palette: palette,
-            onSelect: { onSelectFolder(folder.id) },
+            onSelect: {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    if collapsedFolderIds.contains(folder.id) {
+                        collapsedFolderIds.remove(folder.id)
+                    } else {
+                        collapsedFolderIds.insert(folder.id)
+                    }
+                }
+                onSelectFolder(folder.id)
+            },
             onBeginRename: {
                 renameDraft = folder.name
                 renamingFolderId = folder.id
@@ -212,9 +389,15 @@ struct LibraryFoldersColumnView: View {
             },
             onDelete: { onDeleteFolder(folder.id) },
             onDropNoteId: { noteId in
+                collapsedFolderIds.remove(folder.id)
                 onMoveNoteToFolder(noteId, folder.id)
             },
-            onCreateNote: onCreateNoteInFolder.map { cb in { cb(folder.id) } },
+            onCreateNote: onCreateNoteInFolder.map { cb in
+                {
+                    collapsedFolderIds.remove(folder.id)
+                    cb(folder.id)
+                }
+            },
             onShareAsSpace: onShareFolderAsSpace.map { cb in { cb(folder.id) } },
             onManageSpace: onManageSpace.map { cb in { cb(folder.id) } },
             onReviewSuggestions: onReviewSuggestions.map { cb in { cb(folder.id) } },
@@ -231,6 +414,197 @@ struct LibraryFoldersColumnView: View {
             onLeaveSharedFolder: onLeaveSharedFolder.map { cb in { cb(folder.id) } },
             onStopSharingFolder: onStopSharingFolder.map { cb in { cb(folder.id) } }
         )
+    }
+}
+
+/// Custom vector open/closed folder icons matching the ChatGPT / Antigravity sidebar icons.
+private struct ProjectFolderOutlineIcon: View {
+    let isOpen: Bool
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let stroke = StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+
+            if isOpen {
+                // Back folder body + tab
+                var back = Path()
+                back.move(to: CGPoint(x: w * 0.14, y: h * 0.84))
+                back.addLine(to: CGPoint(x: w * 0.14, y: h * 0.24))
+                back.addQuadCurve(to: CGPoint(x: w * 0.24, y: h * 0.14), control: CGPoint(x: w * 0.14, y: h * 0.14))
+                back.addLine(to: CGPoint(x: w * 0.42, y: h * 0.14))
+                back.addLine(to: CGPoint(x: w * 0.52, y: h * 0.26))
+                back.addLine(to: CGPoint(x: w * 0.78, y: h * 0.26))
+                back.addQuadCurve(to: CGPoint(x: w * 0.86, y: h * 0.35), control: CGPoint(x: w * 0.86, y: h * 0.26))
+                back.addLine(to: CGPoint(x: w * 0.86, y: h * 0.44))
+                context.stroke(back, with: .color(color), style: stroke)
+
+                // Tilted open front flap
+                var flap = Path()
+                flap.move(to: CGPoint(x: w * 0.18, y: h * 0.86))
+                flap.addLine(to: CGPoint(x: w * 0.28, y: h * 0.48))
+                flap.addQuadCurve(to: CGPoint(x: w * 0.37, y: h * 0.42), control: CGPoint(x: w * 0.30, y: h * 0.42))
+                flap.addLine(to: CGPoint(x: w * 0.88, y: h * 0.42))
+                flap.addQuadCurve(to: CGPoint(x: w * 0.94, y: h * 0.50), control: CGPoint(x: w * 0.95, y: h * 0.42))
+                flap.addLine(to: CGPoint(x: w * 0.84, y: h * 0.82))
+                flap.addQuadCurve(to: CGPoint(x: w * 0.76, y: h * 0.88), control: CGPoint(x: w * 0.82, y: h * 0.88))
+                flap.addLine(to: CGPoint(x: w * 0.22, y: h * 0.88))
+                flap.addQuadCurve(to: CGPoint(x: w * 0.18, y: h * 0.86), control: CGPoint(x: w * 0.16, y: h * 0.88))
+                context.stroke(flap, with: .color(color), style: stroke)
+            } else {
+                // Closed folder outline + upper horizontal divider line
+                var body = Path()
+                body.move(to: CGPoint(x: w * 0.14, y: h * 0.24))
+                body.addQuadCurve(to: CGPoint(x: w * 0.24, y: h * 0.14), control: CGPoint(x: w * 0.14, y: h * 0.14))
+                body.addLine(to: CGPoint(x: w * 0.42, y: h * 0.14))
+                body.addLine(to: CGPoint(x: w * 0.52, y: h * 0.26))
+                body.addLine(to: CGPoint(x: w * 0.80, y: h * 0.26))
+                body.addQuadCurve(to: CGPoint(x: w * 0.88, y: h * 0.35), control: CGPoint(x: w * 0.88, y: h * 0.26))
+                body.addLine(to: CGPoint(x: w * 0.88, y: h * 0.78))
+                body.addQuadCurve(to: CGPoint(x: w * 0.80, y: h * 0.87), control: CGPoint(x: w * 0.88, y: h * 0.87))
+                body.addLine(to: CGPoint(x: w * 0.22, y: h * 0.87))
+                body.addQuadCurve(to: CGPoint(x: w * 0.14, y: h * 0.78), control: CGPoint(x: w * 0.14, y: h * 0.87))
+                body.closeSubpath()
+                context.stroke(body, with: .color(color), style: stroke)
+
+                var line = Path()
+                line.move(to: CGPoint(x: w * 0.15, y: h * 0.44))
+                line.addLine(to: CGPoint(x: w * 0.87, y: h * 0.44))
+                context.stroke(line, with: .color(color), style: stroke)
+            }
+        }
+        .frame(width: 16, height: 14)
+    }
+}
+
+private struct TreeNoteRowView: View {
+    let note: LibraryNote
+    let folders: [LibraryFolder]
+    let isSelected: Bool
+    let isUnread: Bool
+    let isRenaming: Bool
+    @Binding var renameDraft: String
+    let palette: ClarityGlassPalette
+    let onSelect: () -> Void
+    let onBeginRename: () -> Void
+    let onCommitRename: () -> Void
+    let onCancelRename: () -> Void
+    let onMoveToFolder: (String) -> Void
+    let onDelete: () -> Void
+    let onRevealInFinder: () -> Void
+    let onOpenVersionHistory: (() -> Void)?
+    let onCopyLinkToNote: (() -> Void)?
+    let onCopyNoteForAI: (() -> Void)?
+    let onSendCopyMarkdown: (() -> Void)?
+    let onSendCopyPDF: (() -> Void)?
+    let onCompareConflict: (() -> Void)?
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @State private var isHovered = false
+    @FocusState private var isRenameFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if isRenaming {
+                TextField(l10n[.noteTitlePlaceholder], text: $renameDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(palette.textPrimary)
+                    .focused($isRenameFocused)
+                    .onAppear { isRenameFocused = true }
+                    .onSubmit(onCommitRename)
+                    .onExitCommand(perform: onCancelRename)
+                    .onChange(of: isRenameFocused) { focused in
+                        if !focused && isRenaming { onCommitRename() }
+                    }
+            } else {
+                Text(note.title)
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? palette.textPrimary : palette.textPrimary.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 4)
+
+            if note.isConflictLocalCopy {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.orange)
+            } else if isUnread {
+                Circle()
+                    .fill(palette.folderBlue)
+                    .frame(width: 6, height: 6)
+            }
+        }
+        .padding(.leading, 32)
+        .padding(.trailing, 10)
+        .padding(.vertical, 6)
+        .background(backgroundFill, in: .rect(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            onBeginRename()
+        }
+        .onTapGesture(count: 1) {
+            if !isRenaming { onSelect() }
+        }
+        .onHover { isHovered = $0 }
+        .onDrag {
+            NSItemProvider(object: note.id as NSString)
+        }
+        .contextMenu {
+            Button(l10n[.rename], action: onBeginRename)
+
+            if folders.count > 1 {
+                Menu(l10n[.moveToFolder]) {
+                    ForEach(folders.filter { $0.id != note.folderId }) { target in
+                        Button(target.name) { onMoveToFolder(target.id) }
+                    }
+                }
+            }
+
+            if note.isConflictLocalCopy, let onCompareConflict {
+                Button(l10n[.twoVersionsCompare], action: onCompareConflict)
+            }
+
+            if SharedSpacesFeatureGate.isActive && note.remote != nil {
+                Divider()
+                if let onOpenVersionHistory {
+                    Button(l10n[.versionHistory], action: onOpenVersionHistory)
+                }
+                if let onCopyLinkToNote {
+                    Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
+                }
+                if let onCopyNoteForAI {
+                    Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                }
+            }
+
+            Divider()
+            if onSendCopyMarkdown != nil || onSendCopyPDF != nil {
+                Menu(l10n[.sendCopy]) {
+                    if let onSendCopyMarkdown {
+                        Button(l10n[.markdownFile], action: onSendCopyMarkdown)
+                    }
+                    if let onSendCopyPDF {
+                        Button(l10n[.pdfFile], action: onSendCopyPDF)
+                    }
+                }
+            }
+            Button(l10n[.revealInFinder], action: onRevealInFinder)
+
+            Divider()
+            Button(note.isExternalFile ? l10n[.unlinkFromLibrary] : l10n[.deleteNote], role: .destructive, action: onDelete)
+        }
+        .accessibilityIdentifier("tree-note-row-\(note.id)")
+    }
+
+    private var backgroundFill: Color {
+        if isSelected { return palette.neutralSelectionFill }
+        if isHovered { return palette.glassSurface.opacity(0.60) }
+        return .clear
     }
 }
 
@@ -285,6 +659,7 @@ private struct FolderRowView: View {
     let openSuggestionsCount: Int
     let unreadCount: Int
     let isSelected: Bool
+    let isExpanded: Bool
     let canDelete: Bool
     let isRenaming: Bool
     let isSyncing: Bool
@@ -314,6 +689,7 @@ private struct FolderRowView: View {
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
     @State private var isDropTargeted = false
+    @State private var showActionMenuPopover = false
     @FocusState private var isNameFieldFocused: Bool
 
     private var isSharedVisible: Bool {
@@ -322,10 +698,11 @@ private struct FolderRowView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: isSharedVisible ? "person.2" : (isSelected ? "folder.fill" : "folder"))
-                .font(.system(size: isSharedVisible ? 12 : 13))
-                .foregroundStyle(palette.folderBlue)
-                .frame(width: 18)
+            ProjectFolderOutlineIcon(
+                isOpen: isExpanded,
+                color: isSharedVisible ? palette.folderBlue : palette.textSecondary
+            )
+            .frame(width: 18)
 
             if isRenaming {
                 TextField(l10n[.folderNamePlaceholder], text: $renameDraft)
@@ -343,7 +720,7 @@ private struct FolderRowView: View {
                     }
             } else {
                 Text(folder.name)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -351,55 +728,74 @@ private struct FolderRowView: View {
 
             Spacer(minLength: 4)
 
-            if isSharedVisible, let space = folder.sharedSpace {
-                let effectiveStatus: SharedSpaceSyncStatus = isSyncing ? .syncing : space.status
-                if effectiveStatus != .synced {
-                    SpaceSyncStatusDot(
-                        status: effectiveStatus,
-                        errorMessage: space.lastErrorMessage,
-                        palette: palette,
-                        size: 6
-                    )
-                }
-                if space.role.canAcceptSuggestions && openSuggestionsCount > 0 {
-                    Text("\(openSuggestionsCount)")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(
-                            palette.isDark
-                                ? Color(red: 0.145, green: 0.388, blue: 0.922)
-                                : Color(red: 0.114, green: 0.392, blue: 0.847),
-                            in: Capsule()
+            if !isHovered && !showActionMenuPopover {
+                if isSharedVisible, let space = folder.sharedSpace {
+                    let effectiveStatus: SharedSpaceSyncStatus = isSyncing ? .syncing : space.status
+                    if effectiveStatus != .synced {
+                        SpaceSyncStatusDot(
+                            status: effectiveStatus,
+                            errorMessage: space.lastErrorMessage,
+                            palette: palette,
+                            size: 6
                         )
-                        .help(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount))
-                        .accessibilityLabel(l10n.suggestionsWaitingBanner(openSuggestionsCount))
-                }
-                if unreadCount > 0 {
-                    Circle()
-                        .fill(palette.folderBlue)
-                        .frame(width: 7, height: 7)
-                        .help(l10n.notesChangedSinceLastVisit(unreadCount))
-                        .accessibilityLabel(l10n.notesChangedSinceLastVisit(unreadCount))
+                    }
+                    if space.role.canAcceptSuggestions && openSuggestionsCount > 0 {
+                        Text("\(openSuggestionsCount)")
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(
+                                palette.isDark
+                                    ? Color(red: 0.145, green: 0.388, blue: 0.922)
+                                    : Color(red: 0.114, green: 0.392, blue: 0.847),
+                                in: Capsule()
+                            )
+                            .help(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount))
+                            .accessibilityLabel(l10n.suggestionsWaitingBanner(openSuggestionsCount))
+                    }
+                    if unreadCount > 0 {
+                        Circle()
+                            .fill(palette.folderBlue)
+                            .frame(width: 7, height: 7)
+                            .help(l10n.notesChangedSinceLastVisit(unreadCount))
+                            .accessibilityLabel(l10n.notesChangedSinceLastVisit(unreadCount))
+                    }
                 }
             }
 
-            // §4.5: Shared folders NEVER show Delete Folder (trash hover icon is local-only)
-            if !isSharedVisible && canDelete && isHovered && !isRenaming {
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.textMuted)
-                }
-                .buttonStyle(.plain)
-                .help(l10n[.deleteFolderTooltip])
-                .accessibilityLabel(l10n[.deleteFolder])
-            }
+            // ChatGPT-style hover actions: `⋯` (folder menu) + `✎` (new note in project)
+            if (isHovered || showActionMenuPopover) && !isRenaming {
+                HStack(spacing: 6) {
+                    Button {
+                        showActionMenuPopover.toggle()
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n[.moreOptions])
+                    .popover(isPresented: $showActionMenuPopover, arrowEdge: .trailing) {
+                        folderActionsPopoverContent
+                    }
 
-            Text("\(count)")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(isSelected ? palette.textSecondary : palette.textMuted)
+                    if let onCreateNote {
+                        Button(action: onCreateNote) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n[.newNote])
+                        .accessibilityLabel(l10n[.newNote])
+                    }
+                }
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -421,70 +817,7 @@ private struct FolderRowView: View {
         }
         .onHover { isHovered = $0 }
         .contextMenu {
-            if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {
-                // §4.5 Shared folder context menu (frequent first, destructive last, NEVER "Delete Folder")
-                if let onCreateNote {
-                    Button(l10n[.newNote], action: onCreateNote)
-                }
-                if let onManageSpace {
-                    Button(l10n[.shareEllipsis], action: onManageSpace)
-                }
-                if openSuggestionsCount > 0, let onReviewSuggestions {
-                    Button(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), action: onReviewSuggestions)
-                }
-
-                Divider()
-
-                Menu(l10n[.useWithAI]) {
-                    if let onCopySpaceForAI {
-                        Button(l10n[.copyForAI], action: onCopySpaceForAI)
-                    }
-                    if let onCopySpaceFolderPath {
-                        Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
-                    }
-                }
-
-                if let onRevealInFinder {
-                    Button(l10n[.openSpaceFolderInFinder], action: onRevealInFinder)
-                }
-                if let onSyncSpace {
-                    Button(l10n[.syncNow], action: onSyncSpace)
-                }
-
-                Divider()
-
-                Button(l10n[.renameOnThisDevice], action: onBeginRename)
-
-                if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
-                    Divider()
-                    switch destructive {
-                    case .stopSharing:
-                        if let onStopSharingFolder {
-                            Button(destructive.title(using: l10n), role: .destructive, action: onStopSharingFolder)
-                        }
-                    case .leaveFolder:
-                        if let onLeaveSharedFolder {
-                            Button(destructive.title(using: l10n), role: .destructive, action: onLeaveSharedFolder)
-                        }
-                    case .deleteFolder:
-                        EmptyView()
-                    }
-                }
-            } else {
-                // §4.5 Local folder context menu: New Note · Share Folder… · ─ · Rename · ─ · Delete Folder
-                if let onCreateNote {
-                    Button(l10n[.newNote], action: onCreateNote)
-                }
-                if SharedSpacesFeatureGate.isActive, let onShareAsSpace {
-                    Button(l10n[.shareAsSpace], action: onShareAsSpace)
-                }
-                Divider()
-                Button(l10n[.rename], action: onBeginRename)
-                if canDelete {
-                    Divider()
-                    Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
-                }
-            }
+            folderMenuButtons
         }
         .onDrop(
             of: [.plainText, .text],
@@ -495,10 +828,159 @@ private struct FolderRowView: View {
         )
     }
 
+    @ViewBuilder
+    private var folderMenuButtons: some View {
+        if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {
+            if let onCreateNote {
+                Button(l10n[.newNote], action: onCreateNote)
+            }
+            if let onManageSpace {
+                Button(l10n[.shareEllipsis], action: onManageSpace)
+            }
+            if openSuggestionsCount > 0, let onReviewSuggestions {
+                Button(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), action: onReviewSuggestions)
+            }
+            Divider()
+            Menu(l10n[.useWithAI]) {
+                if let onCopySpaceForAI {
+                    Button(l10n[.copyForAI], action: onCopySpaceForAI)
+                }
+                if let onCopySpaceFolderPath {
+                    Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
+                }
+            }
+            if let onRevealInFinder {
+                Button(l10n[.openSpaceFolderInFinder], action: onRevealInFinder)
+            }
+            if let onSyncSpace {
+                Button(l10n[.syncNow], action: onSyncSpace)
+            }
+            Divider()
+            Button(l10n[.renameOnThisDevice], action: onBeginRename)
+            if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
+                Divider()
+                switch destructive {
+                case .stopSharing:
+                    if let onStopSharingFolder {
+                        Button(destructive.title(using: l10n), role: .destructive, action: onStopSharingFolder)
+                    }
+                case .leaveFolder:
+                    if let onLeaveSharedFolder {
+                        Button(destructive.title(using: l10n), role: .destructive, action: onLeaveSharedFolder)
+                    }
+                case .deleteFolder:
+                    EmptyView()
+                }
+            }
+        } else {
+            if let onCreateNote {
+                Button(l10n[.newNote], action: onCreateNote)
+            }
+            if SharedSpacesFeatureGate.isActive, let onShareAsSpace {
+                Button(l10n[.shareAsSpace], action: onShareAsSpace)
+            }
+            Divider()
+            Button(l10n[.rename], action: onBeginRename)
+            if canDelete {
+                Divider()
+                Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
+            }
+        }
+    }
+
+    private var folderActionsPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {
+                if let onManageSpace {
+                    popoverMenuRow(l10n[.shareEllipsis], systemImage: "person.2") {
+                        showActionMenuPopover = false
+                        onManageSpace()
+                    }
+                }
+                if let onCopySpaceForAI {
+                    popoverMenuRow(l10n[.copyForAI], systemImage: "doc.on.doc") {
+                        showActionMenuPopover = false
+                        onCopySpaceForAI()
+                    }
+                }
+                if let onCopySpaceFolderPath {
+                    popoverMenuRow(l10n[.copyFolderPath], systemImage: "folder") {
+                        showActionMenuPopover = false
+                        onCopySpaceFolderPath()
+                    }
+                }
+                if let onSyncSpace {
+                    popoverMenuRow(l10n[.syncNow], systemImage: "arrow.triangle.2.circlepath") {
+                        showActionMenuPopover = false
+                        onSyncSpace()
+                    }
+                }
+                if let onRevealInFinder {
+                    popoverMenuRow(l10n[.openSpaceFolderInFinder], systemImage: "finder") {
+                        showActionMenuPopover = false
+                        onRevealInFinder()
+                    }
+                }
+                Divider().overlay(palette.border)
+                popoverMenuRow(l10n[.renameOnThisDevice], systemImage: "pencil") {
+                    showActionMenuPopover = false
+                    onBeginRename()
+                }
+                if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
+                    Divider().overlay(palette.border)
+                    if destructive == .stopSharing, let onStopSharingFolder {
+                        popoverMenuRow(destructive.title(using: l10n), systemImage: "xmark.circle", isDestructive: true) {
+                            showActionMenuPopover = false
+                            onStopSharingFolder()
+                        }
+                    } else if destructive == .leaveFolder, let onLeaveSharedFolder {
+                        popoverMenuRow(destructive.title(using: l10n), systemImage: "rectangle.portrait.and.arrow.right", isDestructive: true) {
+                            showActionMenuPopover = false
+                            onLeaveSharedFolder()
+                        }
+                    }
+                }
+            } else {
+                if SharedSpacesFeatureGate.isActive, let onShareAsSpace {
+                    popoverMenuRow(l10n[.shareAsSpace], systemImage: "person.2") {
+                        showActionMenuPopover = false
+                        onShareAsSpace()
+                    }
+                }
+                popoverMenuRow(l10n[.rename], systemImage: "pencil") {
+                    showActionMenuPopover = false
+                    onBeginRename()
+                }
+                if canDelete {
+                    Divider().overlay(palette.border)
+                    popoverMenuRow(l10n[.deleteFolder], systemImage: "trash", isDestructive: true) {
+                        showActionMenuPopover = false
+                        onDelete()
+                    }
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 210)
+    }
+
+    private func popoverMenuRow(_ title: String, systemImage: String, isDestructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12.5))
+                .foregroundStyle(isDestructive ? palette.destructive : palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var backgroundFill: Color {
         if isDropTargeted { return palette.accentSurface }
         if isSelected { return palette.neutralSelectionFill }
-        if isHovered { return palette.glassSurface.opacity(0.65) }
+        if isHovered || showActionMenuPopover { return palette.glassSurface.opacity(0.65) }
         return .clear
     }
 }

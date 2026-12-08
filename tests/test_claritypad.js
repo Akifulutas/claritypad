@@ -901,12 +901,7 @@ function runAllTests(htmlFilePath) {
     freshVm.elements.wrap.style.display === "none"
   );
 
-  freshVm.sandbox.toggleLibrarySidebar(); // all-open -> notes-only
-  const notesOnlyEmptyOk =
-    freshVm.elements.librarySidebar.hidden === false &&
-    freshVm.elements.librarySidebar.classList.contains("notes-only") &&
-    freshVm.elements.notesSidebarToggleBtn.hidden === false;
-  freshVm.sandbox.toggleLibrarySidebar(); // notes-only -> collapsed
+  freshVm.sandbox.toggleLibrarySidebar(); // all-open -> collapsed
   const collapsedEmptyOk =
     freshVm.elements.librarySidebar.hidden === true &&
     freshVm.elements.stageTopLeftControls.hidden === false &&
@@ -917,8 +912,8 @@ function runAllTests(htmlFilePath) {
     freshVm.elements.librarySidebar.hidden === false &&
     !freshVm.elements.librarySidebar.classList.contains("notes-only") &&
     freshVm.elements.emptySettingsBtn.hidden === true;
-  test("toggleLibrarySidebar cycles 3-stage sidebar cleanly on empty workspace",
-    notesOnlyEmptyOk && collapsedEmptyOk && reopenedEmptyOk
+  test("toggleLibrarySidebar toggles single-column sidebar cleanly on empty workspace",
+    collapsedEmptyOk && reopenedEmptyOk
   );
 
   test("Empty state & unified Apple Notes 3-column Tahoe library DOM contracts exist cleanly with zero <select>",
@@ -4099,7 +4094,7 @@ function runAllTests(htmlFilePath) {
     const s2 = tahoeVm.sandbox.getSidebarMode();
     tahoeVm.sandbox.toggleLibrarySidebar();
     const s3 = tahoeVm.sandbox.getSidebarMode();
-    const threeStageSidebarOk = s0 === "all-open" && s1 === "notes-only" && s2 === "collapsed" && s3 === "all-open";
+    const twoStageSidebarOk = s0 === "all-open" && s1 === "collapsed" && s2 === "all-open" && s3 === "collapsed";
 
     // 2. View Mode layouts (Reader <-> Split only; legacy 'editor' -> 'split') + Reader-first reset on createNewNoteDirectly / selectNote
     tahoeVm.sandbox.setEditorLayout("split", { persist: true });
@@ -4164,11 +4159,14 @@ function runAllTests(htmlFilePath) {
       html.includes('z-index: 1200;') &&
       dedupAndHandleOk;
 
-    test("macOS Tahoe parity: 3-stage sidebar, Reader<->Split only, New Note direct Split+Focus, blue theme, parallel outline, 3s tooltip, lightbox z-index, deduplicated .md import & save-back, and TR/DE/EN i18n work deterministically",
-      threeStageSidebarOk && splitOk && legacyEditorToSplitOk && readerFirstOnSelectOk && splitFocusedOnNewOk &&
+    test("macOS Tahoe parity: single-column Projects tree sidebar, Reader<->Split only, New Note direct Split+Focus, blue theme, parallel outline, 3s tooltip, lightbox z-index, deduplicated .md import & save-back, and TR/DE/EN i18n work deterministically",
+      twoStageSidebarOk && splitOk && legacyEditorToSplitOk && readerFirstOnSelectOk && splitFocusedOnNewOk &&
       Math.abs(zoomInVal - 1.24) < 0.01 && zoomResetVal === 1 &&
-      trLabel === "Klasörler" && deLabel === "Ordner" && darkOn && lightOff &&
+      trLabel === "Projeler" && deLabel === "Projekte" && darkOn && lightOff &&
       polishContractsOk &&
+      html.includes('id="projectsSectionToggleBtn"') &&
+      html.includes("OPEN_FOLDER_SVG_INNER") &&
+      html.includes("CLOSED_FOLDER_SVG_INNER") &&
       html.includes("note-swipe-delete-btn") && !html.includes("note-swipe-share-btn") &&
       html.includes('href="https://github.com/Akifulutas/claritypad/tree/main/macos"'),
       `s=${s0}/${s1}/${s2}/${s3}, split=${splitOk}, leg=${legacyEditorToSplitOk}, sel=${readerFirstOnSelectOk}, new=${splitFocusedOnNewOk}, zoom=${zoomInVal}/${zoomResetVal}, lang=${trLabel}/${deLabel}, dark=${darkOn}/${lightOff}, polish=${polishContractsOk}, dedupHandle=${dedupAndHandleOk}`

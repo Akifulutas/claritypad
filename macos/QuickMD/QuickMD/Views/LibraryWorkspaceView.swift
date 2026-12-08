@@ -68,9 +68,38 @@ struct LibraryWorkspaceView: View {
         }
     }
 
-    private let foldersColumnWidth: CGFloat = 220
-    private let notesColumnWidth: CGFloat = 272
-    private let notesOnlyColumnWidth: CGFloat = 336
+    private let sidebarColumnWidth: CGFloat = 260
+
+    private var isSidebarVisible: Bool {
+        store.index.ui.sidebarMode != .collapsed
+    }
+
+    private var notesGroupedByFolder: [String: [LibraryNote]] {
+        let sharedFolderIds = Set(store.sharedFolders.map(\.id))
+        var grouped: [String: [LibraryNote]] = [:]
+        for note in store.index.notes {
+            if sharedFolderIds.contains(note.folderId),
+               let remotePath = note.remote?.path,
+               LibraryNote.isHiddenSystemNotePath(remotePath) {
+                continue
+            }
+            grouped[note.folderId, default: []].append(note)
+        }
+        for (fid, list) in grouped {
+            grouped[fid] = list.sorted { $0.order < $1.order }
+        }
+        return grouped
+    }
+
+    private var allUnreadNoteIds: Set<String> {
+        var ids = Set<String>()
+        for folder in store.sharedFolders {
+            for note in store.unreadNotes(inFolderId: folder.id) {
+                ids.insert(note.id)
+            }
+        }
+        return ids
+    }
 
     private var activeTheme: MarkdownTheme {
         let resolvedName = colorScheme == .dark ? ThemeName.clarityDark : ThemeName.clarityLight
@@ -114,7 +143,9 @@ struct LibraryWorkspaceView: View {
         .focusedSceneValue(\.openCommandPaletteAction, { showCommandPalette.toggle() })
         .focusedSceneValue(\.exportLaTeXAction, { exportLaTeX() })
         .focusedSceneValue(\.toggleLibrarySidebarAction, {
-            runAccessibleAnimation(.easeInOut(duration: 0.18)) { store.toggleSidebar() }
+            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
+                store.setSidebarOpen(!isSidebarVisible)
+            }
         })
     }
 
@@ -428,7 +459,7 @@ struct LibraryWorkspaceView: View {
         ZStack {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    if store.showsFoldersColumn {
+                    if isSidebarVisible {
                         LibraryFoldersColumnView(
                             folders: store.sortedFolders,
                             folderCounts: store.folderNoteCounts,
@@ -443,6 +474,39 @@ struct LibraryWorkspaceView: View {
                             onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
                             onDeleteFolder: { id in _ = store.deleteFolder(id) },
                             onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) },
+                            notesByFolderId: notesGroupedByFolder,
+                            activeNoteId: store.index.activeNoteId,
+                            searchQuery: $store.searchQuery,
+                            focusSearchTrigger: focusNotesSearchTrigger,
+                            unreadNoteIds: allUnreadNoteIds,
+                            onSelectNote: { noteId in
+                                store.selectNote(noteId, preserveAllView: false)
+                            },
+                            onRenameNote: { id, title in _ = store.renameNote(id, to: title) },
+                            onDeleteNote: { noteId in _ = store.deleteNote(noteId) },
+                            onRevealNoteInFinder: { note in
+                                NSWorkspace.shared.activateFileViewerSelecting([store.noteFileURL(for: note)])
+                            },
+                            onOpenVersionHistory: { note in
+                                activeVersionHistoryNoteId = note.id
+                            },
+                            onCopyLinkToNote: { note in
+                                copyNoteLink(note)
+                            },
+                            onCopyNoteForAI: { note in
+                                activeSpaceSheet = .copyForAI(folderId: note.folderId, noteIds: [note.id])
+                            },
+                            onSendCopyMarkdown: { note in
+                                sendCopyMarkdown(for: note)
+                            },
+                            onSendCopyPDF: { note in
+                                sendCopyPDF(for: note)
+                            },
+                            onCompareConflict: { note in
+                                if let pair = store.conflictPair(forNoteId: note.id) {
+                                    activeSpaceSheet = .conflictCompare(pair)
+                                }
+                            },
                             syncingFolderIds: store.activeSyncingFolderIds,
                             openSuggestionCounts: store.spaceSuggestions.mapValues(\.count),
                             unreadCounts: Dictionary(uniqueKeysWithValues: store.sharedFolders.map { ($0.id, store.unreadCount(inFolderId: $0.id)) }),
@@ -529,85 +593,7 @@ struct LibraryWorkspaceView: View {
                                 store.signOutGitHub()
                             }
                         )
-                        .frame(width: foldersColumnWidth)
-                    }
-
-                    if store.showsNotesColumn {
-                        LibraryNotesColumnView(
-                            headingTitle: store.notesHeadingTitle,
-                            visibleCount: visibleNotesCount,
-                            sections: store.displayedSections,
-                            folders: store.sortedFolders,
-                            foldersById: foldersById,
-                            isAllView: store.index.ui.sidebarView == .all,
-                            activeNoteId: store.index.activeNoteId,
-                            searchQuery: $store.searchQuery,
-                            isFullScreen: isFullScreen,
-                            palette: palette,
-                            onSelectNote: { noteId in
-                                store.selectNote(noteId, preserveAllView: store.index.ui.sidebarView == .all)
-                            },
-                            onRenameNote: { id, title in _ = store.renameNote(id, to: title) },
-                            onMoveNoteToFolder: { noteId, targetFolderId in
-                                _ = store.moveNote(noteId, toFolder: targetFolderId)
-                            },
-                            onCreateFolderAndMove: { noteId, folderName in
-                                let created = store.createFolder(name: folderName, select: false)
-                                _ = store.moveNote(noteId, toFolder: created.id)
-                            },
-                            onReorderNoteInFolder: { noteId, index in
-                                _ = store.reorderNoteInFolder(noteId, toIndex: index)
-                            },
-                            onMoveNoteStep: { noteId, delta in
-                                _ = store.moveNoteStep(noteId, delta: delta)
-                            },
-                            onDeleteNote: { noteId in _ = store.deleteNote(noteId) },
-                            onRevealNoteInFinder: { note in
-                                NSWorkspace.shared.activateFileViewerSelecting([store.noteFileURL(for: note)])
-                            },
-                            focusSearchTrigger: focusNotesSearchTrigger,
-                            activeFolder: store.activeFolder,
-                            collaboratorsCount: store.activeFolder.map { store.collaboratorsCount(forFolderId: $0.id) } ?? 1,
-                            unreadNoteIds: store.activeFolder.map { Set(store.unreadNotes(inFolderId: $0.id).map(\.id)) } ?? [],
-                            onOpenShareDialog: {
-                                if let activeFolderId = store.activeFolder?.id {
-                                    openShareDialog(for: activeFolderId)
-                                }
-                            },
-                            onOpenVersionHistory: { note in
-                                activeVersionHistoryNoteId = note.id
-                            },
-                            onCopyLinkToNote: { note in
-                                copyNoteLink(note)
-                            },
-                            onCopyNoteForAI: { note in
-                                activeSpaceSheet = .copyForAI(folderId: note.folderId, noteIds: [note.id])
-                            },
-                            onPromptsForFolder: { folderId in
-                                store.promptsForSpace(folderId: folderId)
-                            },
-                            onCopyPrompt: { prompt in
-                                activeSpaceSheet = .promptTemplate(prompt)
-                            },
-                            onPasteAIOutputInFolder: { folderId in
-                                pasteAIOutputFromClipboard(inFolderId: folderId)
-                            },
-                            onSendCopyMarkdown: { note in
-                                sendCopyMarkdown(for: note)
-                            },
-                            onSendCopyPDF: { note in
-                                sendCopyPDF(for: note)
-                            },
-                            onExportSuggestionFile: { note in
-                                exportSuggestionFile(for: note)
-                            },
-                            onCompareConflict: { note in
-                                if let pair = store.conflictPair(forNoteId: note.id) {
-                                    activeSpaceSheet = .conflictCompare(pair)
-                                }
-                            }
-                        )
-                        .frame(width: store.showsFoldersColumn ? notesColumnWidth : notesOnlyColumnWidth)
+                        .frame(width: sidebarColumnWidth)
                     }
 
                     if SharedSpacesFeatureGate.isActive && (store.pendingSpaceJoinTarget != nil || store.pendingSpaceJoinPreview != nil || store.isLoadingJoinPreview) {
@@ -907,41 +893,32 @@ struct LibraryWorkspaceView: View {
             .hideSharedBackgroundIfAvailable()
         } else {
             ToolbarItem(placement: .navigation) {
-                switch store.index.ui.sidebarMode {
-                case .allOpen:
+                if isSidebarVisible {
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
                         newFolderToolbarButton
                         toggleSidebarToolbarButton(help: l10n[.hideSidebarHelp], label: l10n[.toggleSidebar])
                     }
-                    .frame(width: 114, height: 36)
-                case .notesOnly:
+                    .frame(width: 158, height: 36)
+                } else {
                     HStack(spacing: 8) {
-                        toggleSidebarToolbarButton(help: l10n[.hideNotesListShortcutHelp], label: l10n[.hideNotesList])
-                        notesToolbarTitle
-                        Spacer(minLength: 4)
+                        toggleSidebarToolbarButton(help: l10n[.showSidebarShortcutHelp], label: l10n[.showSidebar])
                         importToolbarButton
                         newNoteToolbarButton
                     }
-                    .frame(width: 232, height: 36)
-                case .collapsed:
-                    toggleSidebarToolbarButton(help: l10n[.showSidebarShortcutHelp], label: l10n[.showSidebar])
-                        .frame(width: 36, height: 36)
+                    .frame(height: 36)
                 }
             }
             .hideSharedBackgroundIfAvailable()
 
-            if store.index.ui.sidebarMode == .allOpen {
+            if isSidebarVisible {
                 ToolbarItem(placement: .navigation) {
                     HStack(spacing: 8) {
-                        notesToolbarTitle
-                        Spacer(minLength: 4)
                         importToolbarButton
                         newNoteToolbarButton
                     }
-                    .padding(.leading, 20)
-                    .padding(.trailing, 4)
-                    .frame(width: 272, height: 36)
+                    .padding(.leading, 14)
+                    .frame(height: 36)
                 }
                 .hideSharedBackgroundIfAvailable()
             }
@@ -1081,7 +1058,7 @@ struct LibraryWorkspaceView: View {
     private func toggleSidebarToolbarButton(help: String, label: String) -> some View {
         Button {
             runAccessibleAnimation(.easeInOut(duration: 0.18)) {
-                store.toggleSidebar()
+                store.setSidebarOpen(!isSidebarVisible)
             }
         } label: {
             Image(systemName: "sidebar.leading")

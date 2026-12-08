@@ -7,15 +7,15 @@
   <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleLibrarySidebar(false)" hidden></div>
   <div class="app-shell" id="appShell">
     <aside class="library-sidebar" id="librarySidebar" aria-label="Library" hidden>
-      <!-- Column 1: Smoky Frosted Folders Rail -->
-      <section class="sidebar-folders-pane" aria-label="Folders">
+      <!-- Single-Column Projects Tree Sidebar (Leftmost Panel Opacity) -->
+      <section class="sidebar-folders-pane" aria-label="Projects">
         <div class="sidebar-col-header folders-col-header">
           <button type="button" id="settingsBtn" class="tahoe-circle-btn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           </button>
-          <span class="mobile-large-title mobile-nav-only" id="mobileFoldersLargeTitle" data-i18n="folders">Folders</span>
+          <span class="mobile-large-title mobile-nav-only" id="mobileFoldersLargeTitle" data-i18n="folders">Projects</span>
           <div class="folders-col-actions">
-            <button type="button" id="newFolderBtn" class="tahoe-circle-btn" data-tooltip="New Folder (Shift+Cmd+N)" aria-label="New Folder" hidden>
+            <button type="button" id="newFolderBtn" class="tahoe-circle-btn" data-tooltip="New Project (Shift+Cmd+N)" aria-label="New Project" hidden>
               <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
             </button>
             <button type="button" id="libraryToggleBtn" class="tahoe-circle-btn toggle-btn active" aria-pressed="true" aria-controls="librarySidebar" onclick="toggleLibrarySidebar()" data-tooltip="Hide Sidebar (Cmd+\)" aria-label="Toggle Sidebar" hidden>
@@ -23,19 +23,37 @@
             </button>
           </div>
         </div>
+        <div class="sidebar-search-wrap">
+          <div class="sidebar-search-box">
+            <svg class="ui-icon sidebar-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" class="sidebar-search-input" id="librarySearchInput" placeholder="Search notes…" data-i18n-placeholder="searchNotes" aria-label="Search notes" />
+            <button type="button" class="sidebar-search-clear" id="librarySearchClearBtn" aria-label="Clear search" title="Clear search" hidden>✕</button>
+          </div>
+          <div class="library-filter-chips" id="libraryFilterChips" role="group" aria-label="Filter notes" hidden>
+            <button type="button" class="library-filter-chip active" id="filterChipAll" data-filter="all" data-i18n="filterAll" aria-pressed="true" onclick="setLibraryNoteFilter('all')">All</button>
+            <button type="button" class="library-filter-chip" id="filterChipUnread" data-filter="unread" data-i18n="filterUnread" aria-pressed="false" onclick="setLibraryNoteFilter('unread')">Unread</button>
+            <button type="button" class="library-filter-chip" id="filterChipConflicts" data-filter="conflicts" data-i18n="filterConflicts" aria-pressed="false" onclick="setLibraryNoteFilter('conflicts')">Conflicts</button>
+          </div>
+        </div>
         <div class="sidebar-scroll">
-          <button type="button" class="sidebar-row all-notes-row" id="allNotesBtn" data-folder-filter="all" onclick="selectAllNotesView({ fromUserAction: true })">
+          <button type="button" class="sidebar-row all-notes-row" id="allNotesBtn" data-folder-filter="all" onclick="selectAllNotesView({ fromUserAction: true })" hidden>
             <svg class="ui-icon sidebar-row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             <span class="sidebar-row-label" data-i18n="allNotes">All Notes</span>
             <span class="sidebar-row-count" id="allNotesCountLabel">0</span>
           </button>
-          <div class="folders-section-label" data-i18n="folders">Folders</div>
+          <button type="button" class="folders-section-label projects-section-toggle" id="projectsSectionToggleBtn" onclick="toggleProjectsSection('local')" aria-expanded="true">
+            <span data-i18n="folders">Projects</span>
+            <svg class="ui-icon section-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
           <div class="sidebar-inline-create" id="newFolderInlineRow" hidden>
-            <input type="text" class="modal-field-input sidebar-inline-input" id="newFolderInput" placeholder="New folder name..." aria-label="New folder name" />
+            <input type="text" class="modal-field-input sidebar-inline-input" id="newFolderInput" placeholder="New project name..." aria-label="New project name" />
           </div>
           <ul class="sidebar-list" id="folderList" role="list"></ul>
           <div id="sharedFoldersSection" hidden>
-            <div class="folders-section-label shared-section-label" id="sharedFoldersHeading" data-i18n="sharedSection">Shared</div>
+            <button type="button" class="folders-section-label shared-section-label projects-section-toggle" id="sharedFoldersHeading" onclick="toggleProjectsSection('shared')" aria-expanded="true">
+              <span data-i18n="sharedSection">Shared</span>
+              <svg class="ui-icon section-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
             <ul class="sidebar-list" id="sharedPendingInvitationsList" role="list" hidden></ul>
             <ul class="sidebar-list" id="sharedFolderList" role="list"></ul>
           </div>
@@ -54,42 +72,22 @@
         </div>
       </section>
 
-      <div class="sidebar-col-divider" aria-hidden="true"></div>
+      <div class="sidebar-col-divider" aria-hidden="true" hidden></div>
 
-      <!-- Column 2: Notes List Rail -->
-      <section class="sidebar-notes-pane" aria-label="Notes">
+      <!-- Hidden compatibility container for legacy DOM hooks -->
+      <section class="sidebar-notes-pane" aria-label="Notes" hidden>
         <div class="sidebar-col-header notes-col-header">
-          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileBackToFoldersBtn" onclick="navigateMobileScreen('folders', { pushHistory: true })" aria-label="Back to Folders">
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileBackToFoldersBtn" onclick="navigateMobileScreen('folders', { pushHistory: true })" aria-label="Back to Projects">
             <span aria-hidden="true">‹</span>
-            <span data-i18n="folders">Folders</span>
+            <span data-i18n="folders">Projects</span>
           </button>
           <button type="button" id="notesSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar()" data-tooltip="Hide Notes List (Cmd+\)" aria-label="Toggle Notes Sidebar" hidden>
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
           <div class="notes-col-heading-wrap">
-            <span class="chrome-notes-title" id="sidebarNotesHeading">All Notes</span>
+            <span class="chrome-notes-title" id="sidebarNotesHeading">Projects</span>
             <span class="chrome-notes-count" id="noteCountLabel">0 notes</span>
             <button type="button" class="notes-shared-sub-btn" id="notesSharedMetaBtn" onclick="openShareSpaceModal(workspaceState.activeFolderId)" hidden>Sharing details</button>
-          </div>
-          <div class="notes-col-actions">
-            <button type="button" id="headerImportBtn" class="tahoe-circle-btn" onclick="triggerDirectFileImport(getActiveTargetFolderId())" data-tooltip="Import .md (Cmd+O)" aria-label="Import .md">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            </button>
-            <button type="button" id="headerAddContentBtn" class="tahoe-circle-btn" onclick="createNewNoteDirectly()" data-tooltip="New Note — first line names it" aria-label="New Note">
-              <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            </button>
-          </div>
-        </div>
-        <div class="sidebar-search-wrap">
-          <div class="sidebar-search-box">
-            <svg class="ui-icon sidebar-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" class="sidebar-search-input" id="librarySearchInput" placeholder="Search notes…" data-i18n-placeholder="searchNotes" aria-label="Search notes" />
-            <button type="button" class="sidebar-search-clear" id="librarySearchClearBtn" aria-label="Clear search" title="Clear search" hidden>✕</button>
-          </div>
-          <div class="library-filter-chips" id="libraryFilterChips" role="group" aria-label="Filter notes" hidden>
-            <button type="button" class="library-filter-chip active" id="filterChipAll" data-filter="all" data-i18n="filterAll" aria-pressed="true" onclick="setLibraryNoteFilter('all')">All</button>
-            <button type="button" class="library-filter-chip" id="filterChipUnread" data-filter="unread" data-i18n="filterUnread" aria-pressed="false" onclick="setLibraryNoteFilter('unread')">Unread</button>
-            <button type="button" class="library-filter-chip" id="filterChipConflicts" data-filter="conflicts" data-i18n="filterConflicts" aria-pressed="false" onclick="setLibraryNoteFilter('conflicts')">Conflicts</button>
           </div>
         </div>
         <div class="sidebar-scroll" id="noteListScroll">
@@ -98,16 +96,22 @@
       </section>
     </aside>
 
-    <!-- Column 3: Edge-to-Top Reader / Editor Stage + Floating Liquid Glass Chrome -->
+    <!-- Column 2: Edge-to-Top Reader / Editor Stage + Floating Liquid Glass Chrome -->
     <div class="workspace-stage" id="workspaceStage">
       <div class="stage-floating-header" id="stageFloatingHeader">
-        <div class="stage-top-left" id="stageTopLeftControls" hidden>
-          <button type="button" id="stageSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar(true)" data-tooltip="Show Sidebar (Cmd+\)" aria-label="Show Sidebar">
+        <div class="stage-top-left" id="stageTopLeftControls">
+          <button type="button" id="stageSidebarToggleBtn" class="tahoe-circle-btn" onclick="toggleLibrarySidebar(true)" data-tooltip="Show Sidebar (Cmd+\)" aria-label="Show Sidebar" hidden>
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
           </button>
-          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileNoteBackBtn" onclick="navigateMobileScreen('notes', { pushHistory: true })" aria-label="Back to Notes">
+          <button type="button" id="headerImportBtn" class="tahoe-circle-btn" onclick="triggerDirectFileImport(getActiveTargetFolderId())" data-tooltip="Import .md (Cmd+O)" aria-label="Import .md">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+          <button type="button" id="headerAddContentBtn" class="tahoe-circle-btn" onclick="createNewNoteDirectly()" data-tooltip="New Note — first line names it" aria-label="New Note">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
+          <button type="button" class="mobile-nav-back-btn mobile-nav-only" id="mobileNoteBackBtn" onclick="navigateMobileScreen('folders', { pushHistory: true })" aria-label="Back to Projects">
             <span aria-hidden="true">‹</span>
-            <span id="mobileNoteBackLabel">Notes</span>
+            <span id="mobileNoteBackLabel">Projects</span>
           </button>
         </div>
 

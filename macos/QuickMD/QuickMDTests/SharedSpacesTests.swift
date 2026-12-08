@@ -2979,14 +2979,14 @@ final class SharedSpacesTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(
-            foldersViewSource.contains("if !isSharedVisible && canDelete"),
-            "Trash hover delete button must be disabled for shared folders"
+            foldersViewSource.contains("ProjectFolderOutlineIcon("),
+            "Unified Projects tree must render custom open/closed folder outline icons"
         )
         XCTAssertTrue(
             foldersViewSource.contains("return shared.role == .owner ? .stopSharing : .leaveFolder"),
             "LibraryFolderDestructiveAction must resolve shared folders strictly to .stopSharing (owner) or .leaveFolder (member)"
         )
-        if let ctxRange = foldersViewSource.range(of: "if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {"),
+        if let ctxRange = foldersViewSource.range(of: "private var folderMenuButtons: some View {\n        if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {"),
            let elseRange = foldersViewSource.range(of: "} else {", range: ctxRange.upperBound..<foldersViewSource.endIndex) {
             let sharedMenuBlock = String(foldersViewSource[ctxRange.upperBound..<elseRange.lowerBound])
             XCTAssertFalse(
@@ -2995,7 +2995,7 @@ final class SharedSpacesTests: XCTestCase {
             )
             XCTAssertTrue(sharedMenuBlock.contains("case .stopSharing:"), "Owner shared folder menu must handle .stopSharing")
             XCTAssertTrue(sharedMenuBlock.contains("case .leaveFolder:"), "Member shared folder menu must handle .leaveFolder")
-            XCTAssertTrue(sharedMenuBlock.contains("case .deleteFolder:\n                        EmptyView()"), "Shared folder menu must render EmptyView for .deleteFolder")
+            XCTAssertTrue(sharedMenuBlock.contains("case .deleteFolder:\n                    EmptyView()"), "Shared folder menu must render EmptyView for .deleteFolder")
             XCTAssertTrue(sharedMenuBlock.contains("l10n[.useWithAI]"), "Shared folder menu must group AI actions under Use with AI")
         } else {
             XCTFail("Could not inspect shared folder contextMenu branch in LibraryFoldersColumnView.swift")
@@ -4154,9 +4154,9 @@ final class SharedSpacesTests: XCTestCase {
         XCTAssertTrue(foldersViewSource.contains("ForEach(pendingInvitations) { invitation in"))
         XCTAssertTrue(foldersViewSource.contains("private struct PendingInvitationRowView: View"))
         XCTAssertTrue(foldersViewSource.contains("l10n.sidebarInvitationTitle(folderName: invitation.repo, owner: invitation.inviterLogin)"))
-        XCTAssertTrue(foldersViewSource.contains("if !isSharedVisible && canDelete && isHovered && !isRenaming"))
-        if let ctxStart = foldersViewSource.range(of: ".contextMenu {"),
-           let ctxElse = foldersViewSource.range(of: "} else {\n                // §4.5 Local folder context menu", range: ctxStart.upperBound..<foldersViewSource.endIndex) {
+        XCTAssertTrue(foldersViewSource.contains("struct TreeNoteRowView: View"))
+        if let ctxStart = foldersViewSource.range(of: "private var folderMenuButtons: some View {"),
+           let ctxElse = foldersViewSource.range(of: "} else {", range: ctxStart.upperBound..<foldersViewSource.endIndex) {
             let sharedMenuBlock = String(foldersViewSource[ctxStart.lowerBound..<ctxElse.lowerBound])
             XCTAssertFalse(sharedMenuBlock.contains("l10n[.deleteFolder]"), "Shared folder context menu must never render Delete Folder")
             XCTAssertFalse(sharedMenuBlock.contains("action: onDelete"), "Shared folder context menu must never wire Delete Folder action")

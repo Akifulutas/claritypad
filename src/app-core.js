@@ -743,7 +743,7 @@
     const APP_I18N = {
       en: {
         allNotes: "All Notes",
-        folders: "Folders",
+        folders: "Projects",
         newNote: "New Note",
         importMd: "Import .md",
         addContent: "Add content",
@@ -1047,7 +1047,7 @@
       },
       tr: {
         allNotes: "Tüm Notlar",
-        folders: "Klasörler",
+        folders: "Projeler",
         newNote: "Yeni Not",
         importMd: ".md İçe Aktar",
         addContent: "Not oluştur",
@@ -1351,7 +1351,7 @@
       },
       de: {
         allNotes: "Alle Notizen",
-        folders: "Ordner",
+        folders: "Projekte",
         newNote: "Neue Notiz",
         importMd: ".md importieren",
         addContent: "Notiz erstellen",
@@ -6162,9 +6162,14 @@
 
       const stageLeft = document.getElementById("stageTopLeftControls");
       if (stageLeft && stageLeft.style && typeof stageLeft.hidden === "boolean") {
-        const showStageLeft = Boolean(mode === "collapsed");
-        stageLeft.hidden = !showStageLeft;
-        stageLeft.style.display = showStageLeft ? "" : "none";
+        stageLeft.hidden = false;
+        stageLeft.style.display = "";
+      }
+      const stageSidebarBtn = document.getElementById("stageSidebarToggleBtn");
+      if (stageSidebarBtn && stageSidebarBtn.style && typeof stageSidebarBtn.hidden === "boolean") {
+        const showStageToggle = Boolean(mode === "collapsed" && !isMobile);
+        stageSidebarBtn.hidden = !showStageToggle;
+        stageSidebarBtn.style.display = showStageToggle ? "" : "none";
       }
 
       const mobileBackLabel = document.getElementById("mobileNoteBackLabel");
@@ -6241,7 +6246,7 @@
           nextMode = force ? "all-open" : "collapsed";
         } else {
           const cur = getSidebarMode();
-          nextMode = cur === "all-open" ? "notes-only" : (cur === "notes-only" ? "collapsed" : "all-open");
+          nextMode = cur === "collapsed" ? "all-open" : "collapsed";
         }
         if (!workspaceState.ui) {
           workspaceState.ui = {
@@ -7949,6 +7954,29 @@
         });
     }
 
+    const collapsedProjectIds = new Set();
+    let projectsSectionCollapsed = false;
+    let sharedSectionCollapsed = false;
+
+    const OPEN_FOLDER_SVG_INNER = '<path d="M3 19V6a2 2 0 0 1 2-2h4.2l2 2.4H18a2 2 0 0 1 2 2v1.6"/><path d="M3.6 19.5l2-8.2A1.8 1.8 0 0 1 7.4 10h12.8a1.4 1.4 0 0 1 1.35 1.8l-1.9 7.2a1.8 1.8 0 0 1-1.75 1.3H5a1.4 1.4 0 0 1-1.4-.8z"/>';
+    const CLOSED_FOLDER_SVG_INNER = '<path d="M3 6a2 2 0 0 1 2-2h4.5l2 2.4H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/><line x1="3" y1="10" x2="21" y2="10"/>';
+
+    function toggleProjectsSection(kind) {
+      if (kind === "shared") {
+        sharedSectionCollapsed = !sharedSectionCollapsed;
+        const btn = document.getElementById("sharedFoldersHeading");
+        const list = document.getElementById("sharedFolderList");
+        if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", String(!sharedSectionCollapsed));
+        if (list && typeof list.hidden === "boolean") list.hidden = sharedSectionCollapsed;
+      } else {
+        projectsSectionCollapsed = !projectsSectionCollapsed;
+        const btn = document.getElementById("projectsSectionToggleBtn");
+        const list = document.getElementById("folderList");
+        if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", String(!projectsSectionCollapsed));
+        if (list && typeof list.hidden === "boolean") list.hidden = projectsSectionCollapsed;
+      }
+    }
+
     function createFolderRowElement(folderId) {
       const li = document.createElement("li");
       li.className = "sidebar-row folder-item";
@@ -7957,7 +7985,7 @@
 
       const iconWrap = document.createElement("span");
       iconWrap.className = "sidebar-folder-icon-host";
-      iconWrap.innerHTML = createSvgIconMarkup('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', "sidebar-row-icon");
+      iconWrap.innerHTML = createSvgIconMarkup(OPEN_FOLDER_SVG_INNER, "sidebar-row-icon");
 
       const nameSpan = document.createElement("span");
       nameSpan.className = "sidebar-row-label";
@@ -7980,6 +8008,7 @@
       const countSpan = document.createElement("span");
       countSpan.className = "sidebar-row-count";
       countSpan.setAttribute("data-role", "folder-count");
+      countSpan.hidden = true;
 
       const actions = document.createElement("div");
       actions.className = "row-actions";
@@ -7988,45 +8017,30 @@
       spaceMenuBtn.type = "button";
       spaceMenuBtn.className = "row-action-btn";
       spaceMenuBtn.setAttribute("data-action", "folder-menu");
-      spaceMenuBtn.setAttribute("aria-label", "Folder actions");
+      spaceMenuBtn.setAttribute("aria-label", "Project actions");
       spaceMenuBtn.title = "More actions";
-      spaceMenuBtn.textContent = "…";
-      spaceMenuBtn.hidden = true;
+      spaceMenuBtn.textContent = "⋯";
       spaceMenuBtn.addEventListener("click", e => {
         e.stopPropagation();
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, spaceMenuBtn);
       });
 
-      const renameBtn = document.createElement("button");
-      renameBtn.type = "button";
-      renameBtn.className = "row-action-btn";
-      renameBtn.setAttribute("data-action", "rename");
-      renameBtn.setAttribute("aria-label", "Rename folder");
-      renameBtn.title = "Rename";
-      renameBtn.innerHTML = createSvgIconMarkup('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
-      renameBtn.addEventListener("click", e => {
+      const newNoteBtn = document.createElement("button");
+      newNoteBtn.type = "button";
+      newNoteBtn.className = "row-action-btn";
+      newNoteBtn.setAttribute("data-action", "new-note");
+      newNoteBtn.setAttribute("aria-label", "New note in project");
+      newNoteBtn.title = "New note";
+      newNoteBtn.innerHTML = createSvgIconMarkup('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
+      newNoteBtn.addEventListener("click", e => {
         e.stopPropagation();
-        startInlineRename("folder", folderId);
-      });
-
-      const deleteBtn = document.createElement("button");
-      deleteBtn.type = "button";
-      deleteBtn.className = "row-action-btn";
-      deleteBtn.setAttribute("data-action", "delete");
-      deleteBtn.setAttribute("aria-label", "Delete folder");
-      deleteBtn.title = "Delete";
-      deleteBtn.innerHTML = createSvgIconMarkup('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>');
-      deleteBtn.addEventListener("click", e => {
-        e.stopPropagation();
-        closeRowActionMenu();
-        if (typeof closeFolderActionMenu === "function") closeFolderActionMenu();
-        closeMoveNotePopover();
-        deleteFolder(folderId);
+        collapsedProjectIds.delete(folderId);
+        workspaceState.activeFolderId = folderId;
+        createNewNoteDirectly();
       });
 
       actions.appendChild(spaceMenuBtn);
-      actions.appendChild(renameBtn);
-      actions.appendChild(deleteBtn);
+      actions.appendChild(newNoteBtn);
 
       li.appendChild(iconWrap);
       li.appendChild(nameSpan);
@@ -8036,7 +8050,6 @@
       li.appendChild(actions);
 
       li.addEventListener("contextmenu", e => {
-        if (typeof isSharedSpacesEnabled !== "function" || !isSharedSpacesEnabled()) return;
         if (e.target && typeof e.target.closest === "function" && e.target.closest("input")) return;
         e.preventDefault();
         e.stopPropagation();
@@ -8046,6 +8059,8 @@
       li.addEventListener("click", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         if (e.detail >= 2) return;
+        if (collapsedProjectIds.has(folderId)) collapsedProjectIds.delete(folderId);
+        else collapsedProjectIds.add(folderId);
         selectFolder(folderId, { fromUserAction: true });
       });
       li.addEventListener("dblclick", e => {
@@ -8685,32 +8700,51 @@
         });
       }
 
-      const buildFolderRow = (folder) => {
+      const foldedQ = foldSearchText(librarySearchQuery || "").trim();
+
+      const buildFolderBranchNodes = (folder) => {
         const row = existingFolders.get(folder.id) || createFolderRowElement(folder.id);
-        const isActive = !isAllView && folder.id === workspaceState.activeFolderId;
+        const isActive = !isAllView && folder.id === workspaceState.activeFolderId && !workspaceState.activeNoteId;
+        const folderNotes = visibleAllNotes
+          .filter(n => n.folderId === folder.id)
+          .sort((a, b) => a.order - b.order);
+        const filteredFolderNotes = foldedQ
+          ? (foldSearchText(folder.name).includes(foldedQ)
+              ? folderNotes
+              : folderNotes.filter(n => {
+                  const summary = getNoteSummaryInfo(n);
+                  return foldSearchText(summary.searchText).includes(foldedQ) || foldSearchText(n.title).includes(foldedQ);
+                }))
+          : folderNotes;
+        if (foldedQ && filteredFolderNotes.length === 0 && !foldSearchText(folder.name).includes(foldedQ)) {
+          return [];
+        }
+        const isExpanded = foldedQ ? filteredFolderNotes.length > 0 : !collapsedProjectIds.has(folder.id);
         const count = folderNoteCounts.get(folder.id) || 0;
         const isShared = Boolean(spacesActive && folder.sharedSpace);
 
         if (row.classList) {
           row.classList.toggle("active", isActive);
           row.classList.toggle("shared-space-row", isShared);
+          row.classList.toggle("expanded", isExpanded);
         }
         if (isActive) row.setAttribute("aria-current", "true");
         else row.removeAttribute("aria-current");
 
         const iconHost = row.querySelector(".sidebar-folder-icon-host");
-        const nextIconKind = isShared ? "shared" : "local";
+        const nextIconKind = `${isShared ? "shared" : "local"}:${isExpanded ? "open" : "closed"}`;
         if (iconHost && iconHost.getAttribute("data-icon-kind") !== nextIconKind) {
           iconHost.setAttribute("data-icon-kind", nextIconKind);
-          iconHost.innerHTML = isShared
-            ? createSvgIconMarkup('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', "sidebar-row-icon shared-space-icon")
-            : createSvgIconMarkup('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>', "sidebar-row-icon");
+          iconHost.innerHTML = createSvgIconMarkup(
+            isExpanded ? OPEN_FOLDER_SVG_INNER : CLOSED_FOLDER_SVG_INNER,
+            isShared ? "sidebar-row-icon shared-space-icon" : "sidebar-row-icon"
+          );
         }
 
         const menuBtn = row.querySelector('[data-action="folder-menu"]');
         if (menuBtn && menuBtn.style && typeof menuBtn.hidden === "boolean") {
-          menuBtn.hidden = !spacesActive;
-          menuBtn.style.display = spacesActive ? "" : "none";
+          menuBtn.hidden = false;
+          menuBtn.style.display = "";
         }
 
         const isEditingThis = Boolean(activeInlineRename && activeInlineRename.type === "folder" && activeInlineRename.id === folder.id);
@@ -8744,20 +8778,46 @@
             fSugEl.setAttribute("aria-label", `${pendingSug} ${t("suggestions")}`);
           }
         }
-        const delBtn = row.querySelector('[data-action="delete"]');
-        if (delBtn && delBtn.style && typeof delBtn.hidden === "boolean") {
-          const allowDelete = canDeleteFolder(folder) && !isShared;
-          delBtn.hidden = !allowDelete;
-          delBtn.style.display = allowDelete ? "" : "none";
+        const nodes = [row];
+        if (isExpanded && filteredFolderNotes.length > 0 && typeof document.createElement === "function") {
+          const subList = document.createElement("ul");
+          subList.className = "tree-note-list";
+          subList.setAttribute("role", "list");
+          filteredFolderNotes.forEach(note => {
+            const nLi = document.createElement("li");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "tree-note-row" + (note.id === workspaceState.activeNoteId ? " active" : "");
+            btn.setAttribute("data-note-id", note.id);
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "tree-note-title";
+            titleSpan.textContent = note.title || "Untitled Note";
+            titleSpan.title = note.title || "Untitled Note";
+            btn.appendChild(titleSpan);
+            if (spacesActive && !note.isConflictLocalCopy && typeof isSharedNoteUnread === "function" && isSharedNoteUnread(note)) {
+              const dot = document.createElement("span");
+              dot.className = "sidebar-unread-dot";
+              btn.appendChild(dot);
+            }
+            btn.addEventListener("click", () => { void selectNote(note.id); });
+            btn.addEventListener("contextmenu", e => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, btn);
+            });
+            nLi.appendChild(btn);
+            subList.appendChild(nLi);
+          });
+          nodes.push(subList);
         }
-        return row;
+        return nodes;
       };
 
         if (spacesActive && sharedFolderListEl && typeof sharedFolderListEl.appendChild === "function") {
           const localFolders = folders.filter(f => !f.sharedSpace);
           const sharedFolders = folders.filter(f => Boolean(f.sharedSpace));
-          reconcileListChildren(folderListEl, localFolders.map(buildFolderRow));
-          reconcileListChildren(sharedFolderListEl, sharedFolders.map(buildFolderRow));
+          reconcileListChildren(folderListEl, localFolders.flatMap(buildFolderBranchNodes));
+          reconcileListChildren(sharedFolderListEl, sharedFolders.flatMap(buildFolderBranchNodes));
           const pendingInvCount = (typeof spaceRuntime !== "undefined" && Array.isArray(spaceRuntime.incomingInvitations))
             ? spaceRuntime.incomingInvitations.length
             : 0;
@@ -8770,7 +8830,7 @@
             if (sharedSectionEl.style) sharedSectionEl.style.display = showSharedSection ? "" : "none";
           }
         } else {
-        reconcileListChildren(folderListEl, folders.map(buildFolderRow));
+        reconcileListChildren(folderListEl, folders.flatMap(buildFolderBranchNodes));
         if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
           sharedSectionEl.hidden = true;
           if (sharedSectionEl.style) sharedSectionEl.style.display = "none";

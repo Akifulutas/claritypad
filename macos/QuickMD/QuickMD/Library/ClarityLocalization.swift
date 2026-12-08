@@ -1517,7 +1517,7 @@ final class ClarityL10n: ObservableObject {
         case .allNotes:
             return Translations(en: "All Notes", tr: "Tüm Notlar", de: "Alle Notizen")
         case .foldersHeader:
-            return Translations(en: "FOLDERS", tr: "KLASÖRLER", de: "ORDNER")
+            return Translations(en: "Projects", tr: "Projeler", de: "Projekte")
         case .newFolder:
             return Translations(en: "New Folder", tr: "Yeni Klasör", de: "Neuer Ordner")
         case .newFolderShortcutHelp:
