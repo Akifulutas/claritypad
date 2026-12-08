@@ -123,6 +123,7 @@ final class LibraryStore: ObservableObject {
     private var resolvingDraftNoteIds = Set<String>()
 
     let spaceSyncEngine: SpaceSyncEngine
+    let fileSystem: ProjectFileSystem
     var spacePushTasks: [String: Task<Void, Never>] = [:]
     var spacePollTask: Task<Void, Never>?
     var invitationPollTask: Task<Void, Never>?
@@ -297,7 +298,8 @@ final class LibraryStore: ObservableObject {
     init(
         rootURL: URL? = nil,
         preloadActiveNote: Bool = true,
-        spaceSyncEngine: SpaceSyncEngine? = nil
+        spaceSyncEngine: SpaceSyncEngine? = nil,
+        fileSystem: ProjectFileSystem? = nil
     ) {
         let resolvedRoot: URL
         if let rootURL {
@@ -308,6 +310,7 @@ final class LibraryStore: ObservableObject {
             self.activeSecurityScopedRoot = scoped
         }
         self.rootURL = resolvedRoot
+        self.fileSystem = fileSystem ?? ProjectFileSystem.defaultForEnvironment(workspaceRoot: resolvedRoot)
         let defaultBaseCacheDir = resolvedRoot
             .appendingPathComponent(".quickmd", isDirectory: true)
             .appendingPathComponent("shared-base", isDirectory: true)
@@ -1272,24 +1275,45 @@ final class LibraryStore: ObservableObject {
             snapshotContents[note.id] = contentForNote(id: note.id)
         }
 
-        registerUndoAction(
-            kind: .deleteFolder,
-            message: "Folder \u{201C}\(folder.name)\u{201D} deleted.",
-            indexSnapshot: index,
-            savedContents: snapshotContents
-        )
-
+        var trashedItems: [LibraryUndoAction.TrashedItem] = []
         for note in removedNotes {
             evictCache(for: note.id)
             dirtyContents.removeValue(forKey: note.id)
             if !note.isExternalFile && !note.needsSaveLocation {
-                try? FileManager.default.removeItem(at: noteFileURL(for: note))
+                let targetURL = noteFileURL(for: note)
+                if let res = try? fileSystem.trashItem(at: targetURL) {
+                    trashedItems.append(
+                        LibraryUndoAction.TrashedItem(
+                            noteId: note.id,
+                            originalURL: res.originalURL,
+                            trashedURL: res.trashedURL,
+                            fallbackContent: snapshotContents[note.id]
+                        )
+                    )
+                }
             }
         }
         let dirURL = folderDirectoryURL(for: folder)
         if let leftovers = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path), leftovers.isEmpty {
-            try? FileManager.default.removeItem(at: dirURL)
+            if let dirRes = try? fileSystem.trashItem(at: dirURL) {
+                trashedItems.append(
+                    LibraryUndoAction.TrashedItem(
+                        noteId: nil,
+                        originalURL: dirRes.originalURL,
+                        trashedURL: dirRes.trashedURL,
+                        fallbackContent: nil
+                    )
+                )
+            }
         }
+
+        registerUndoAction(
+            kind: .deleteFolder,
+            message: "Folder \u{201C}\(folder.name)\u{201D} deleted.",
+            indexSnapshot: index,
+            savedContents: snapshotContents,
+            trashedItems: trashedItems
+        )
 
         let wasActiveFolder = (index.activeFolderId == folderId)
         let wasActiveNoteDeleted = index.activeNoteId.map { activeId in
@@ -2057,22 +2081,33 @@ final class LibraryStore: ObservableObject {
         let undoMessage = note.isExternalFile
             ? "Removed \u{201C}\(note.title)\u{201D} from library."
             : "Note \u{201C}\(note.title)\u{201D} deleted."
-        registerUndoAction(
-            kind: .deleteNote,
-            message: undoMessage,
-            indexSnapshot: index,
-            savedContents: [noteId: savedText]
-        )
-
         let sourceFolderId = note.folderId
         let deletedOrder = note.order
         let wasActive = index.activeNoteId == noteId
 
         evictCache(for: noteId)
         dirtyContents.removeValue(forKey: noteId)
+        var trashedItems: [LibraryUndoAction.TrashedItem] = []
         if !note.isExternalFile && !note.needsSaveLocation {
-            try? FileManager.default.removeItem(at: noteFileURL(for: note))
+            let targetURL = noteFileURL(for: note)
+            if let res = try? fileSystem.trashItem(at: targetURL) {
+                trashedItems.append(
+                    LibraryUndoAction.TrashedItem(
+                        noteId: noteId,
+                        originalURL: res.originalURL,
+                        trashedURL: res.trashedURL,
+                        fallbackContent: savedText
+                    )
+                )
+            }
         }
+        registerUndoAction(
+            kind: .deleteNote,
+            message: undoMessage,
+            indexSnapshot: index,
+            savedContents: [noteId: savedText],
+            trashedItems: trashedItems
+        )
         index.notes.removeAll { $0.id == noteId }
         reindexNotes(inFolder: sourceFolderId)
 
@@ -2142,7 +2177,8 @@ final class LibraryStore: ObservableObject {
         kind: LibraryUndoAction.Kind,
         message: String,
         indexSnapshot: LibraryWorkspaceIndex,
-        savedContents: [String: String]
+        savedContents: [String: String],
+        trashedItems: [LibraryUndoAction.TrashedItem] = []
     ) {
         undoDismissTask?.cancel()
         let action = LibraryUndoAction(
@@ -2151,6 +2187,7 @@ final class LibraryStore: ObservableObject {
             message: message,
             indexSnapshot: indexSnapshot,
             savedContents: savedContents,
+            trashedItems: trashedItems,
             expiresAt: Date().addingTimeInterval(Self.undoWindowSeconds)
         )
         activeUndo = action
@@ -2180,6 +2217,10 @@ final class LibraryStore: ObservableObject {
         for folder in restored.folders {
             ensureDirectory(for: folder)
         }
+        let trashedByNoteId = Dictionary(
+            undo.trashedItems.compactMap { item in item.noteId.map { ($0, item) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         let notesById = Dictionary(uniqueKeysWithValues: restored.notes.map { ($0.id, $0) })
         for (noteId, text) in undo.savedContents {
             if let note = notesById[noteId] {
@@ -2192,6 +2233,12 @@ final class LibraryStore: ObservableObject {
                     if undo.kind == .clearNote {
                         try? writeExternalNoteContent(text, for: note, to: noteFileURL(for: note))
                     }
+                } else if let trashed = trashedByNoteId[noteId] {
+                    try? fileSystem.restoreFromTrash(
+                        trashedURL: trashed.trashedURL,
+                        to: trashed.originalURL,
+                        fallbackContent: trashed.fallbackContent ?? text
+                    )
                 } else {
                     try? writeNoteContentAtomically(text, to: noteFileURL(for: note))
                 }

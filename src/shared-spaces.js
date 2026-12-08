@@ -437,6 +437,15 @@
       return `${base}-${n}`;
     }
 
+    function normalizeNFCPath(rawPath) {
+      const normalized = String(rawPath || "").replace(/\\/g, "/");
+      const segments = normalized
+        .split("/")
+        .filter(seg => seg.length > 0 && seg !== ".")
+        .map(seg => seg.normalize("NFC"));
+      return segments.join("/");
+    }
+
     function slugifyNoteFilename(input) {
       const base = transliterateForSlug(input) || "untitled";
       return `${base}.md`;
@@ -8781,6 +8790,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         slugifyRepoName,
         slugifyNoteFilename,
         validateSpaceNotePath,
+        normalizeNFCPath,
         isAllowedSyncPath,
         isWithinSpaceSizeLimit,
         parseSpaceFrontmatter,

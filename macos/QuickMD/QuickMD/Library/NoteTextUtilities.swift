@@ -355,6 +355,26 @@ enum NoteTextUtilities {
         }
         return String(sanitized.prefix(120))
     }
+
+    // MARK: - NFC Unicode Path Normalization (F0.4)
+
+    /// Normalizes a single path component (file or directory name) to Unicode NFC
+    /// so macOS APFS NFD filenames (e.g. Turkish `ş`, `İ`, `ğ` or German `ä`, `ö`, `ü`, `ß`)
+    /// match GitHub and Web NFC paths identically.
+    static func normalizeNFCSegment(_ segment: String) -> String {
+        segment.precomposedStringWithCanonicalMapping
+    }
+
+    /// Normalizes a relative path (`dir/sub/file.md`) to clean forward slashes and Unicode NFC.
+    static func normalizeNFCPath(_ path: String) -> String {
+        let normalizedSlashes = path.replacingOccurrences(of: "\\", with: "/")
+        let segments = normalizedSlashes
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { $0 != "." }
+            .map { $0.precomposedStringWithCanonicalMapping }
+        return segments.joined(separator: "/")
+    }
 }
 
 // MARK: - Trackpad Swipe-to-Delete Physics

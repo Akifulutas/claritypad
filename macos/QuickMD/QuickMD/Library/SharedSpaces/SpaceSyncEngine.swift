@@ -161,12 +161,25 @@ final class SpaceDiskManager {
 
     let defaults: UserDefaults
     private var activeScopedParentURL: URL?
+    private let trashHandler: ProjectFileSystem.TrashHandler
 
     /// Injectable folder chooser closure for tests (defaults to `NSOpenPanel` in directory mode).
     @MainActor var parentDirectoryPicker: (() -> URL?)?
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        trashHandler: ProjectFileSystem.TrashHandler? = nil
+    ) {
         self.defaults = defaults
+        if let trashHandler {
+            self.trashHandler = trashHandler
+        } else if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            let tempTrash = FileManager.default.temporaryDirectory
+                .appendingPathComponent("claritypad-test-trash-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+            self.trashHandler = ProjectFileSystem.tempTrashHandler(trashDirectory: tempTrash)
+        } else {
+            self.trashHandler = ProjectFileSystem.coordinatedSystemTrashHandler
+        }
     }
 
     deinit {
@@ -343,7 +356,7 @@ final class SpaceDiskManager {
         let stdRoot = spaceDir.standardizedFileURL.path
         let targetURL = spaceDir.appendingPathComponent(relativePath, isDirectory: false).standardizedFileURL
         guard targetURL.path.hasPrefix(stdRoot + "/") else { return }
-        try? FileManager.default.removeItem(at: targetURL)
+        _ = try? trashHandler(targetURL)
     }
 
     /// Scans a materialized space directory on disk and detects any files added, edited,

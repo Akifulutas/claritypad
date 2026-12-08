@@ -37,6 +37,11 @@ struct ParsedDocument: Sendable {
 func searchMatchRanges(in string: String, term: String) -> [NSRange] {
     guard !term.isEmpty, !string.isEmpty else { return [] }
 
+    // Preserve explicit leading/trailing whitespace queries (e.g. indentation searches like "    let").
+    if term.first?.isWhitespace == true || term.last?.isWhitespace == true {
+        return literalCaseInsensitiveRanges(in: string, term: term)
+    }
+
     let tokens = flexibleSearchTokens(from: term)
     if tokens.isEmpty {
         // Pure-punctuation / whitespace query: literal case-insensitive fallback

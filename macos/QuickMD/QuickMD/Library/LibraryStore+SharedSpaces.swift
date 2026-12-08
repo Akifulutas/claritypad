@@ -1437,12 +1437,12 @@ extension LibraryStore {
             dirtyContents.removeValue(forKey: note.id)
             pendingContributorNoteIds.remove(note.id)
             if !note.isExternalFile && !note.needsSaveLocation {
-                try? FileManager.default.removeItem(at: noteFileURL(for: note))
+                _ = try? fileSystem.trashItem(at: noteFileURL(for: note))
             }
         }
         let dirURL = folderDirectoryURL(for: folder)
         if let leftovers = try? FileManager.default.contentsOfDirectory(atPath: dirURL.path), leftovers.isEmpty {
-            try? FileManager.default.removeItem(at: dirURL)
+            _ = try? fileSystem.trashItem(at: dirURL)
         }
 
         let wasActiveFolder = (index.activeFolderId == folderId)
@@ -2487,7 +2487,7 @@ extension LibraryStore {
         evictCache(for: noteId)
         dirtyContents.removeValue(forKey: noteId)
         if !note.isExternalFile && !note.needsSaveLocation {
-            try? FileManager.default.removeItem(at: noteFileURL(for: note))
+            _ = try? fileSystem.trashItem(at: noteFileURL(for: note))
         }
         index.notes.removeAll { $0.id == noteId }
         reindexNotes(inFolder: folderId)

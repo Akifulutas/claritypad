@@ -6885,6 +6885,17 @@ function runAllTests(htmlFilePath) {
       `stopAndWait=${JSON.stringify(matchSlices("stop and wait"))}, at=${JSON.stringify(matchSlices("at"))}`
     );
 
+    // Suite 26.18: Finder-First F0.4 shared NFC Unicode path normalization fixtures
+    const pathFixture = JSON.parse(
+      fs.readFileSync(path.join(repoDir, "tests", "fixtures", "shared-spaces", "frontmatter-and-paths.json"), "utf8")
+    );
+    const nfcCases = pathFixture.nfcPathCases || [];
+    const nfcOk = nfcCases.length >= 3 && nfcCases.every(c => sandbox.normalizeNFCPath(c.input) === c.expected);
+    test("Finder-First F0.4 NFC Unicode path normalization matches shared TR/DE fixtures",
+      nfcOk,
+      `cases=${nfcCases.length}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

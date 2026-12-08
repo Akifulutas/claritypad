@@ -270,6 +270,11 @@
 		C1A7000001000015 /* LibraryStore+SharedSpaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000015 /* LibraryStore+SharedSpaces.swift */; };
 		C1A7000002000015 /* LibraryStore+SharedSpaces.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = C1A7000000000015 /* LibraryStore+SharedSpaces.swift */; };
 		C1A7000002000016 /* ClarityPadUIFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000016 /* ClarityPadUIFlowTests.swift */; };
+		C1A7000001000017 /* ProjectFileSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000017 /* ProjectFileSystem.swift */; };
+		C1A7000002000017 /* ProjectFileSystem.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = C1A7000000000017 /* ProjectFileSystem.swift */; };
+		C1A7000001000018 /* SelfWriteLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000018 /* SelfWriteLedger.swift */; };
+		C1A7000002000018 /* SelfWriteLedger.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = C1A7000000000018 /* SelfWriteLedger.swift */; };
+		C1A7000002000019 /* ProjectFileSystemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000019 /* ProjectFileSystemTests.swift */; };
 		E1A7000001000001 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000001 /* PreviewViewController.swift */; };
 		E1A7000001000002 /* QuickLookMarkdownHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000002 /* QuickLookMarkdownHTML.swift */; };
 		E1A7000001000003 /* ClarityPadQuickLook.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E1A7000000000005 /* ClarityPadQuickLook.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -506,6 +511,9 @@
 		C1A7000000000014 /* LibraryStore+ImportExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryStore+ImportExport.swift"; sourceTree = "<group>"; };
 		C1A7000000000015 /* LibraryStore+SharedSpaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryStore+SharedSpaces.swift"; sourceTree = "<group>"; };
 		C1A7000000000016 /* ClarityPadUIFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClarityPadUIFlowTests.swift; sourceTree = "<group>"; };
+		C1A7000000000017 /* ProjectFileSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFileSystem.swift; sourceTree = "<group>"; };
+		C1A7000000000018 /* SelfWriteLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfWriteLedger.swift; sourceTree = "<group>"; };
+		C1A7000000000019 /* ProjectFileSystemTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFileSystemTests.swift; sourceTree = "<group>"; };
 		E1A7000000000001 /* PreviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewViewController.swift; sourceTree = "<group>"; };
 		E1A7000000000002 /* QuickLookMarkdownHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookMarkdownHTML.swift; sourceTree = "<group>"; };
 		E1A7000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -582,6 +590,7 @@
 			children = (
 				55A0000003000002 /* Fixtures */,
 				55A0000000000021 /* SharedSpacesTests.swift */,
+				C1A7000000000019 /* ProjectFileSystemTests.swift */,
 				C1A7000000000016 /* ClarityPadUIFlowTests.swift */,
 				C1A7000000000013 /* ClarityLocalizationTests.swift */,
 				C1A7000000000008 /* MarkdownPreprocessorTests.swift */,
@@ -717,6 +726,8 @@
 				C1A7000000000005 /* LaTeXExporter.swift */,
 				C1A7000000000004 /* MarkdownPreprocessor.swift */,
 				C1A7000000000003 /* LibraryStore.swift */,
+				C1A7000000000017 /* ProjectFileSystem.swift */,
+				C1A7000000000018 /* SelfWriteLedger.swift */,
 				C1A7000000000014 /* LibraryStore+ImportExport.swift */,
 				C1A7000000000015 /* LibraryStore+SharedSpaces.swift */,
 				C1A7000000000002 /* NoteTextUtilities.swift */,
@@ -1024,6 +1035,8 @@
 				C1A7000001000005 /* LaTeXExporter.swift in Sources */,
 				C1A7000001000004 /* MarkdownPreprocessor.swift in Sources */,
 				C1A7000001000003 /* LibraryStore.swift in Sources */,
+				C1A7000001000017 /* ProjectFileSystem.swift in Sources */,
+				C1A7000001000018 /* SelfWriteLedger.swift in Sources */,
 				C1A7000001000014 /* LibraryStore+ImportExport.swift in Sources */,
 				C1A7000001000015 /* LibraryStore+SharedSpaces.swift in Sources */,
 				C1A7000001000002 /* NoteTextUtilities.swift in Sources */,
@@ -1150,6 +1163,9 @@
 				55A0000002000006 /* SpaceSyncEngine.swift in Sources (Tests) */,
 				C1A7000002000013 /* ClarityLocalizationTests.swift in Sources */,
 				C1A7000002000016 /* ClarityPadUIFlowTests.swift in Sources */,
+				C1A7000002000019 /* ProjectFileSystemTests.swift in Sources */,
+				C1A7000002000017 /* ProjectFileSystem.swift in Sources (Tests) */,
+				C1A7000002000018 /* SelfWriteLedger.swift in Sources (Tests) */,
 				C1A7000002000012 /* ClarityLocalization.swift in Sources (Tests) */,
 				C1A7000002000008 /* MarkdownPreprocessorTests.swift in Sources */,
 				C1A7000002000007 /* LibraryStoreTests.swift in Sources */,

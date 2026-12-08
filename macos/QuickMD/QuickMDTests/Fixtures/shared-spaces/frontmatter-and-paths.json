@@ -103,5 +103,19 @@
     { "path": "note.md.swp", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
     { "path": "~temp.md", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null },
     { "path": "exam.pdf", "expectedValidNote": false, "expectedDir": null, "expectedBasename": null }
+  ],
+  "nfcPathCases": [
+    {
+      "input": "C\u0327al\u0131s\u0327ma Notlar\u0131.md",
+      "expected": "Çalışma Notları.md"
+    },
+    {
+      "input": "I\u0307stanbul/Gro\u0308\u00dfe.md",
+      "expected": "İstanbul/Größe.md"
+    },
+    {
+      "input": "./u\u0308bung\\o\u0308zet.md",
+      "expected": "übung/özet.md"
+    }
   ]
 }

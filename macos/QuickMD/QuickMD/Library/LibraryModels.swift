@@ -355,12 +355,38 @@ struct LibraryUndoAction: Equatable, Sendable {
         case clearNote
     }
 
+    struct TrashedItem: Equatable, Sendable {
+        let noteId: String?
+        let originalURL: URL
+        let trashedURL: URL?
+        let fallbackContent: String?
+    }
+
     let id: UUID
     let kind: Kind
     let message: String
     let indexSnapshot: LibraryWorkspaceIndex
     let savedContents: [String: String]
+    let trashedItems: [TrashedItem]
     let expiresAt: Date
+
+    init(
+        id: UUID,
+        kind: Kind,
+        message: String,
+        indexSnapshot: LibraryWorkspaceIndex,
+        savedContents: [String: String],
+        trashedItems: [TrashedItem] = [],
+        expiresAt: Date
+    ) {
+        self.id = id
+        self.kind = kind
+        self.message = message
+        self.indexSnapshot = indexSnapshot
+        self.savedContents = savedContents
+        self.trashedItems = trashedItems
+        self.expiresAt = expiresAt
+    }
 }
 
 /// Progress snapshot reported during concurrent bulk `.md` / folder import.
