@@ -609,6 +609,23 @@ struct LibraryWorkspaceView: View {
                                     _ = DocumentClipboard.write(plain: rootURL.path, rtf: nil)
                                     showToast(l10n[.folderPathCopied])
                                 }
+                            },
+                            onCreateNoteInSubfolder: { folderId, subdir in
+                                createNewNote(in: folderId, subfolderRelativePath: subdir)
+                            },
+                            onCreateSubfolder: { folderId, parentSubdir, folderName in
+                                _ = store.createSubfolder(
+                                    named: folderName,
+                                    inFolderId: folderId,
+                                    parentRelativePath: parentSubdir
+                                )
+                            },
+                            onMoveNoteToSubfolder: { noteId, targetFolderId, subdir in
+                                _ = store.moveNoteToLinkedDestination(
+                                    noteId,
+                                    toFolder: targetFolderId,
+                                    subfolderRelativePath: subdir
+                                )
                             }
                         )
                         .frame(width: sidebarColumnWidth)
@@ -872,8 +889,16 @@ struct LibraryWorkspaceView: View {
         activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
     }
 
-    private func createNewNote(in folderId: String? = nil) {
-        _ = store.createNote(in: folderId, content: "", promptForSaveOnLeave: true)
+    private func createNewNote(in folderId: String? = nil, subfolderRelativePath: String? = nil) {
+        let targetFolderId = folderId ?? store.activeFolder?.id
+        if let subdir = subfolderRelativePath,
+           let targetFolderId,
+           let folder = store.index.folders.first(where: { $0.id == targetFolderId }),
+           folder.isLinkedFinderProject {
+            _ = store.createLinkedNote(inFolderId: targetFolderId, subfolderRelativePath: subdir, select: true)
+        } else {
+            _ = store.createNote(in: folderId, content: "", promptForSaveOnLeave: true)
+        }
         store.setEditorLayout(.split)
         DispatchQueue.main.async {
             editorHolder.controller.focus()

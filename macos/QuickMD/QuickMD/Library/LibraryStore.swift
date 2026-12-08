@@ -126,6 +126,7 @@ final class LibraryStore: ObservableObject {
     var importCancelled = false
     var selectionSequence: Int = 0
     private var resolvingDraftNoteIds = Set<String>()
+    var untitledAutoRenameCandidateIds = Set<String>()
 
     let spaceSyncEngine: SpaceSyncEngine
     let fileSystem: ProjectFileSystem
@@ -1048,9 +1049,8 @@ final class LibraryStore: ObservableObject {
     }
 
     func writeExternalNoteContent(_ content: String, for note: LibraryNote, to targetURL: URL) throws {
-        guard let data = content.data(using: .utf8) else { return }
         try withSecurityScopedAccess(to: note, urlOverride: targetURL) { scopedURL in
-            try data.write(to: scopedURL, options: [])
+            try fileSystem.writeStringAtomic(content, to: scopedURL)
         }
     }
 
@@ -1225,6 +1225,11 @@ final class LibraryStore: ObservableObject {
 
     func selectFolder(_ folderId: String) {
         guard index.folders.contains(where: { $0.id == folderId }) else { return }
+        if let currentNoteId = index.activeNoteId,
+           let currentFolderId = index.notes.first(where: { $0.id == currentNoteId })?.folderId,
+           currentFolderId != folderId {
+            deriveLinkedUntitledFilenameIfNeeded(for: currentNoteId)
+        }
         let previousFolderId = index.activeFolderId
         if previousFolderId != folderId {
             isShowingChangeHighlights = false
@@ -1421,6 +1426,17 @@ final class LibraryStore: ObservableObject {
             targetFolder = createFolder(name: Self.defaultProtectedFolderName, select: false)
         }
 
+        if targetFolder.isLinkedFinderProject,
+           let created = createLinkedNote(
+               inFolderId: targetFolder.id,
+               subfolderRelativePath: "",
+               title: title,
+               content: content,
+               select: select
+           ) {
+            return created
+        }
+
         let now = Date()
         let normalizedContent = MarkdownDocument.normalizeLineEndings(content)
         let explicitTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1509,6 +1525,7 @@ final class LibraryStore: ObservableObject {
         }
         if let previousId = index.activeNoteId, previousId != noteId {
             resolveDraftSaveLocationIfNeeded(for: previousId, removeIfEmpty: true)
+            deriveLinkedUntitledFilenameIfNeeded(for: previousId)
         }
         guard let note = index.notes.first(where: { $0.id == noteId }) else { return }
         if index.activeNoteId == noteId && (!dirtyContents.keys.contains(noteId) || activeContent == dirtyContents[noteId]) {
@@ -1614,7 +1631,25 @@ final class LibraryStore: ObservableObject {
             bodyPart = ""
         }
 
-        if !index.notes[idx].isExternalFile && !index.notes[idx].needsSaveLocation {
+        if folder.isLinkedFinderProject {
+            let oldURL = noteFileURL(for: index.notes[idx])
+            if let rootURL = linkedProjectRootURL(for: folder) {
+                let scoped = rootURL.startAccessingSecurityScopedResource()
+                defer { if scoped { rootURL.stopAccessingSecurityScopedResource() } }
+                if let renamedURL = try? fileSystem.renameItem(at: oldURL, toPreferredBaseName: trimmed, preservingExtension: true) {
+                    let stdNewPath = NoteTextUtilities.normalizeAbsoluteNFCPath(renamedURL.standardizedFileURL.path)
+                    let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+                    let prefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+                    let relPath = stdNewPath.hasPrefix(prefix)
+                        ? String(stdNewPath.dropFirst(prefix.count))
+                        : NoteTextUtilities.normalizeNFCSegment(renamedURL.lastPathComponent)
+                    index.notes[idx].externalFilePath = stdNewPath
+                    index.notes[idx].relativePath = relPath
+                    index.notes[idx].sourceFileName = NoteTextUtilities.normalizeNFCSegment(renamedURL.lastPathComponent)
+                }
+            }
+            untitledAutoRenameCandidateIds.remove(noteId)
+        } else if !index.notes[idx].isExternalFile && !index.notes[idx].needsSaveLocation {
             let oldURL = noteFileURL(for: index.notes[idx])
             let ext = oldURL.pathExtension.isEmpty ? "md" : oldURL.pathExtension
             let newRelPath = uniqueRelativePath(in: folder, title: trimmed, preferredExtension: ext, excludingNoteId: noteId)
@@ -1713,6 +1748,9 @@ final class LibraryStore: ObservableObject {
             let draftIds = index.notes.filter(\.needsSaveLocation).map(\.id)
             for draftId in draftIds {
                 resolveDraftSaveLocationIfNeeded(for: draftId, removeIfEmpty: false)
+            }
+            for candidateId in Array(untitledAutoRenameCandidateIds) {
+                deriveLinkedUntitledFilenameIfNeeded(for: candidateId)
             }
         }
         let pendingIds = Array(dirtyContents.keys)
@@ -2037,6 +2075,10 @@ final class LibraryStore: ObservableObject {
             return false
         }
         let sourceFolderId = index.notes[noteIdx].folderId
+        let sourceIsLinked = index.folders.first(where: { $0.id == sourceFolderId })?.isLinkedFinderProject == true
+        if sourceIsLinked || targetFolder.isLinkedFinderProject {
+            return moveNoteToLinkedDestination(noteId, toFolder: targetFolderId, subfolderRelativePath: "")
+        }
         if sourceFolderId == targetFolderId {
             if let targetIndex {
                 return reorderNoteInFolder(noteId, toIndex: targetIndex)
@@ -2098,18 +2140,24 @@ final class LibraryStore: ObservableObject {
         flushPendingSaves()
 
         let savedText = contentForNote(id: noteId)
-        let undoMessage = note.isExternalFile
-            ? "Removed \u{201C}\(note.title)\u{201D} from library."
-            : "Note \u{201C}\(note.title)\u{201D} deleted."
         let sourceFolderId = note.folderId
+        let isInLinkedProject = index.folders.first(where: { $0.id == sourceFolderId })?.isLinkedFinderProject == true
+        let shouldMoveToTrash = (isInLinkedProject || !note.isExternalFile) && !note.needsSaveLocation
+        let undoMessage = shouldMoveToTrash
+            ? "Note \u{201C}\(note.title)\u{201D} deleted."
+            : "Removed \u{201C}\(note.title)\u{201D} from library."
         let deletedOrder = note.order
         let wasActive = index.activeNoteId == noteId
 
         evictCache(for: noteId)
         dirtyContents.removeValue(forKey: noteId)
+        untitledAutoRenameCandidateIds.remove(noteId)
         var trashedItems: [LibraryUndoAction.TrashedItem] = []
-        if !note.isExternalFile && !note.needsSaveLocation {
+        if shouldMoveToTrash {
             let targetURL = noteFileURL(for: note)
+            let parentScopedURL = index.folders.first(where: { $0.id == sourceFolderId }).flatMap { linkedProjectRootURL(for: $0) }
+            let didStartParent = parentScopedURL?.startAccessingSecurityScopedResource() ?? false
+            defer { if didStartParent { parentScopedURL?.stopAccessingSecurityScopedResource() } }
             if let res = try? fileSystem.trashItem(at: targetURL) {
                 trashedItems.append(
                     LibraryUndoAction.TrashedItem(
@@ -2234,7 +2282,7 @@ final class LibraryStore: ObservableObject {
         flushPendingSaves()
 
         let restored = Self.normalizeWorkspace(undo.indexSnapshot)
-        for folder in restored.folders {
+        for folder in restored.folders where !folder.isLinkedFinderProject {
             ensureDirectory(for: folder)
         }
         let trashedByNoteId = Dictionary(
@@ -2249,16 +2297,16 @@ final class LibraryStore: ObservableObject {
                 }
                 if note.needsSaveLocation {
                     dirtyContents[noteId] = text
-                } else if note.isExternalFile {
-                    if undo.kind == .clearNote {
-                        try? writeExternalNoteContent(text, for: note, to: noteFileURL(for: note))
-                    }
                 } else if let trashed = trashedByNoteId[noteId] {
                     try? fileSystem.restoreFromTrash(
                         trashedURL: trashed.trashedURL,
                         to: trashed.originalURL,
                         fallbackContent: trashed.fallbackContent ?? text
                     )
+                } else if note.isExternalFile {
+                    if undo.kind == .clearNote {
+                        try? writeExternalNoteContent(text, for: note, to: noteFileURL(for: note))
+                    }
                 } else {
                     try? writeNoteContentAtomically(text, to: noteFileURL(for: note))
                 }

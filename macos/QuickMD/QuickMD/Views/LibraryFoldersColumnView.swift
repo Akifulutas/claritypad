@@ -90,6 +90,15 @@ struct LibraryFoldersColumnView: View {
     var onLocateLinkedProject: ((String) -> Void)? = nil
     var onShowLinkedProjectInFinder: ((String) -> Void)? = nil
     var onCopyLinkedProjectPath: ((String) -> Void)? = nil
+    var onCreateNoteInSubfolder: ((String, String) -> Void)? = nil
+    var onCreateSubfolder: ((String, String, String) -> Void)? = nil
+    var onMoveNoteToSubfolder: ((String, String, String) -> Void)? = nil
+
+    private struct SubfolderPromptTarget: Identifiable, Equatable {
+        let folderId: String
+        let parentRelativePath: String
+        var id: String { "\(folderId)::\(parentRelativePath)" }
+    }
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var renamingFolderId: String?
@@ -98,6 +107,8 @@ struct LibraryFoldersColumnView: View {
     @State private var renameNoteDraft: String = ""
     @State private var collapsedFolderIds: Set<String> = []
     @State private var collapsedSubfolderPaths: Set<String> = []
+    @State private var subfolderPromptTarget: SubfolderPromptTarget?
+    @State private var newSubfolderNameDraft: String = ""
     @FocusState private var isSearchFocused: Bool
 
     private var visibleProjects: [LibraryFolder] {
@@ -232,6 +243,29 @@ struct LibraryFoldersColumnView: View {
                 .frame(width: 1)
                 .ignoresSafeArea(.container, edges: .top)
         }
+        .alert(
+            l10n[.newSubfolder],
+            isPresented: Binding(
+                get: { subfolderPromptTarget != nil },
+                set: { if !$0 { subfolderPromptTarget = nil } }
+            ),
+            presenting: subfolderPromptTarget
+        ) { target in
+            TextField(l10n[.newFolderNamePlaceholder], text: $newSubfolderNameDraft)
+            Button(l10n[.create]) {
+                let trimmed = newSubfolderNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    if !target.parentRelativePath.isEmpty {
+                        collapsedSubfolderPaths.remove("\(target.folderId)::\(target.parentRelativePath)")
+                    }
+                    onCreateSubfolder?(target.folderId, target.parentRelativePath, trimmed)
+                }
+                subfolderPromptTarget = nil
+            }
+            Button(l10n[.cancel], role: .cancel) {
+                subfolderPromptTarget = nil
+            }
+        }
         .accessibilityIdentifier("library-folders-column")
     }
 
@@ -280,7 +314,16 @@ struct LibraryFoldersColumnView: View {
                         onCopyNoteForAI: onCopyNoteForAI,
                         onSendCopyMarkdown: onSendCopyMarkdown,
                         onSendCopyPDF: onSendCopyPDF,
-                        onCompareConflict: onCompareConflict
+                        onCompareConflict: onCompareConflict,
+                        onCreateNoteInSubfolder: onCreateNoteInSubfolder,
+                        onRequestNewSubfolder: onCreateSubfolder == nil ? nil : { fid, parentPath in
+                            newSubfolderNameDraft = ""
+                            subfolderPromptTarget = SubfolderPromptTarget(
+                                folderId: fid,
+                                parentRelativePath: parentPath
+                            )
+                        },
+                        onMoveNoteToSubfolder: onMoveNoteToSubfolder
                     )
                 } else {
                     ForEach(notes) { note in
@@ -410,12 +453,20 @@ struct LibraryFoldersColumnView: View {
                 collapsedFolderIds.remove(folder.id)
                 onMoveNoteToFolder(noteId, folder.id)
             },
-            onCreateNote: folder.isLinkedFinderProject ? nil : onCreateNoteInFolder.map { cb in
+            onCreateNote: (folder.isLinkedFinderProject && isMissing) ? nil : onCreateNoteInFolder.map { cb in
                 {
                     collapsedFolderIds.remove(folder.id)
                     cb(folder.id)
                 }
             },
+            onCreateSubfolder: (folder.isLinkedFinderProject && !isMissing && onCreateSubfolder != nil) ? {
+                collapsedFolderIds.remove(folder.id)
+                newSubfolderNameDraft = ""
+                subfolderPromptTarget = SubfolderPromptTarget(
+                    folderId: folder.id,
+                    parentRelativePath: ""
+                )
+            } : nil,
             onShareAsSpace: folder.isLinkedFinderProject ? nil : onShareFolderAsSpace.map { cb in { cb(folder.id) } },
             onManageSpace: onManageSpace.map { cb in { cb(folder.id) } },
             onReviewSuggestions: onReviewSuggestions.map { cb in { cb(folder.id) } },
@@ -528,6 +579,9 @@ private struct LinkedProjectSubtreeView: View {
     let onSendCopyMarkdown: ((LibraryNote) -> Void)?
     let onSendCopyPDF: ((LibraryNote) -> Void)?
     let onCompareConflict: ((LibraryNote) -> Void)?
+    var onCreateNoteInSubfolder: ((String, String) -> Void)? = nil
+    var onRequestNewSubfolder: ((String, String) -> Void)? = nil
+    var onMoveNoteToSubfolder: ((String, String, String) -> Void)? = nil
 
     private var directNotes: [LibraryNote] {
         notes.filter { Self.parentDirectory(of: $0.relativePath) == parentRelativePath }
@@ -567,32 +621,40 @@ private struct LinkedProjectSubtreeView: View {
         ForEach(directChildSubdirs, id: \.self) { subdir in
             let expanded = isSubdirExpanded(subdir)
             let name = NoteTextUtilities.normalizeNFCSegment((subdir as NSString).lastPathComponent)
-            Button {
-                withAnimation(.easeOut(duration: 0.14)) {
-                    let key = toggleKey(for: subdir)
-                    if collapsedSubfolderPaths.contains(key) {
-                        collapsedSubfolderPaths.remove(key)
-                    } else {
-                        collapsedSubfolderPaths.insert(key)
+            LinkedSubfolderRowView(
+                name: name,
+                indentLeading: CGFloat(24 + depth * 14),
+                isExpanded: expanded,
+                palette: palette,
+                onToggleExpand: {
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        let key = toggleKey(for: subdir)
+                        if collapsedSubfolderPaths.contains(key) {
+                            collapsedSubfolderPaths.remove(key)
+                        } else {
+                            collapsedSubfolderPaths.insert(key)
+                        }
+                    }
+                },
+                onDropNoteId: onMoveNoteToSubfolder.map { cb in
+                    { noteId in
+                        collapsedSubfolderPaths.remove(toggleKey(for: subdir))
+                        cb(noteId, folder.id, subdir)
+                    }
+                },
+                onNewNote: onCreateNoteInSubfolder.map { cb in
+                    {
+                        collapsedSubfolderPaths.remove(toggleKey(for: subdir))
+                        cb(folder.id, subdir)
+                    }
+                },
+                onNewFolder: onRequestNewSubfolder.map { cb in
+                    {
+                        collapsedSubfolderPaths.remove(toggleKey(for: subdir))
+                        cb(folder.id, subdir)
                     }
                 }
-            } label: {
-                HStack(spacing: 7) {
-                    ProjectFolderOutlineIcon(isOpen: expanded, color: palette.textSecondary)
-                        .frame(width: 16)
-                    Text(name)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 4)
-                }
-                .padding(.leading, CGFloat(24 + depth * 14))
-                .padding(.trailing, 10)
-                .padding(.vertical, 5)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            )
 
             if expanded {
                 LinkedProjectSubtreeView(
@@ -619,7 +681,10 @@ private struct LinkedProjectSubtreeView: View {
                     onCopyNoteForAI: onCopyNoteForAI,
                     onSendCopyMarkdown: onSendCopyMarkdown,
                     onSendCopyPDF: onSendCopyPDF,
-                    onCompareConflict: onCompareConflict
+                    onCompareConflict: onCompareConflict,
+                    onCreateNoteInSubfolder: onCreateNoteInSubfolder,
+                    onRequestNewSubfolder: onRequestNewSubfolder,
+                    onMoveNoteToSubfolder: onMoveNoteToSubfolder
                 )
             }
         }
@@ -693,6 +758,10 @@ private struct TreeNoteRowView: View {
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
     @FocusState private var isRenameFocused: Bool
+
+    private var isInLinkedFinderProject: Bool {
+        folders.first(where: { $0.id == note.folderId })?.isLinkedFinderProject == true
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -785,7 +854,11 @@ private struct TreeNoteRowView: View {
             Button(l10n[.revealInFinder], action: onRevealInFinder)
 
             Divider()
-            Button(note.isExternalFile ? l10n[.unlinkFromLibrary] : l10n[.deleteNote], role: .destructive, action: onDelete)
+            Button(
+                (note.isExternalFile && !isInLinkedFinderProject) ? l10n[.unlinkFromLibrary] : l10n[.deleteNote],
+                role: .destructive,
+                action: onDelete
+            )
         }
         .accessibilityIdentifier("tree-note-row-\(note.id)")
     }
@@ -862,6 +935,7 @@ private struct FolderRowView: View {
     let onDelete: () -> Void
     let onDropNoteId: (String) -> Void
     let onCreateNote: (() -> Void)?
+    var onCreateSubfolder: (() -> Void)? = nil
     let onShareAsSpace: (() -> Void)?
     let onManageSpace: (() -> Void)?
     let onReviewSuggestions: (() -> Void)?
@@ -1077,6 +1151,15 @@ private struct FolderRowView: View {
             }
         } else {
             if folder.isLinkedFinderProject {
+                if !isMissing {
+                    if let onCreateNote {
+                        Button(l10n[.newNote], action: onCreateNote)
+                    }
+                    if let onCreateSubfolder {
+                        Button(l10n[.newSubfolder], action: onCreateSubfolder)
+                    }
+                    Divider()
+                }
                 if isMissing, let onLocateMissing {
                     Button(l10n[.locateFolder], action: onLocateMissing)
                     Divider()
@@ -1184,6 +1267,21 @@ private struct FolderRowView: View {
                 }
             } else {
                 if folder.isLinkedFinderProject {
+                    if !isMissing {
+                        if let onCreateNote {
+                            popoverMenuRow(l10n[.newNote], systemImage: "square.and.pencil") {
+                                showActionMenuPopover = false
+                                onCreateNote()
+                            }
+                        }
+                        if let onCreateSubfolder {
+                            popoverMenuRow(l10n[.newSubfolder], systemImage: "folder.badge.plus") {
+                                showActionMenuPopover = false
+                                onCreateSubfolder()
+                            }
+                        }
+                        Divider().overlay(palette.border)
+                    }
                     if isMissing, let onLocateMissing {
                         popoverMenuRow(l10n[.locateFolder], systemImage: "folder.badge.questionmark") {
                             showActionMenuPopover = false
@@ -1303,6 +1401,75 @@ private struct FolderMoveDropDelegate: DropDelegate {
             }
         }
         return true
+    }
+}
+
+private struct LinkedSubfolderRowView: View {
+    let name: String
+    let indentLeading: CGFloat
+    let isExpanded: Bool
+    let palette: ClarityGlassPalette
+    let onToggleExpand: () -> Void
+    var onDropNoteId: ((String) -> Void)? = nil
+    var onNewNote: (() -> Void)? = nil
+    var onNewFolder: (() -> Void)? = nil
+
+    @ObservedObject private var l10n = ClarityL10n.shared
+    @State private var isHovered = false
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        Button(action: onToggleExpand) {
+            HStack(spacing: 7) {
+                ProjectFolderOutlineIcon(isOpen: isExpanded, color: palette.textSecondary)
+                    .frame(width: 16)
+                Text(name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+            }
+            .padding(.leading, indentLeading)
+            .padding(.trailing, 10)
+            .padding(.vertical, 5)
+            .background(
+                isHovered ? palette.glassSurface.opacity(0.55) : .clear,
+                in: .rect(cornerRadius: 8, style: .continuous)
+            )
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(palette.accent, lineWidth: 1.5)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .contextMenu {
+            if let onNewNote {
+                Button(l10n[.newNote], action: onNewNote)
+            }
+            if let onNewFolder {
+                Button(l10n[.newSubfolder], action: onNewFolder)
+            }
+        }
+        .onDrop(
+            of: [.plainText, .text],
+            delegate: FolderMoveDropDelegate(
+                isDropTargeted: $isDropTargeted,
+                onDropNoteId: { noteId in
+                    isDropTargeted = false
+                    isHovered = false
+                    onDropNoteId?(noteId)
+                    DispatchQueue.main.async {
+                        isDropTargeted = false
+                        isHovered = false
+                    }
+                }
+            )
+        )
     }
 }
 

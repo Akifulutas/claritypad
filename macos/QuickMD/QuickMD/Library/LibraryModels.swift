@@ -158,6 +158,10 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
     var needsSaveLocation: Bool
     /// Optional Shared Space remote sync metadata (nil for normal local-only notes).
     var remote: SharedNoteRemote?
+    /// Partner note ID for external-edit local conflicts inside linked Finder projects (`F2.5`).
+    var localConflictPartnerNoteId: String?
+    /// True when this file is the preserved `(<Title> (my version, YYYY-MM-DD).md)` conflict sibling.
+    var localIsConflictCopy: Bool
 
     var isExternalFile: Bool {
         externalFilePath != nil || externalBookmarkData != nil
@@ -165,8 +169,8 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
 
     var isSharedNote: Bool { remote != nil }
     var remoteSubdirectory: String? { remote?.subdirectory }
-    var isConflictNote: Bool { remote?.conflictPartnerNoteId != nil }
-    var isConflictLocalCopy: Bool { remote?.isConflictLocalCopy == true }
+    var isConflictNote: Bool { remote?.conflictPartnerNoteId != nil || localConflictPartnerNoteId != nil }
+    var isConflictLocalCopy: Bool { remote?.isConflictLocalCopy == true || localIsConflictCopy }
 
     var lastSeenBlobSha: String? {
         get { remote?.lastSeenBlobSha }
@@ -255,7 +259,9 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         externalFilePath: String? = nil,
         externalBookmarkData: Data? = nil,
         needsSaveLocation: Bool = false,
-        remote: SharedNoteRemote? = nil
+        remote: SharedNoteRemote? = nil,
+        localConflictPartnerNoteId: String? = nil,
+        localIsConflictCopy: Bool = false
     ) {
         self.id = id
         self.folderId = folderId
@@ -275,6 +281,8 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         self.externalBookmarkData = externalBookmarkData
         self.needsSaveLocation = needsSaveLocation
         self.remote = remote
+        self.localConflictPartnerNoteId = localConflictPartnerNoteId
+        self.localIsConflictCopy = localIsConflictCopy
     }
 
     init(from decoder: Decoder) throws {
@@ -297,6 +305,8 @@ struct LibraryNote: Identifiable, Codable, Equatable, Sendable {
         externalBookmarkData = try c.decodeIfPresent(Data.self, forKey: .externalBookmarkData)
         needsSaveLocation = try c.decodeIfPresent(Bool.self, forKey: .needsSaveLocation) ?? false
         remote = try c.decodeIfPresent(SharedNoteRemote.self, forKey: .remote)
+        localConflictPartnerNoteId = try c.decodeIfPresent(String.self, forKey: .localConflictPartnerNoteId)
+        localIsConflictCopy = try c.decodeIfPresent(Bool.self, forKey: .localIsConflictCopy) ?? false
     }
 }
 

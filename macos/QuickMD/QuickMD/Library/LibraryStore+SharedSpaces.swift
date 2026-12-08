@@ -329,8 +329,11 @@ extension LibraryStore {
     }
 
     func conflictPair(forNoteId noteId: String) -> SpaceConflictPair? {
-        guard let note = index.notes.first(where: { $0.id == noteId }),
-              let partnerId = note.remote?.conflictPartnerNoteId,
+        guard let note = index.notes.first(where: { $0.id == noteId }) else {
+            return nil
+        }
+        let partnerId = note.remote?.conflictPartnerNoteId ?? note.localConflictPartnerNoteId
+        guard let partnerId,
               let partner = index.notes.first(where: { $0.id == partnerId }) else {
             return nil
         }
@@ -341,7 +344,7 @@ extension LibraryStore {
             folderId: remoteNote.folderId,
             remoteNoteId: remoteNote.id,
             localCopyNoteId: localCopyNote.id,
-            remotePath: remoteNote.remote?.path ?? localCopyNote.remote?.path ?? "",
+            remotePath: remoteNote.remote?.path ?? remoteNote.relativePath,
             title: remoteNote.title,
             remoteContent: contentForNote(id: remoteNote.id),
             localContent: contentForNote(id: localCopyNote.id),
@@ -1627,6 +1630,7 @@ extension LibraryStore {
         case .keepTheirs:
             if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
                 index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+                index.notes[remoteIdx].localConflictPartnerNoteId = nil
             }
             removeNoteSilently(id: pair.localCopyNoteId)
             selectNote(pair.remoteNoteId)
@@ -1640,6 +1644,7 @@ extension LibraryStore {
             replaceNoteContentThroughStore(noteId: pair.remoteNoteId, newContent: pair.localContent)
             if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
                 index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+                index.notes[remoteIdx].localConflictPartnerNoteId = nil
             }
             removeNoteSilently(id: pair.localCopyNoteId)
             selectNote(pair.remoteNoteId)
@@ -1651,11 +1656,14 @@ extension LibraryStore {
         case .keepBoth:
             if let remoteIdx = index.notes.firstIndex(where: { $0.id == pair.remoteNoteId }) {
                 index.notes[remoteIdx].remote?.conflictPartnerNoteId = nil
+                index.notes[remoteIdx].localConflictPartnerNoteId = nil
             }
             if let localIdx = index.notes.firstIndex(where: { $0.id == pair.localCopyNoteId }) {
                 index.notes[localIdx].remote?.conflictPartnerNoteId = nil
                 index.notes[localIdx].remote?.isConflictLocalCopy = false
                 index.notes[localIdx].remote?.baseBlobSha = nil
+                index.notes[localIdx].localConflictPartnerNoteId = nil
+                index.notes[localIdx].localIsConflictCopy = false
             }
             saveIndexAtomically()
             if sharedSpace(forFolderId: pair.folderId)?.role.canEditDirectly == true {
@@ -2483,10 +2491,11 @@ extension LibraryStore {
     private func removeNoteSilently(id noteId: String) {
         guard let note = index.notes.first(where: { $0.id == noteId }) else { return }
         let folderId = note.folderId
+        let isInLinkedProject = index.folders.first(where: { $0.id == folderId })?.isLinkedFinderProject == true
         let wasActive = (index.activeNoteId == noteId)
         evictCache(for: noteId)
         dirtyContents.removeValue(forKey: noteId)
-        if !note.isExternalFile && !note.needsSaveLocation {
+        if (isInLinkedProject || !note.isExternalFile) && !note.needsSaveLocation {
             _ = try? fileSystem.trashItem(at: noteFileURL(for: note))
         }
         index.notes.removeAll { $0.id == noteId }

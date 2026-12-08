@@ -4,6 +4,306 @@ import Foundation
 
 extension LibraryStore {
 
+    func createLinkedNote(
+        inFolderId folderId: String,
+        subfolderRelativePath: String = "",
+        title: String? = nil,
+        content: String = "",
+        select: Bool = true
+    ) -> LibraryNote? {
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              index.folders[folderIdx].isLinkedFinderProject,
+              let rootURL = linkedProjectRootURL(for: index.folders[folderIdx]) else {
+            return nil
+        }
+        if select {
+            if let previousId = index.activeNoteId {
+                resolveDraftSaveLocationIfNeeded(for: previousId, removeIfEmpty: true)
+                deriveLinkedUntitledFilenameIfNeeded(for: previousId)
+            }
+            flushPendingSaves()
+        }
+
+        let cleanSubdir = NoteTextUtilities.normalizeNFCPath(subfolderRelativePath)
+        let targetDir = cleanSubdir.isEmpty
+            ? rootURL
+            : rootURL.appendingPathComponent(cleanSubdir, isDirectory: true)
+        let normalizedContent = MarkdownDocument.normalizeLineEndings(content)
+        let explicitTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isUntitledCreation = (explicitTitle == nil || explicitTitle?.isEmpty == true)
+        let baseName = explicitTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
+
+        let scoped = rootURL.startAccessingSecurityScopedResource()
+        defer { if scoped { rootURL.stopAccessingSecurityScopedResource() } }
+
+        let createdURL: URL
+        do {
+            createdURL = try fileSystem.createUniqueFile(
+                in: targetDir,
+                preferredBaseName: baseName,
+                fileExtension: "md",
+                initialContent: normalizedContent
+            )
+        } catch {
+            saveState = .error("Could not create note: \(error.localizedDescription)")
+            return nil
+        }
+
+        let stdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(createdURL.standardizedFileURL.path)
+        let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+        let rootPrefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+        let relPath = stdPath.hasPrefix(rootPrefix)
+            ? String(stdPath.dropFirst(rootPrefix.count))
+            : NoteTextUtilities.normalizeNFCSegment(createdURL.lastPathComponent)
+
+        let derivedHeading = NoteTextUtilities.extractFirstHeadingTitle(normalizedContent)
+        let stem = NoteTextUtilities.normalizeNFCSegment(createdURL.deletingPathExtension().lastPathComponent)
+        let displayTitle = explicitTitle.flatMap { $0.isEmpty ? nil : $0 }
+            ?? derivedHeading
+            ?? (stem.isEmpty ? "Untitled" : stem)
+
+        let now = Date()
+        let note = LibraryNote(
+            id: NoteTextUtilities.generateID(prefix: "nte"),
+            folderId: folderId,
+            relativePath: relPath,
+            title: displayTitle,
+            titleManual: !isUntitledCreation,
+            kind: isUntitledCreation ? .textNote : .markdownFile,
+            sourceFileName: NoteTextUtilities.normalizeNFCSegment(createdURL.lastPathComponent),
+            order: index.notes.filter { $0.folderId == folderId }.count,
+            createdAt: now,
+            updatedAt: now,
+            byteSize: normalizedContent.utf8.count,
+            contentHash: NoteTextUtilities.contentHash(normalizedContent),
+            snippet: NoteTextUtilities.extractSnippetFromContent(normalizedContent, displayedTitle: displayTitle),
+            searchText: NoteTextUtilities.buildSearchText(title: displayTitle, content: normalizedContent),
+            externalFilePath: stdPath,
+            externalBookmarkData: nil,
+            needsSaveLocation: false,
+            remote: nil
+        )
+
+        if isUntitledCreation {
+            untitledAutoRenameCandidateIds.insert(note.id)
+        }
+        cacheContent(normalizedContent, for: note.id)
+        index.notes.append(note)
+        reapplyProjectSortOrder(for: folderId)
+
+        if select || activeNote == nil {
+            selectionSequence += 1
+            if select {
+                index.ui.editorLayout = .readerOnly
+                index.activeFolderId = folderId
+            } else if index.activeFolderId == nil {
+                index.activeFolderId = folderId
+            }
+            index.activeNoteId = note.id
+            activeContent = normalizedContent
+            saveState = .saved
+        } else if index.activeFolderId == nil {
+            index.activeFolderId = folderId
+        }
+
+        saveIndexAtomically()
+        return index.notes.first(where: { $0.id == note.id }) ?? note
+    }
+
+    /// Derives the filename from the note's first Markdown heading ONCE on first leave if the file is still `Untitled*.md` (`F2.1`).
+    func deriveLinkedUntitledFilenameIfNeeded(for noteId: String) {
+        guard untitledAutoRenameCandidateIds.contains(noteId) else { return }
+        untitledAutoRenameCandidateIds.remove(noteId)
+        flushPendingSaves()
+
+        guard let idx = index.notes.firstIndex(where: { $0.id == noteId }),
+              let folder = index.folders.first(where: { $0.id == index.notes[idx].folderId }),
+              folder.isLinkedFinderProject,
+              let rootURL = linkedProjectRootURL(for: folder) else {
+            return
+        }
+
+        let currentURL = noteFileURL(for: index.notes[idx])
+        let currentStem = currentURL.deletingPathExtension().lastPathComponent
+        guard currentStem == "Untitled" || currentStem.hasPrefix("Untitled ") else { return }
+
+        let currentText = contentForNote(id: noteId)
+        guard let heading = NoteTextUtilities.extractFirstHeadingTitle(currentText) else { return }
+        let cleanHeading = NoteTextUtilities.sanitizeFileNameComponent(heading, fallback: "")
+        guard !cleanHeading.isEmpty, cleanHeading.lowercased() != "untitled" else { return }
+
+        let scoped = rootURL.startAccessingSecurityScopedResource()
+        defer { if scoped { rootURL.stopAccessingSecurityScopedResource() } }
+
+        guard let renamedURL = try? fileSystem.renameItem(at: currentURL, toPreferredBaseName: cleanHeading, preservingExtension: true) else {
+            return
+        }
+        let stdNewPath = NoteTextUtilities.normalizeAbsoluteNFCPath(renamedURL.standardizedFileURL.path)
+        let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+        let rootPrefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+        let relPath = stdNewPath.hasPrefix(rootPrefix)
+            ? String(stdNewPath.dropFirst(rootPrefix.count))
+            : NoteTextUtilities.normalizeNFCSegment(renamedURL.lastPathComponent)
+
+        index.notes[idx].externalFilePath = stdNewPath
+        index.notes[idx].relativePath = relPath
+        index.notes[idx].sourceFileName = NoteTextUtilities.normalizeNFCSegment(renamedURL.lastPathComponent)
+        index.notes[idx].title = heading
+        index.notes[idx].titleManual = true
+        index.notes[idx].kind = .markdownFile
+        saveIndexAtomically()
+    }
+
+    /// Creates a real Finder subdirectory inside a linked project or nested subfolder (`F2.4`).
+    @discardableResult
+    func createSubfolder(
+        named rawName: String,
+        inFolderId folderId: String,
+        parentRelativePath: String = ""
+    ) -> String? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let folder = index.folders.first(where: { $0.id == folderId }),
+              folder.isLinkedFinderProject,
+              let rootURL = linkedProjectRootURL(for: folder) else {
+            return nil
+        }
+
+        let cleanParent = NoteTextUtilities.normalizeNFCPath(parentRelativePath)
+        let parentDir = cleanParent.isEmpty
+            ? rootURL
+            : rootURL.appendingPathComponent(cleanParent, isDirectory: true)
+        let baseName = NoteTextUtilities.normalizeNFCSegment(
+            NoteTextUtilities.sanitizeFileNameComponent(trimmed, fallback: "New Folder")
+        )
+
+        let scoped = rootURL.startAccessingSecurityScopedResource()
+        defer { if scoped { rootURL.stopAccessingSecurityScopedResource() } }
+
+        let fm = FileManager.default
+        var candidate = baseName
+        var suffix = 2
+        while fm.fileExists(atPath: parentDir.appendingPathComponent(candidate, isDirectory: true).path) {
+            candidate = "\(baseName) \(suffix)"
+            suffix += 1
+        }
+        let targetDir = parentDir.appendingPathComponent(candidate, isDirectory: true)
+        do {
+            try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        } catch {
+            saveState = .error("Could not create folder: \(error.localizedDescription)")
+            return nil
+        }
+
+        let relSubdir = cleanParent.isEmpty ? candidate : "\(cleanParent)/\(candidate)"
+        var existing = linkedProjectSubdirectories[folderId] ?? []
+        if !existing.contains(where: { $0.lowercased() == relSubdir.lowercased() }) {
+            existing.append(relSubdir)
+            linkedProjectSubdirectories[folderId] = existing
+        }
+        projectRootStore.triggerScan(folderId: folderId)
+        return relSubdir
+    }
+
+    /// Moves a note on disk into a linked Finder project (root or specific subfolder) or out of one (`F2.3`).
+    @discardableResult
+    func moveNoteToLinkedDestination(
+        _ noteId: String,
+        toFolder targetFolderId: String,
+        subfolderRelativePath: String = ""
+    ) -> Bool {
+        flushPendingSaves()
+        deriveLinkedUntitledFilenameIfNeeded(for: noteId)
+
+        guard let noteIdx = index.notes.firstIndex(where: { $0.id == noteId }),
+              let targetFolder = index.folders.first(where: { $0.id == targetFolderId }) else {
+            return false
+        }
+
+        let cleanSubdir = NoteTextUtilities.normalizeNFCPath(subfolderRelativePath)
+        let sourceFolderId = index.notes[noteIdx].folderId
+        let oldRelDir = index.notes[noteIdx].relativePath.contains("/")
+            ? NoteTextUtilities.normalizeNFCPath((index.notes[noteIdx].relativePath as NSString).deletingLastPathComponent)
+            : ""
+        if sourceFolderId == targetFolderId && oldRelDir == cleanSubdir {
+            return false
+        }
+
+        let sourceURL = noteFileURL(for: index.notes[noteIdx])
+        let srcFolder = index.folders.first(where: { $0.id == sourceFolderId })
+        let srcScopedRoot = srcFolder.flatMap { linkedProjectRootURL(for: $0) }
+        let dstScopedRoot = linkedProjectRootURL(for: targetFolder)
+
+        let didStartSrc = srcScopedRoot?.startAccessingSecurityScopedResource() ?? false
+        defer { if didStartSrc { srcScopedRoot?.stopAccessingSecurityScopedResource() } }
+        let didStartDst = dstScopedRoot?.startAccessingSecurityScopedResource() ?? false
+        defer { if didStartDst { dstScopedRoot?.stopAccessingSecurityScopedResource() } }
+
+        let destDir: URL
+        if targetFolder.isLinkedFinderProject, let targetRoot = dstScopedRoot {
+            destDir = cleanSubdir.isEmpty
+                ? targetRoot
+                : targetRoot.appendingPathComponent(cleanSubdir, isDirectory: true)
+        } else {
+            ensureDirectory(for: targetFolder)
+            destDir = folderDirectoryURL(for: targetFolder)
+        }
+
+        let stem = sourceURL.deletingPathExtension().lastPathComponent
+        let movedURL: URL
+        if FileManager.default.fileExists(atPath: sourceURL.path) {
+            guard let nextURL = try? fileSystem.moveItem(at: sourceURL, toDirectory: destDir, preferredBaseName: stem) else {
+                return false
+            }
+            movedURL = nextURL
+        } else {
+            let text = contentForNote(id: noteId)
+            guard let nextURL = try? fileSystem.createUniqueFile(in: destDir, preferredBaseName: stem, fileExtension: sourceURL.pathExtension.isEmpty ? "md" : sourceURL.pathExtension, initialContent: text) else {
+                return false
+            }
+            movedURL = nextURL
+        }
+
+        index.notes[noteIdx].folderId = targetFolderId
+        index.notes[noteIdx].updatedAt = Date()
+        index.notes[noteIdx].sourceFileName = NoteTextUtilities.normalizeNFCSegment(movedURL.lastPathComponent)
+
+        if targetFolder.isLinkedFinderProject, let targetRoot = dstScopedRoot {
+            let stdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(movedURL.standardizedFileURL.path)
+            let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(targetRoot.standardizedFileURL.path)
+            let prefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+            index.notes[noteIdx].externalFilePath = stdPath
+            index.notes[noteIdx].externalBookmarkData = nil
+            index.notes[noteIdx].relativePath = stdPath.hasPrefix(prefix)
+                ? String(stdPath.dropFirst(prefix.count))
+                : NoteTextUtilities.normalizeNFCSegment(movedURL.lastPathComponent)
+        } else {
+            index.notes[noteIdx].externalFilePath = nil
+            index.notes[noteIdx].externalBookmarkData = nil
+            index.notes[noteIdx].relativePath = "\(targetFolder.directoryName)/\(movedURL.lastPathComponent)"
+        }
+
+        reapplyProjectSortOrder(for: sourceFolderId)
+        reapplyProjectSortOrder(for: targetFolderId)
+        if index.activeNoteId == noteId {
+            index.activeFolderId = targetFolderId
+        }
+        saveIndexAtomically()
+        return true
+    }
+
+    private func reapplyProjectSortOrder(for folderId: String) {
+        guard let folder = index.folders.first(where: { $0.id == folderId }) else { return }
+        let sorted = folder.isLinkedFinderProject
+            ? sortNotes(index.notes.filter { $0.folderId == folderId }, using: folder.sortOrder)
+            : index.notes.filter { $0.folderId == folderId }.sorted { $0.order < $1.order }
+        for (order, note) in sorted.enumerated() {
+            if let noteIdx = index.notes.firstIndex(where: { $0.id == note.id }) {
+                index.notes[noteIdx].order = order
+            }
+        }
+    }
+
     /// Starts watching all persisted Finder-linked projects without doing synchronous I/O on MainActor.
     func startLinkedProjectsAtLaunch() {
         for folder in index.folders where folder.isLinkedFinderProject {
@@ -157,12 +457,7 @@ extension LibraryStore {
             return
         }
         index.folders[idx].sortOrder = sortOrder
-        let sorted = sortNotes(index.notes.filter { $0.folderId == folderId }, using: sortOrder)
-        for (order, note) in sorted.enumerated() {
-            if let noteIdx = index.notes.firstIndex(where: { $0.id == note.id }) {
-                index.notes[noteIdx].order = order
-            }
-        }
+        reapplyProjectSortOrder(for: folderId)
         saveIndexAtomically()
     }
 
@@ -261,6 +556,7 @@ extension LibraryStore {
 
         var activeNoteDidChangeExternally = false
         var activeNoteNewText = ""
+        var externalConflictToCreate: (noteId: String, scanned: ProjectRootStore.ScannedNoteSnapshot, dirtyText: String)?
 
         for (idx, scanned) in snapshot.notes.enumerated() {
             let stdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(scanned.url.standardizedFileURL.path)
@@ -276,7 +572,9 @@ extension LibraryStore {
                 existing.externalFilePath = stdPath
                 existing.externalBookmarkData = nil
                 existing.sourceFileName = NoteTextUtilities.normalizeNFCSegment(scanned.url.lastPathComponent)
-                existing.title = scanned.title
+                if !existing.titleManual {
+                    existing.title = scanned.title
+                }
                 existing.updatedAt = scanned.modifiedAt
                 existing.byteSize = scanned.byteSize
                 existing.contentHash = scanned.contentHash
@@ -286,7 +584,12 @@ extension LibraryStore {
 
                 if hashChanged && !isOwnEcho {
                     evictCache(for: existing.id)
-                    if index.activeNoteId == existing.id && dirtyContents[existing.id] == nil {
+                    if let dirtyText = dirtyContents[existing.id],
+                       index.activeNoteId == existing.id,
+                       existing.localConflictPartnerNoteId == nil {
+                        // F2.5: Open note has unsaved edits while external app changed disk -> preserve editor text as sibling.
+                        externalConflictToCreate = (existing.id, scanned, dirtyText)
+                    } else if index.activeNoteId == existing.id && dirtyContents[existing.id] == nil {
                         if let diskText = try? fileSystem.readString(at: scanned.url) {
                             activeNoteDidChangeExternally = true
                             activeNoteNewText = diskText
@@ -339,6 +642,17 @@ extension LibraryStore {
         index.notes.removeAll { $0.folderId == snapshot.folderId }
         index.notes.append(contentsOf: sortedFolderNotes)
 
+        if let conflict = externalConflictToCreate {
+            finalizeExternalEditConflictSibling(
+                originalNoteId: conflict.noteId,
+                folderId: snapshot.folderId,
+                scanned: conflict.scanned,
+                unsavedEditorText: conflict.dirtyText
+            )
+            saveIndexAtomically()
+            return
+        }
+
         if activeNoteDidChangeExternally, let activeId = index.activeNoteId {
             activeContent = activeNoteNewText
             cacheContent(activeNoteNewText, for: activeId)
@@ -389,6 +703,92 @@ extension LibraryStore {
         ) { [weak self] snapshot in
             self?.applyLinkedProjectScan(snapshot)
         }
+    }
+
+    /// F2.5: When an open note has unsaved local edits AND an external write lands on disk,
+    /// preserves the user's unsaved editor text verbatim in `<Stem> (my version, YYYY-MM-DD).md`
+    /// and links it with the disk version for the existing conflict banner & comparison sheet.
+    private func finalizeExternalEditConflictSibling(
+        originalNoteId: String,
+        folderId: String,
+        scanned: ProjectRootStore.ScannedNoteSnapshot,
+        unsavedEditorText: String
+    ) {
+        guard let origIdx = index.notes.firstIndex(where: { $0.id == originalNoteId }),
+              let folder = index.folders.first(where: { $0.id == folderId }),
+              let rootURL = linkedProjectRootURL(for: folder) else {
+            return
+        }
+
+        let dateFmt = DateFormatter()
+        dateFmt.calendar = Calendar(identifier: .gregorian)
+        dateFmt.locale = Locale(identifier: "en_US_POSIX")
+        dateFmt.dateFormat = "yyyy-MM-dd"
+        let dateStr = dateFmt.string(from: Date())
+
+        let origURL = scanned.url.standardizedFileURL
+        let parentDir = origURL.deletingLastPathComponent()
+        let stem = NoteTextUtilities.normalizeNFCSegment(origURL.deletingPathExtension().lastPathComponent)
+        let ext = origURL.pathExtension.isEmpty ? "md" : origURL.pathExtension
+        let siblingBaseName = "\(stem) (my version, \(dateStr))"
+
+        let scoped = rootURL.startAccessingSecurityScopedResource()
+        defer { if scoped { rootURL.stopAccessingSecurityScopedResource() } }
+
+        guard let siblingURL = try? fileSystem.createUniqueFile(
+            in: parentDir,
+            preferredBaseName: siblingBaseName,
+            fileExtension: ext,
+            initialContent: unsavedEditorText
+        ) else {
+            return
+        }
+
+        // Prevent pending debounced save on original note from overwriting the external edit on disk.
+        dirtyContents.removeValue(forKey: originalNoteId)
+        untitledAutoRenameCandidateIds.remove(originalNoteId)
+
+        let stdSiblingPath = NoteTextUtilities.normalizeAbsoluteNFCPath(siblingURL.standardizedFileURL.path)
+        let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+        let prefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+        let siblingRel = stdSiblingPath.hasPrefix(prefix)
+            ? String(stdSiblingPath.dropFirst(prefix.count))
+            : NoteTextUtilities.normalizeNFCSegment(siblingURL.lastPathComponent)
+        let siblingTitle = NoteTextUtilities.normalizeNFCSegment(siblingURL.deletingPathExtension().lastPathComponent)
+
+        let now = Date()
+        let siblingNote = LibraryNote(
+            id: NoteTextUtilities.generateID(prefix: "nte"),
+            folderId: folderId,
+            relativePath: siblingRel,
+            title: siblingTitle,
+            titleManual: true,
+            kind: .markdownFile,
+            sourceFileName: NoteTextUtilities.normalizeNFCSegment(siblingURL.lastPathComponent),
+            order: index.notes.filter { $0.folderId == folderId }.count,
+            createdAt: now,
+            updatedAt: now,
+            byteSize: unsavedEditorText.utf8.count,
+            contentHash: NoteTextUtilities.contentHash(unsavedEditorText),
+            snippet: NoteTextUtilities.extractSnippetFromContent(unsavedEditorText, displayedTitle: siblingTitle),
+            searchText: NoteTextUtilities.buildSearchText(title: siblingTitle, content: unsavedEditorText),
+            externalFilePath: stdSiblingPath,
+            externalBookmarkData: nil,
+            needsSaveLocation: false,
+            remote: nil,
+            localConflictPartnerNoteId: originalNoteId,
+            localIsConflictCopy: true
+        )
+
+        index.notes[origIdx].localConflictPartnerNoteId = siblingNote.id
+        index.notes.append(siblingNote)
+        reapplyProjectSortOrder(for: folderId)
+
+        // Keep user's editor text untouched and route subsequent typing safely to the conflict sibling.
+        cacheContent(unsavedEditorText, for: siblingNote.id)
+        index.activeNoteId = siblingNote.id
+        activeContent = unsavedEditorText
+        saveState = .saved
     }
 
     private static func normalizedLinkedPathKey(_ path: String) -> String {
