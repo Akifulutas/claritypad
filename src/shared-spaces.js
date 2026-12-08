@@ -1502,7 +1502,7 @@ Herhangi bir paylaşılan notta \`⌥⇧⌘H\` kısayolunu veya not menüsünden
 \`\`\`text
 +-------------------------------------------------------+
 | Yapay zekâ ile kullan                                 |
-| · ChatGPT, Claude, Gemini… için kopyala               |
+| · İçeriği kopyala                                     |
 | · Hazır komutlar   · Yapay zekâ cevabını yapıştır     |
 +-------------------------------------------------------+
 \`\`\`
@@ -1566,7 +1566,7 @@ Wenn du in einem öffentlichen Ordner ohne direkte Schreibrechte bearbeitest, se
 \`\`\`text
 +-------------------------------------------------------+
 | Mit KI verwenden                                      |
-| · Für ChatGPT, Claude, Gemini… kopieren               |
+| · Inhalt kopieren                                     |
 | · Fertige Prompts   · KI-Antwort als Notiz einfügen   |
 +-------------------------------------------------------+
 \`\`\`
@@ -1629,7 +1629,7 @@ Press \`⌥⇧⌘H\` (or choose **Version History** in a note's menu) to inspect
 \`\`\`text
 +-------------------------------------------------------+
 | Use with AI                                           |
-| · Copy for ChatGPT, Claude, Gemini…                   |
+| · Copy content                                        |
 | · Ready-made prompts   · Paste AI answer as new note  |
 +-------------------------------------------------------+
 \`\`\`

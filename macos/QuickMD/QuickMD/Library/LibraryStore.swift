@@ -97,6 +97,11 @@ final class LibraryStore: ObservableObject {
     @Published var folderErrorPresentations: [String: SpaceErrorPresentation] = [:]
     @Published var activeSpaceErrorPresentation: SpaceErrorPresentation?
 
+    // MARK: Finder-Linked Projects Published State (F1)
+
+    @Published var linkedProjectStatuses: [String: ProjectRootStore.RootStatus] = [:]
+    @Published var linkedProjectSubdirectories: [String: [String]] = [:]
+
     // MARK: Paths & Caches
 
     var metadataDirectoryURL: URL { rootURL.appendingPathComponent(".quickmd", isDirectory: true) }
@@ -124,6 +129,7 @@ final class LibraryStore: ObservableObject {
 
     let spaceSyncEngine: SpaceSyncEngine
     let fileSystem: ProjectFileSystem
+    let projectRootStore: ProjectRootStore
     var spacePushTasks: [String: Task<Void, Never>] = [:]
     var spacePollTask: Task<Void, Never>?
     var invitationPollTask: Task<Void, Never>?
@@ -310,7 +316,9 @@ final class LibraryStore: ObservableObject {
             self.activeSecurityScopedRoot = scoped
         }
         self.rootURL = resolvedRoot
-        self.fileSystem = fileSystem ?? ProjectFileSystem.defaultForEnvironment(workspaceRoot: resolvedRoot)
+        let fs = fileSystem ?? ProjectFileSystem.defaultForEnvironment(workspaceRoot: resolvedRoot)
+        self.fileSystem = fs
+        self.projectRootStore = ProjectRootStore(fileSystem: fs)
         let defaultBaseCacheDir = resolvedRoot
             .appendingPathComponent(".quickmd", isDirectory: true)
             .appendingPathComponent("shared-base", isDirectory: true)
@@ -344,6 +352,7 @@ final class LibraryStore: ObservableObject {
             }
             startWatchersForMaterializedSpaces()
         }
+        startLinkedProjectsAtLaunch()
     }
 
     deinit {
@@ -543,6 +552,7 @@ final class LibraryStore: ObservableObject {
     func reloadFromDisk() {
         flushPendingSaves()
         syncWithDisk()
+        handleLinkedProjectsAppBecameActive()
         selectionSequence += 1
         if let activeId = index.activeNoteId {
             evictCache(for: activeId)
@@ -579,6 +589,7 @@ final class LibraryStore: ObservableObject {
 
         var folders = index.folders
         let notes = index.notes
+        let linkedFolderIds = Set(folders.filter(\.isLinkedFinderProject).map(\.id))
 
         // If index had folders whose real directories don't exist yet on disk ONLY when empty/brand-new
         // mismatch, ensure newly created index folders exist or prune externally deleted dirs when index had files.
@@ -631,8 +642,16 @@ final class LibraryStore: ObservableObject {
         var seenNotePaths = Set<String>()
         var seenCanonicalPaths = Set<String>()
 
-        // Preserve externally-linked notes and active unsaved drafts across in-session reloads.
-        for var extNote in notes where extNote.isExternalFile || (extNote.needsSaveLocation && (dirtyContents[extNote.id] != nil || contentCache[extNote.id] != nil)) {
+        // Preserve externally-linked notes, linked-project notes (reconciled by ProjectRootStore),
+        // and active unsaved drafts across in-session reloads.
+        for var extNote in notes where extNote.isExternalFile || linkedFolderIds.contains(extNote.folderId) || (extNote.needsSaveLocation && (dirtyContents[extNote.id] != nil || contentCache[extNote.id] != nil)) {
+            if linkedFolderIds.contains(extNote.folderId) {
+                if let ext = extNote.externalFilePath {
+                    seenCanonicalPaths.insert(Self.canonicalPathKey(URL(fileURLWithPath: ext, isDirectory: false)))
+                }
+                reconciledNotes.append(extNote)
+                continue
+            }
             if extNote.needsSaveLocation {
                 seenNotePaths.insert(Self.normalizedRelativePathKey(extNote.relativePath))
                 reconciledNotes.append(extNote)
@@ -729,8 +748,8 @@ final class LibraryStore: ObservableObject {
             reconciledNotes.append(note)
         }
 
-        // Scan immediate files inside every known single-level folder.
-        for folder in folders {
+        // Scan immediate files inside every known workspace folder (linked Finder projects scan via ProjectRootStore).
+        for folder in folders where !folder.isLinkedFinderProject {
             let dirURL = folderDirectoryURL(for: folder)
             guard let children = try? fm.contentsOfDirectory(
                 at: dirURL,
@@ -953,6 +972,15 @@ final class LibraryStore: ObservableObject {
     }
 
     func noteFileURL(for note: LibraryNote) -> URL {
+        if let folder = index.folders.first(where: { $0.id == note.folderId }),
+           folder.isLinkedFinderProject {
+            if let ext = note.externalFilePath, !ext.isEmpty {
+                return URL(fileURLWithPath: ext, isDirectory: false).standardizedFileURL
+            }
+            if let root = linkedProjectRootURL(for: folder) {
+                return root.appendingPathComponent(note.relativePath, isDirectory: false).standardizedFileURL
+            }
+        }
         if let resolved = resolveExternalURL(for: note) {
             return resolved.url
         }
@@ -1140,13 +1168,14 @@ final class LibraryStore: ObservableObject {
         return folder
     }
 
-    /// Protected default `"Notes"` folder, shared folders (§4.5 / §5.9), and the sole remaining folder can never be deleted.
+    /// Protected default `"Notes"` folder, Finder-linked projects (`F1`), shared folders (`§4.5`/`§5.9`),
+    /// and the sole remaining folder can never be deleted to Trash from folder deletion.
     func canDeleteFolder(_ folderId: String) -> Bool {
         guard index.folders.count > 1,
               let folder = index.folders.first(where: { $0.id == folderId }) else {
             return false
         }
-        guard !folder.isSharedSpace else { return false }
+        guard !folder.isSharedSpace, !folder.isLinkedFinderProject else { return false }
         return folder.name != Self.defaultProtectedFolderName
     }
 
@@ -1217,16 +1246,7 @@ final class LibraryStore: ObservableObject {
             return
         }
 
-        if let first = index.notes
-            .filter({ note in
-                guard note.folderId == folderId else { return false }
-                if let path = note.remote?.path, LibraryNote.isHiddenSystemNotePath(path) {
-                    return false
-                }
-                return true
-            })
-            .sorted(by: { $0.order < $1.order })
-            .first {
+        if let first = sortedNotes(for: folderId).first {
             index.ui.editorLayout = .readerOnly
             selectNote(first.id)
         } else {

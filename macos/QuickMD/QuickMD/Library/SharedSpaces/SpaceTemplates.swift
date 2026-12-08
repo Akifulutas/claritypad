@@ -651,7 +651,7 @@ enum SpaceTemplates {
                 Right-click any shared folder or note and choose **Use with AI** to copy a ready-to-paste context pack for ChatGPT, Claude, or Gemini, copy ready-made prompts, paste an AI answer as a new note, or copy the local folder path for desktop AI coding apps.
 
                 ```text
-                Use with AI  ▸  Copy for ChatGPT, Claude, Gemini…  (≈ 4,200 words)
+                Use with AI  ▸  Copy content  (≈ 4,200 words)
                              ▸  Ready-made prompts ▸  Turn an old exam into notes
                              ▸  Paste AI answer as new note
                 ```
@@ -711,7 +711,7 @@ enum SpaceTemplates {
                 Herhangi bir paylaşılan klasöre veya nota sağ tıklayıp **Yapay zekâ ile kullan** alt menüsünden ChatGPT, Claude veya Gemini için hazır bağlam kopyalayabilir, hazır komutları kullanabilir, yapay zekâ cevabını yeni not olarak yapıştırabilir veya masaüstü yapay zekâ uygulamaları için klasör yolunu kopyalayabilirsin.
 
                 ```text
-                Yapay zekâ ile kullan  ▸  ChatGPT, Claude, Gemini… için kopyala (≈ 4.200 kelime)
+                Yapay zekâ ile kullan  ▸  İçeriği kopyala (≈ 4.200 kelime)
                                        ▸  Hazır komutlar ▸  Eski bir sınavı notlara dönüştür
                                        ▸  Yapay zekâ cevabını yeni not olarak yapıştır
                 ```
@@ -771,7 +771,7 @@ enum SpaceTemplates {
                 Klicke mit rechts auf einen geteilten Ordner oder eine Notiz und wähle **Mit KI verwenden**, um Kontext für ChatGPT, Claude oder Gemini zu kopieren, fertige Prompts zu nutzen, eine KI-Antwort als neue Notiz einzufügen oder den lokalen Ordnerpfad für KI-Apps zu kopieren.
 
                 ```text
-                Mit KI verwenden  ▸  Für ChatGPT, Claude, Gemini… kopieren (≈ 4.200 Wörter)
+                Mit KI verwenden  ▸  Inhalt kopieren (≈ 4.200 Wörter)
                                   ▸  Fertige Prompts ▸  Altklausur in Notizen umwandeln
                                   ▸  KI-Antwort als neue Notiz einfügen
                 ```

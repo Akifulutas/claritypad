@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 // MARK: - App URLs
 
 enum AppURLs {
-    static let github = URL(string: "https://github.com/b451c/quickmd")!
-    static let latestRelease = URL(string: "https://github.com/b451c/quickmd/releases/latest")!
+    static let github = URL(string: "https://github.com/Akifulutas/claritypad")!
+    static let latestRelease = URL(string: "https://github.com/Akifulutas/claritypad/releases/latest")!
 }
 
 @main
@@ -20,7 +20,7 @@ struct QuickMDApp: App {
     }
 
     var body: some Scene {
-        Window("ClarityPad2", id: "library") {
+        Window("ClarityPad", id: "library") {
             LibraryWorkspaceView()
                 .onOpenURL { url in
                     LibraryStore.shared.handleIncomingURL(url)
@@ -905,7 +905,7 @@ struct UpdateMenuButton: View {
 }
 
 enum UpdateChecker {
-    private static let releaseURL = URL(string: "https://api.github.com/repos/b451c/quickmd/releases/latest")!
+    private static let releaseURL = URL(string: "https://api.github.com/repos/Akifulutas/claritypad/releases/latest")!
 
     /// Fetches the latest release tag from GitHub. Returns version string (e.g. "1.3.3") or nil.
     static func fetchLatestVersion() async -> String? {

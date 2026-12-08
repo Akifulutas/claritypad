@@ -2078,7 +2078,7 @@ struct SystemColorSchemeReader: NSViewRepresentable {
 
 #Preview {
     MarkdownView(document: MarkdownDocument(text: """
-    # Welcome to QuickMD
+    # Welcome to ClarityPad
 
     This is a **bold** and *italic* text example with `inline code`.
 

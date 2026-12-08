@@ -243,7 +243,7 @@ final class DeviceFlowAuth: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("ClarityPad-macOS", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 20
         request.httpBody = formEncodedBody([
             ("client_id", clientID),
@@ -289,7 +289,7 @@ final class DeviceFlowAuth: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("ClarityPad-macOS", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 20
         request.httpBody = formEncodedBody([
             ("client_id", clientID),

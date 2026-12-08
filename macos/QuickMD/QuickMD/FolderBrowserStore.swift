@@ -354,8 +354,8 @@ final class FolderEventBatchFilter: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
 
-    init(roots: [String], onRelevant: @escaping @Sendable () -> Void) {
-        filter = FolderListing.ChangeFilter(roots: roots)
+    init(roots: [String], includeContentModifications: Bool = false, onRelevant: @escaping @Sendable () -> Void) {
+        filter = FolderListing.ChangeFilter(roots: roots, includeContentModifications: includeContentModifications)
         self.onRelevant = onRelevant
     }
 
@@ -378,7 +378,7 @@ final class FolderEventBatchFilter: @unchecked Sendable {
         let available = min(count, CFArrayGetCount(paths))
         for index in 0..<available {
             let eventFlags = flags[index]
-            guard FolderListing.isRelevantEventFlags(eventFlags) else { continue }
+            guard FolderListing.isRelevantEventFlags(eventFlags, includeContentModifications: filter.includeContentModifications) else { continue }
             let path = unsafeBitCast(CFArrayGetValueAtIndex(paths, index), to: CFString.self)
             if isRelevantPath(path, flags: eventFlags) {
                 onRelevant()
@@ -425,8 +425,8 @@ final class FolderTreeWatcher {
     private let queue = DispatchQueue(label: "pl.falami.studio.QuickMD.folder-watch", qos: .utility)
     private var stream: FSEventStreamRef?
 
-    init?(root: URL, roots: [String], latency: TimeInterval = 0.5, onRelevant: @escaping @Sendable () -> Void) {
-        filter = FolderEventBatchFilter(roots: roots, onRelevant: onRelevant)
+    init?(root: URL, roots: [String], latency: TimeInterval = 0.5, includeContentModifications: Bool = false, onRelevant: @escaping @Sendable () -> Void) {
+        filter = FolderEventBatchFilter(roots: roots, includeContentModifications: includeContentModifications, onRelevant: onRelevant)
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(filter).toOpaque(),
                                            retain: nil, release: nil, copyDescription: nil)
         let callback: FSEventStreamCallback = { _, info, count, eventPaths, eventFlags, _ in

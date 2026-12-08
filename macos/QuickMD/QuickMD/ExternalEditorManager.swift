@@ -257,7 +257,7 @@ enum ExternalEditorManager {
 
         let alert = NSAlert()
         alert.messageText = "Choose Your External Editor"
-        alert.informativeText = "QuickMD will open documents in this app when you press \u{2318}E.\nYou can change it anytime in Settings \u{2192} Editor."
+        alert.informativeText = "ClarityPad will open documents in this app when you press \u{2318}E.\nYou can change it anytime in Settings \u{2192} Editor."
         alert.addButton(withTitle: "Use This Editor")
         alert.addButton(withTitle: "Cancel")
 

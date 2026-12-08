@@ -47,6 +47,59 @@ enum NoteTextUtilities {
         return String(first.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Extracts the first Markdown heading (`# Heading` or Setext heading) outside code fences
+    /// and YAML frontmatter, returning nil when the document contains no explicit heading.
+    static func extractFirstHeadingTitle(_ text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let allLines = normalized.components(separatedBy: "\n")
+        var startIdx = 0
+        if allLines.count >= 3 && allLines[0].trimmingCharacters(in: .whitespaces) == "---" {
+            for idx in 1..<min(allLines.count, 80) {
+                let marker = allLines[idx].trimmingCharacters(in: .whitespaces)
+                if marker == "---" || marker == "..." {
+                    startIdx = idx + 1
+                    break
+                }
+            }
+        }
+        var fenceChar: Character?
+        var fenceLen = 0
+        let scanEnd = min(allLines.count, startIdx + 200)
+        for idx in startIdx..<scanEnd {
+            let trimmed = allLines[idx].trimmingCharacters(in: .whitespaces)
+            if fenceChar == nil {
+                if let fence = parseFenceOpen(trimmed) {
+                    fenceChar = fence.char
+                    fenceLen = fence.length
+                    continue
+                }
+            } else {
+                if closesFence(trimmed, char: fenceChar!, length: fenceLen) {
+                    fenceChar = nil
+                    fenceLen = 0
+                }
+                continue
+            }
+            if trimmed.range(of: #"^#{1,6}[ \t]+.+"#, options: .regularExpression) != nil {
+                let cleaned = normalizeNFCSegment(String(stripInlineMarkdownForTitle(trimmed).prefix(80)))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !cleaned.isEmpty { return cleaned }
+            }
+            if idx + 1 < scanEnd, !trimmed.isEmpty {
+                let nextTrimmed = allLines[idx + 1].trimmingCharacters(in: .whitespaces)
+                if nextTrimmed.count >= 2 && (nextTrimmed.allSatisfy({ $0 == "=" }) || nextTrimmed.allSatisfy({ $0 == "-" })) {
+                    let cleaned = normalizeNFCSegment(String(stripInlineMarkdownForTitle(trimmed).prefix(80)))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleaned.isEmpty { return cleaned }
+                }
+            }
+        }
+        return nil
+    }
+
     /// Extracts a 1-2 line preview snippet from the body text, skipping the first line
     /// when it already matches `displayedTitle`.
     static func extractSnippetFromContent(_ text: String, displayedTitle: String = "") -> String {
@@ -374,6 +427,14 @@ enum NoteTextUtilities {
             .filter { $0 != "." }
             .map { $0.precomposedStringWithCanonicalMapping }
         return segments.joined(separator: "/")
+    }
+
+    /// Normalizes a POSIX filesystem path (`/Users/…`) to Unicode NFC while preserving any leading `/`.
+    static func normalizeAbsoluteNFCPath(_ path: String) -> String {
+        guard !path.isEmpty else { return "" }
+        let hasLeadingSlash = path.hasPrefix("/")
+        let core = normalizeNFCPath(path)
+        return hasLeadingSlash ? "/" + core : core
     }
 }
 

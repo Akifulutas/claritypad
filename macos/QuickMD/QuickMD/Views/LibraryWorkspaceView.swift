@@ -75,18 +75,9 @@ struct LibraryWorkspaceView: View {
     }
 
     private var notesGroupedByFolder: [String: [LibraryNote]] {
-        let sharedFolderIds = Set(store.sharedFolders.map(\.id))
         var grouped: [String: [LibraryNote]] = [:]
-        for note in store.index.notes {
-            if sharedFolderIds.contains(note.folderId),
-               let remotePath = note.remote?.path,
-               LibraryNote.isHiddenSystemNotePath(remotePath) {
-                continue
-            }
-            grouped[note.folderId, default: []].append(note)
-        }
-        for (fid, list) in grouped {
-            grouped[fid] = list.sorted { $0.order < $1.order }
+        for folder in store.index.folders {
+            grouped[folder.id] = store.sortedNotes(for: folder.id)
         }
         return grouped
     }
@@ -320,6 +311,7 @@ struct LibraryWorkspaceView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.handleLinkedProjectsAppBecameActive()
             if SharedSpacesFeatureGate.isActive {
                 store.handleAppBecameActive()
                 _ = store.checkClipboardForInviteLink()
@@ -591,6 +583,32 @@ struct LibraryWorkspaceView: View {
                             },
                             onSignOut: {
                                 store.signOutGitHub()
+                            },
+                            linkedSubdirectoriesByFolderId: store.linkedProjectSubdirectories,
+                            linkedStatusesByFolderId: store.linkedProjectStatuses,
+                            onSetProjectSortOrder: { folderId, sortOrder in
+                                store.setProjectSortOrder(sortOrder, for: folderId)
+                            },
+                            onRemoveLinkedProject: { folderId in
+                                _ = store.removeLinkedProjectFromSidebar(folderId)
+                            },
+                            onLocateLinkedProject: { folderId in
+                                if let folder = store.index.folders.first(where: { $0.id == folderId }) {
+                                    runLocateFolderPanel(for: folder)
+                                }
+                            },
+                            onShowLinkedProjectInFinder: { folderId in
+                                if let folder = store.index.folders.first(where: { $0.id == folderId }),
+                                   let rootURL = store.linkedProjectRootURL(for: folder) {
+                                    NSWorkspace.shared.activateFileViewerSelecting([rootURL])
+                                }
+                            },
+                            onCopyLinkedProjectPath: { folderId in
+                                if let folder = store.index.folders.first(where: { $0.id == folderId }),
+                                   let rootURL = store.linkedProjectRootURL(for: folder) {
+                                    _ = DocumentClipboard.write(plain: rootURL.path, rtf: nil)
+                                    showToast(l10n[.folderPathCopied])
+                                }
                             }
                         )
                         .frame(width: sidebarColumnWidth)
@@ -980,51 +998,51 @@ struct LibraryWorkspaceView: View {
 
     @ViewBuilder
     private var newFolderToolbarButton: some View {
-        if SharedSpacesFeatureGate.isActive {
-            Button {
-                showNewFolderMenuPopover.toggle()
-            } label: {
-                Image(systemName: "folder.badge.plus")
-            }
-            .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showNewFolderMenuPopover, size: 36))
-            .help(l10n[.newFolderShortcutHelp])
-            .accessibilityLabel(l10n[.newFolder])
-            .accessibilityIdentifier("toolbar-new-folder-button")
-            .popover(isPresented: $showNewFolderMenuPopover, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        showNewFolderMenuPopover = false
-                        promptNewFolder()
-                    } label: {
-                        Label(l10n[.newFolder], systemImage: "folder.badge.plus")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+        Button {
+            showNewFolderMenuPopover.toggle()
+        } label: {
+            Image(systemName: "folder.badge.plus")
+        }
+        .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showNewFolderMenuPopover, size: 36))
+        .help(l10n[.newFolderShortcutHelp])
+        .accessibilityLabel(l10n[.newFolder])
+        .accessibilityIdentifier("toolbar-new-folder-button")
+        .popover(isPresented: $showNewFolderMenuPopover, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    showNewFolderMenuPopover = false
+                    promptNewFolder()
+                } label: {
+                    Label(l10n[.newProjectMenu], systemImage: "folder.badge.plus")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
-                    Button {
-                        showNewFolderMenuPopover = false
-                        createNewSharedFolder()
-                    } label: {
-                        Label(l10n[.newSharedFolder], systemImage: "folder.badge.person.crop")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                Button {
+                    showNewFolderMenuPopover = false
+                    runOpenFolderPanel()
+                } label: {
+                    Label(l10n[.openFolderMenu], systemImage: "folder")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
+                if SharedSpacesFeatureGate.isActive {
                     Divider().overlay(palette.border)
 
                     Button {
                         showNewFolderMenuPopover = false
                         activeSpaceSheet = .joinSpacePrompt
                     } label: {
-                        Label(l10n[.joinASpace], systemImage: "link.badge.plus")
+                        Label(l10n[.joinSharedProjectMenu], systemImage: "link.badge.plus")
                             .font(.system(size: 12.5, weight: .medium))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 8)
@@ -1033,25 +1051,13 @@ struct LibraryWorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(8)
-                .frame(width: 224)
-                .background(palette.canvas)
             }
-            .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
-                newFolderPopover
-            }
-        } else {
-            Button {
-                promptNewFolder()
-            } label: {
-                Image(systemName: "folder.badge.plus")
-            }
-            .buttonStyle(ClarityIconButtonStyle(palette: palette, size: 36))
-            .help(l10n[.newFolderShortcutHelp])
-            .accessibilityLabel(l10n[.newFolder])
-            .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
-                newFolderPopover
-            }
+            .padding(8)
+            .frame(width: 224)
+            .background(palette.canvas)
+        }
+        .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
+            newFolderPopover
         }
     }
 
@@ -1337,6 +1343,42 @@ struct LibraryWorkspaceView: View {
         guard !trimmed.isEmpty else { return }
         _ = store.createFolder(name: trimmed, select: true)
         showNewFolderPrompt = false
+    }
+
+    private func runOpenFolderPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = l10n[.openFolderPrompt]
+        panel.begin { response in
+            guard response == .OK, let folderURL = panel.url else { return }
+            _ = SandboxAccessManager.shared.registerUserChosenFolder(folderURL)
+            let bookmark = ProjectRootStore.createSecurityScopedBookmark(for: folderURL)
+            _ = store.openLinkedProject(at: folderURL, bookmarkData: bookmark, select: true)
+        }
+    }
+
+    private func runLocateFolderPanel(for folder: LibraryFolder) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = l10n[.locateFolder]
+        if let existing = folder.linkedDirectoryPath {
+            let parent = URL(fileURLWithPath: existing, isDirectory: true).deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: parent.path) {
+                panel.directoryURL = parent
+            }
+        }
+        panel.begin { response in
+            guard response == .OK, let folderURL = panel.url else { return }
+            _ = SandboxAccessManager.shared.registerUserChosenFolder(folderURL)
+            let bookmark = ProjectRootStore.createSecurityScopedBookmark(for: folderURL)
+            _ = store.relinkMissingProject(folder.id, to: folderURL, bookmarkData: bookmark)
+        }
     }
 
     private func runImportPanel(chooseDirectories: Bool) {

@@ -41,22 +41,14 @@
             <span class="sidebar-row-label" data-i18n="allNotes">All Notes</span>
             <span class="sidebar-row-count" id="allNotesCountLabel">0</span>
           </button>
-          <button type="button" class="folders-section-label projects-section-toggle" id="projectsSectionToggleBtn" onclick="toggleProjectsSection('local')" aria-expanded="true">
+          <div class="folders-section-label" id="projectsSectionLabel">
             <span data-i18n="folders">Projects</span>
-            <svg class="ui-icon section-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
+          </div>
+          <ul class="sidebar-list" id="sharedPendingInvitationsList" role="list" hidden></ul>
           <div class="sidebar-inline-create" id="newFolderInlineRow" hidden>
             <input type="text" class="modal-field-input sidebar-inline-input" id="newFolderInput" placeholder="New project name..." aria-label="New project name" />
           </div>
           <ul class="sidebar-list" id="folderList" role="list"></ul>
-          <div id="sharedFoldersSection" hidden>
-            <button type="button" class="folders-section-label shared-section-label projects-section-toggle" id="sharedFoldersHeading" onclick="toggleProjectsSection('shared')" aria-expanded="true">
-              <span data-i18n="sharedSection">Shared</span>
-              <svg class="ui-icon section-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-            </button>
-            <ul class="sidebar-list" id="sharedPendingInvitationsList" role="list" hidden></ul>
-            <ul class="sidebar-list" id="sharedFolderList" role="list"></ul>
-          </div>
         </div>
         <div class="sidebar-account-footer" id="sidebarAccountFooter" hidden>
           <button type="button" class="sidebar-account-signin-btn" id="sidebarAccountSignInBtn" onclick="openGithubAuthModal()">
@@ -767,7 +759,7 @@
           <span class="cmd-shortcut" data-i18n="sharedSection">Shared</span>
         </div>
         <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-folder="true" onclick="executeCmd('space-copy-ai')" hidden>
-          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> <span data-i18n="copyForAI">Copy for ChatGPT, Claude, Gemini…</span></span>
+          <span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> <span data-i18n="copyForAI">Copy content</span></span>
           <span class="cmd-shortcut" data-i18n="useWithAI">Use with AI</span>
         </div>
         <div class="cmd-item" data-shared-spaces-cmd="true" data-requires-shared-folder="true" onclick="executeCmd('space-prompts')" hidden>
@@ -1191,12 +1183,12 @@
     </div>
   </div>
 
-  <!-- 7. Use with AI: Copy for ChatGPT, Claude, Gemini Modal -->
+  <!-- 7. Use with AI: Copy Content Modal -->
   <div class="backup-backdrop" id="copyForAiBackdrop" role="dialog" aria-modal="true" aria-labelledby="copyForAiTitle" onclick="closeCopyForAiModal()">
     <div class="backup-panel" id="copyForAiModal" onclick="event.stopPropagation()">
       <div class="backup-header">
         <div class="backup-header-title">
-          <h2 id="copyForAiTitle" data-i18n="copyForAI">Copy for ChatGPT, Claude, Gemini…</h2>
+          <h2 id="copyForAiTitle" data-i18n="copyForAI">Copy content</h2>
         </div>
         <button type="button" class="tahoe-circle-btn" id="copyForAiCloseBtn" onclick="closeCopyForAiModal()" aria-label="Close">✕</button>
       </div>
@@ -1205,7 +1197,7 @@
         <div class="space-warning-box" id="copyAiTokenWarning" style="margin-bottom:10px;" hidden data-i18n="copyAiLargeWarning">This may be too long for some AI apps. Consider selecting fewer notes for best results.</div>
         <ul class="space-list" id="copyAiNoteChecklist" style="max-height:240px;overflow-y:auto;margin-bottom:12px;"></ul>
         <div class="backup-pill-row">
-          <button type="button" class="backup-pill primary" id="copyAiCopyBtn" data-i18n="copyForAI" onclick="executeCopyForAiPack()">Copy for ChatGPT, Claude, Gemini…</button>
+          <button type="button" class="backup-pill primary" id="copyAiCopyBtn" data-i18n="copyForAI" onclick="executeCopyForAiPack()">Copy content</button>
           <button type="button" class="backup-pill" id="copyAiDownloadBtn" data-i18n="downloadOneMd" onclick="downloadCopyForAiPack()">Download as one .md</button>
         </div>
       </div>

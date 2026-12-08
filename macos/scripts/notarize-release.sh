@@ -54,8 +54,8 @@ if [[ -z "$SAFE_VERSION" ]]; then
     exit 1
 fi
 
-APP_NAME="ClarityPad2.app"
-DMG_PATH="$OUTPUT_DIR/ClarityPad2-${SAFE_VERSION}.dmg"
+APP_NAME="ClarityPad.app"
+DMG_PATH="$OUTPUT_DIR/ClarityPad-${SAFE_VERSION}.dmg"
 
 cleanup() {
     rm -rf "$STAGING_DIR"
@@ -118,7 +118,7 @@ ln -s /Applications "$STAGING_DIR/Applications"
 echo "==> Creating DMG at $DMG_PATH..."
 rm -f "$DMG_PATH"
 hdiutil create \
-    -volname "ClarityPad2 $SAFE_VERSION" \
+    -volname "ClarityPad $SAFE_VERSION" \
     -srcfolder "$STAGING_DIR" \
     -ov \
     -format UDZO \

@@ -841,8 +841,8 @@ final class SharedSpacesTests: XCTestCase {
         let appPlist = try XCTUnwrap(
             PropertyListSerialization.propertyList(from: appPlistData, format: nil) as? [String: Any]
         )
-        XCTAssertEqual(appPlist["CFBundleName"] as? String, "ClarityPad2")
-        XCTAssertEqual(appPlist["CFBundleDisplayName"] as? String, "ClarityPad2")
+        XCTAssertEqual(appPlist["CFBundleName"] as? String, "ClarityPad")
+        XCTAssertEqual(appPlist["CFBundleDisplayName"] as? String, "ClarityPad")
         let urlTypes = try XCTUnwrap(appPlist["CFBundleURLTypes"] as? [[String: Any]])
         let allSchemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
         XCTAssertTrue(allSchemes.contains("claritypad"), "Info.plist must register claritypad:// scheme")
@@ -853,7 +853,7 @@ final class SharedSpacesTests: XCTestCase {
         let qlPlist = try XCTUnwrap(
             PropertyListSerialization.propertyList(from: qlPlistData, format: nil) as? [String: Any]
         )
-        XCTAssertEqual(qlPlist["CFBundleDisplayName"] as? String, "ClarityPad2 Quick Look")
+        XCTAssertEqual(qlPlist["CFBundleDisplayName"] as? String, "ClarityPad Quick Look")
 
         let pbxprojURL = projectDir.appendingPathComponent("QuickMD.xcodeproj/project.pbxproj")
         let pbxprojText = try String(contentsOf: pbxprojURL, encoding: .utf8)
@@ -2843,10 +2843,10 @@ final class SharedSpacesTests: XCTestCase {
             (.leaveFolder, "Leave Folder…", "Klasörden Ayrıl…", "Ordner verlassen…"),
             (.stopSharing, "Stop Sharing…", "Paylaşımı Durdur…", "Freigabe beenden…"),
             (.useWithAI, "Use with AI", "Yapay zekâ ile kullan", "Mit KI verwenden"),
-            (.copyForAI, "Copy for ChatGPT, Claude, Gemini…", "ChatGPT, Claude, Gemini… için kopyala", "Für ChatGPT, Claude, Gemini… kopieren"),
+            (.copyForAI, "Copy content", "İçeriği kopyala", "Inhalt kopieren"),
             (.promptsMenu, "Ready-made prompts", "Hazır komutlar", "Fertige Prompts"),
             (.pasteAIOutputAsNote, "Paste AI answer as new note", "Yapay zekâ cevabını yeni not olarak yapıştır", "KI-Antwort als neue Notiz einfügen"),
-            (.copyFolderPath, "Copy folder path (for AI apps)", "Klasör yolunu kopyala (yapay zekâ uygulamaları için)", "Ordnerpfad kopieren (für KI-Apps)"),
+            (.copyFolderPath, "Copy path", "Yolu kopyala", "Pfad kopieren"),
             (.sendCopy, "Send a Copy", "Kopya Gönder", "Kopie senden"),
             (.continueGitHub, "Continue with GitHub", "GitHub ile devam et", "Mit GitHub fortfahren"),
             (.noAccount, "No GitHub account? Create one free (1 min)", "GitHub hesabın yok mu? Ücretsiz oluştur (1 dk)", "Kein GitHub-Konto? Kostenlos erstellen (1 Min.)"),

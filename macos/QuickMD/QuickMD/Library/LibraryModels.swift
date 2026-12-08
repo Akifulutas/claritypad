@@ -63,7 +63,12 @@ enum LibraryMathAlignMode: String, Codable, Sendable, Equatable {
     case center
 }
 
-/// Single-level folder in the QuickMD Library workspace.
+enum LibraryProjectSortOrder: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+    case dateModified
+    case name
+}
+
+/// Folder or Finder-linked project in the ClarityPad Library workspace.
 struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
     let id: String
     var name: String
@@ -74,8 +79,17 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
     var updatedAt: Date
     /// Optional Shared Space sync metadata (nil for normal local-only folders).
     var sharedSpace: SharedSpaceConfig?
+    /// Real Finder folder path when pinned via Open Folder… (F1). Nil for internal workspace folders.
+    var linkedDirectoryPath: String?
+    /// Security-scoped bookmark data persisted for pinned Finder folders (F1).
+    var linkedDirectoryBookmarkData: Data?
+    /// Display sort order for files inside a project (`dateModified` default).
+    var sortOrder: LibraryProjectSortOrder
 
     var isSharedSpace: Bool { sharedSpace != nil }
+    var isLinkedFinderProject: Bool {
+        linkedDirectoryPath != nil || linkedDirectoryBookmarkData != nil
+    }
 
     init(
         id: String,
@@ -84,7 +98,10 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         order: Int,
         createdAt: Date,
         updatedAt: Date,
-        sharedSpace: SharedSpaceConfig? = nil
+        sharedSpace: SharedSpaceConfig? = nil,
+        linkedDirectoryPath: String? = nil,
+        linkedDirectoryBookmarkData: Data? = nil,
+        sortOrder: LibraryProjectSortOrder = .dateModified
     ) {
         self.id = id
         self.name = name
@@ -93,6 +110,9 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.sharedSpace = sharedSpace
+        self.linkedDirectoryPath = linkedDirectoryPath.map(NoteTextUtilities.normalizeAbsoluteNFCPath)
+        self.linkedDirectoryBookmarkData = linkedDirectoryBookmarkData
+        self.sortOrder = sortOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -105,6 +125,10 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         sharedSpace = try c.decodeIfPresent(SharedSpaceConfig.self, forKey: .sharedSpace)
+        linkedDirectoryPath = try c.decodeIfPresent(String.self, forKey: .linkedDirectoryPath)
+            .map(NoteTextUtilities.normalizeAbsoluteNFCPath)
+        linkedDirectoryBookmarkData = try c.decodeIfPresent(Data.self, forKey: .linkedDirectoryBookmarkData)
+        sortOrder = try c.decodeIfPresent(LibraryProjectSortOrder.self, forKey: .sortOrder) ?? .dateModified
     }
 }
 

@@ -193,7 +193,7 @@ export function buildTier6Tests() {
 
           // Tap back into shared folder + note, then verify browser back (popstate) works!
           await page.evaluate(() => {
-            const row = document.querySelector('#sharedFolderList [data-folder-id]');
+            const row = document.querySelector('#folderList [data-folder-id].shared-space-row');
             row?.click();
           });
           await app.page.waitFor(() => document.getElementById('appShell')?.getAttribute('data-mobile-screen') === 'notes', {

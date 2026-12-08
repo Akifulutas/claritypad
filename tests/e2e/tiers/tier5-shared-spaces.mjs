@@ -179,12 +179,12 @@ async function waitForHidden(app, selector, label = selector, timeoutMs = 8000) 
 }
 
 async function openFolderMenuAction(app, folderName, actionName, { shared = false } = {}) {
-  const listId = shared ? 'sharedFolderList' : 'folderList';
-  const clickedTrigger = await app.page.evaluate((lId, targetName) => {
-    const list = document.getElementById(lId);
+  const clickedTrigger = await app.page.evaluate((wantShared, targetName) => {
+    const list = document.getElementById('folderList');
     if (!list) return false;
     const rows = Array.from(list.querySelectorAll('[data-folder-id], .folder-item, li'));
     for (const row of rows) {
+      if (row.classList.contains('shared-space-row') !== Boolean(wantShared)) continue;
       const nameEl = row.querySelector('[data-role="folder-name"]');
       const txt = (nameEl ? nameEl.textContent : row.textContent || '').trim();
       if (txt === targetName) {
@@ -197,8 +197,8 @@ async function openFolderMenuAction(app, folderName, actionName, { shared = fals
       }
     }
     return false;
-  }, listId, folderName);
-  assert.equal(clickedTrigger, true, `Could not open folder menu for "${folderName}" in #${listId}`);
+  }, shared, folderName);
+  assert.equal(clickedTrigger, true, `Could not open folder menu for "${folderName}" (shared=${shared}) in #folderList`);
 
   await waitForVisible(app, '#folderActionMenu', '#folderActionMenu');
   const clickedAction = await app.page.evaluate((act) => {
@@ -271,16 +271,16 @@ async function joinSpaceViaModal(app, ownerRepo, expectedDisplayName) {
   await waitForVisible(app, '#joinPreviewAddBtn', 'Add to my notes button', 8000);
   await app.click('#joinPreviewAddBtn', 'Add to my notes button');
   await app.page.waitFor((name) => {
-    const list = document.getElementById('sharedFolderList');
-    return Boolean(list && list.textContent.includes(name));
-  }, { timeoutMs: 8000, label: `shared folder ${expectedDisplayName} in rail` }, expectedDisplayName);
+    const rows = Array.from(document.querySelectorAll('#folderList [data-folder-id].shared-space-row'));
+    return rows.some(r => (r.textContent || '').includes(name));
+  }, { timeoutMs: 8000, label: `shared folder ${expectedDisplayName} in unified Projects list` }, expectedDisplayName);
 }
 
 async function selectSharedFolder(app, name) {
   const clicked = await app.page.evaluate((targetName) => {
-    const list = document.getElementById('sharedFolderList');
+    const list = document.getElementById('folderList');
     if (!list) return false;
-    const rows = Array.from(list.querySelectorAll('[data-folder-id], .folder-item, li'));
+    const rows = Array.from(list.querySelectorAll('[data-folder-id].shared-space-row'));
     for (const row of rows) {
       const nameEl = row.querySelector('[data-role="folder-name"]');
       const txt = (nameEl ? nameEl.textContent : row.textContent || '').trim();
@@ -292,7 +292,7 @@ async function selectSharedFolder(app, name) {
     }
     return false;
   }, name);
-  assert.equal(clicked, true, `Shared folder "${name}" not found in #sharedFolderList`);
+  assert.equal(clicked, true, `Shared folder "${name}" not found in unified #folderList`);
   await app.waitForSaveIdle();
 }
 
@@ -319,8 +319,10 @@ export function buildTier5Tests() {
             await defaultCtx.app.requireVisible('#workspaceEmptyState', 'Workspace empty state inside Stage');
             await defaultCtx.app.requireHidden('#wrap', 'Editor/Preview wrap hidden on empty boot');
 
-            // Contextual Shared Folders chrome: Shared section stays hidden when 0 shared folders; #joinSpaceRailBtn removed; [📁+] menu & Settings row available
-            await defaultCtx.app.requireHidden('#sharedFoldersSection', 'Shared folders section hidden when 0 shared folders exist');
+            // Contextual Shared Folders chrome: single unified Projects list (no separate Shared heading or collapse chevron), 0 shared rows on empty boot
+            assert.equal(await defaultCtx.app.exists('#sharedFoldersHeading'), false, 'Separate Shared section heading must be removed');
+            assert.equal(await defaultCtx.app.exists('#projectsSectionToggleBtn'), false, 'Collapsible Projects chevron button must be removed');
+            assert.equal(await defaultCtx.page.evaluate(() => document.querySelectorAll('#folderList .shared-space-row').length), 0, '0 shared project rows on empty boot');
             await defaultCtx.app.requireHidden('#spaceSyncDot', 'Sync status dot hidden when no note selected');
             assert.equal(await defaultCtx.app.exists('#joinSpaceRailBtn'), false, '#joinSpaceRailBtn must be removed per UX-1 §4.2');
 
@@ -356,7 +358,7 @@ export function buildTier5Tests() {
 
             await disabledCtx.app.requireVisible('#appShell', 'App shell intact when gate disabled');
             await disabledCtx.app.requireVisible('#workspaceEmptyState', '3-column empty boot intact when gate disabled');
-            await disabledCtx.app.requireHidden('#sharedFoldersSection', 'Shared section hidden when gate disabled');
+            assert.equal(await disabledCtx.page.evaluate(() => document.querySelectorAll('#folderList .shared-space-row').length), 0, '0 shared rows when gate disabled');
             await disabledCtx.app.requireHidden('#spaceSyncDot', 'Sync dot hidden when gate disabled');
 
             // Clicking [📁+] when disabled opens #newFolderInput directly without #folderActionMenu
@@ -527,23 +529,23 @@ export function buildTier5Tests() {
             assert.ok(patchReq.length >= 1, 'Expected atomic PATCH /git/refs/heads/main');
             assert.equal(patchReq[0].body?.force, false, 'PATCH /git/refs must always use force: false');
 
-            // Verify folder moved to Shared section with cerulean people glyph & sync status dot visible
+            // Verify folder turned cerulean blue in unified Projects list & sync status dot visible
             await selectSharedFolder(app, 'Physiology I');
             await app.selectNote('Cardiac Cycle');
             const uiCheck = await page.evaluate(() => {
-              const row = document.querySelector('#sharedFolderList [data-folder-id]');
+              const row = document.querySelector('#folderList [data-folder-id].shared-space-row');
               const glyph = row?.querySelector('svg.shared-space-icon');
               const dot = document.getElementById('spaceSyncDot');
               const dotVis = Boolean(dot && !dot.hidden && getComputedStyle(dot).display !== 'none');
-              return { hasRow: Boolean(row), hasGlyph: Boolean(glyph), dotVis, localCount: document.querySelectorAll('#folderList [data-folder-id]').length };
+              return { hasRow: Boolean(row), hasGlyph: Boolean(glyph), dotVis, localCount: document.querySelectorAll('#folderList [data-folder-id]:not(.shared-space-row)').length };
             });
-            assert.equal(uiCheck.hasRow, true, 'Expected shared folder row in #sharedFolderList');
-            assert.equal(uiCheck.localCount, 0, 'Original local folder must move into Shared section');
-            assert.equal(uiCheck.hasGlyph, true, 'Expected cerulean people glyph on shared folder');
+            assert.equal(uiCheck.hasRow, true, 'Expected shared project row in unified #folderList');
+            assert.equal(uiCheck.localCount, 0, 'Original local folder must now have shared-space-row class');
+            assert.equal(uiCheck.hasGlyph, true, 'Expected cerulean blue folder glyph on shared project');
             assert.equal(uiCheck.dotVis, true, 'Expected #spaceSyncDot visible for shared note');
 
             // Security check: token never in URL or localStorage
-            await assertNoGitJargon(page, ['#sharedFoldersSection'], 'Shared folders section');
+            await assertNoGitJargon(page, ['#folderList'], 'Projects list');
             const securityCheck = await page.evaluate(() => {
               const lsAll = Object.keys(localStorage).map(k => `${k}=${localStorage.getItem(k)}`).join('\n');
               return {
@@ -556,7 +558,7 @@ export function buildTier5Tests() {
 
             // Reload persistence check
             await app.reload();
-            await waitForVisible(app, '#sharedFoldersSection', 'Shared section persists after reload');
+            await waitForVisible(app, '#folderList .shared-space-row', 'Shared project row persists in unified Projects list after reload');
             await selectSharedFolder(app, 'Physiology I');
             const notes = await app.getNotes();
             assert.ok(notes.some(n => n.title.includes('Cardiac Cycle')), 'Shared note persists after reload');
@@ -939,8 +941,8 @@ export function buildTier5Tests() {
             // Click Add to my library
             await app.click('#joinPreviewAddBtn', 'Add to my library button');
             await app.page.waitFor(() => {
-              return (document.getElementById('sharedFolderList')?.textContent || '').includes('Public Anatomy');
-            }, { timeoutMs: 8000, label: 'Public Anatomy added to Shared section' });
+              return (document.querySelector('#folderList .shared-space-row')?.textContent || '').includes('Public Anatomy');
+            }, { timeoutMs: 8000, label: 'Public Anatomy added to unified Projects list' });
 
             // Verify raw endpoint was used for unauthenticated public blob fetch
             const rawReqs = gh.getRequests(r => r.pathname.startsWith('/raw/alice/public-anatomy/'));
@@ -999,7 +1001,7 @@ export function buildTier5Tests() {
 
             await app.click('#joinPreviewAcceptInviteBtn', 'Accept invitation button');
             await app.page.waitFor(() => {
-              return (document.getElementById('sharedFolderList')?.textContent || '').includes('Med Group');
+              return (document.querySelector('#folderList .shared-space-row')?.textContent || '').includes('Med Group');
             }, { timeoutMs: 8000, label: 'Med Group joined after accepting invitation' });
 
             // Verify PATCH /user/repository_invitations/:id was called & Bob is now collaborator
@@ -1180,8 +1182,8 @@ export function buildTier5Tests() {
             // Wait until background sync populates openSuggestionsCount so Review Suggestions appears in folder menu
             await waitUntil(async () => {
               await page.evaluate(() => {
-                const list = document.getElementById('sharedFolderList');
-                const row = Array.from(list?.querySelectorAll('[data-folder-id]') || [])
+                const list = document.getElementById('folderList');
+                const row = Array.from(list?.querySelectorAll('[data-folder-id].shared-space-row') || [])
                   .find(r => (r.textContent || '').includes('Review Folder'));
                 row?.querySelector('[data-action="folder-menu"]')?.click();
               });
@@ -1395,7 +1397,7 @@ export function buildTier5Tests() {
             await guestCtx.app.open('/?spaces=1#space=gh:alice/open-course');
             await waitForVisible(guestCtx.app, '#joinPreviewAddBtn', 'Add to library button', 8000);
             await guestCtx.app.click('#joinPreviewAddBtn', 'Add to library button');
-            await guestCtx.app.page.waitFor(() => (document.getElementById('sharedFolderList')?.textContent || '').includes('Open Course'), {
+            await guestCtx.app.page.waitFor(() => (document.querySelector('#folderList .shared-space-row')?.textContent || '').includes('Open Course'), {
               timeoutMs: 8000,
               label: 'Open Course added for account-less reader',
             });
@@ -1628,7 +1630,7 @@ export function buildTier5Tests() {
 
             // Final sweep: ZERO <select>, ZERO Git jargon, and ZERO legacy "Space/Alan/Bereich" across primary chrome & Share dialog
             await app.assertZeroSelects('Phase 4 active Shared Folder DOM');
-            await assertNoGitJargon(page, ['#sharedFoldersSection', '#spaceNoteBanners', '#spaceSyncDot'], 'Shared Folder primary chrome');
+            await assertNoGitJargon(page, ['#folderList', '#spaceNoteBanners', '#spaceSyncDot'], 'Shared Folder primary chrome');
             await openFolderMenuAction(app, 'Index Regen Folder', 'manage-space', { shared: true });
             await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Share dialog');
             await app.click('#shareSpaceCloseBtn', 'Close Share dialog');
@@ -1677,7 +1679,7 @@ export function buildTier5Tests() {
 
             // Open shared folder context menu & inspect exact UX-1 §4.5 menu structure
             await page.evaluate(() => {
-              const row = document.querySelector('#sharedFolderList [data-folder-id]');
+              const row = document.querySelector('#folderList [data-folder-id].shared-space-row');
               row?.querySelector('[data-action="folder-menu"]')?.click();
             });
             await waitForVisible(app, '#folderActionMenu', 'Shared folder menu');
@@ -1738,7 +1740,7 @@ export function buildTier5Tests() {
             await joinSpaceViaModal(app, 'alice/shared-chem', 'Shared Chem');
 
             await page.evaluate(() => {
-              const row = document.querySelector('#sharedFolderList [data-folder-id]');
+              const row = document.querySelector('#folderList [data-folder-id].shared-space-row');
               row?.querySelector('[data-action="folder-menu"]')?.click();
             });
             await waitForVisible(app, '#folderActionMenu', 'Member shared folder menu');
@@ -1755,7 +1757,7 @@ export function buildTier5Tests() {
             await assertNoGitJargon(page, ['#spaceConfirmBackdrop'], 'Leave Folder confirmation dialog');
             await app.click('#spaceConfirmProceedBtn', 'Confirm Leave Folder');
             await waitForHidden(app, '#spaceConfirmBackdrop', 'Leave Folder dialog closes');
-            await waitForHidden(app, '#sharedFoldersSection', 'Shared section hidden after leaving sole shared folder');
+            await waitForHidden(app, '#folderList .shared-space-row', 'Shared project removed after leaving sole shared folder');
 
             const deleteReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname === '/repos/alice/shared-chem');
             assert.equal(deleteReqs.length, 0, 'Leave Folder must NEVER call DELETE /repos');
@@ -2341,7 +2343,7 @@ export function buildTier5Tests() {
           // 5. Friend Bob's waiting poller detects invitation -> auto-accepts -> shows "You're in!" -> opens Cardio Private!
           await waitForHidden(friendCtx.app, '#spaceJoinPreviewStage', 'Friend join preview closes upon auto-accept', 8000);
           await friendCtx.app.page.waitFor(() => {
-            return (document.getElementById('sharedFolderList')?.textContent || '').includes('Cardio Private');
+            return (document.querySelector('#folderList .shared-space-row')?.textContent || '').includes('Cardio Private');
           }, { timeoutMs: 8000, label: 'Cardio Private joined automatically on Bob client' });
           await selectSharedFolder(friendCtx.app, 'Cardio Private');
           await friendCtx.app.selectNote('Aortic Stenosis');
@@ -2405,18 +2407,17 @@ export function buildTier5Tests() {
             // Signed out -> Shared section hidden & zero network
             await app.open('/');
             await app.waitForLibraries();
-            await app.requireHidden('#sharedFoldersSection', 'Shared section hidden while signed out');
+            await app.requireHidden('#sharedPendingInvitationsList', 'Pending invitations hidden while signed out');
             assertNoGitHubNetwork(page, gh, 'signed-out boot before pending invitations');
 
-            // Sign in as Bob -> Shared section reveals purely for incoming invitations list
+            // Sign in as Bob -> Pending invitations list reveals directly inside Projects
             await signInViaSettingsDeviceFlow(app);
-            await waitForVisible(app, '#sharedFoldersSection', 'Shared section visible for pending invitations', 8000);
             await waitForVisible(app, '#sharedPendingInvitationsList', 'Pending invitations list visible', 8000);
             await app.page.waitFor(() => {
               return document.querySelectorAll('#sharedPendingInvitationsList [data-invitation-id]').length === 2;
             }, { timeoutMs: 8000, label: 'Both pending invitations listed in Column 1' });
-            await assertNoGitJargon(page, ['#sharedFoldersSection'], 'Column 1 pending invitations');
-            await app.assertZeroSelects('#sharedFoldersSection');
+            await assertNoGitJargon(page, ['#sharedPendingInvitationsList', '#folderList'], 'Column 1 pending invitations');
+            await app.assertZeroSelects('#sharedPendingInvitationsList');
 
             // Decline derm-group -> DELETE /user/repository_invitations/:id -> row removed
             await page.evaluate(() => {
@@ -2429,14 +2430,14 @@ export function buildTier5Tests() {
             const delInvReqs = gh.getRequests(r => r.method === 'DELETE' && r.pathname.startsWith('/user/repository_invitations/'));
             assert.equal(delInvReqs.length, 1, 'Decline must call DELETE /user/repository_invitations/:id');
 
-            // Accept neuro-group -> PATCH /user/repository_invitations/:id -> appears in #sharedFolderList & opens note
+            // Accept neuro-group -> PATCH /user/repository_invitations/:id -> appears in #folderList as shared & opens note
             await page.evaluate(() => {
               const row = document.querySelector('#sharedPendingInvitationsList [data-repo="alice/neuro-group"]');
               row?.querySelector('[data-action="accept-invitation"]')?.click();
             });
             await app.page.waitFor(() => {
-              return (document.getElementById('sharedFolderList')?.textContent || '').includes('Neuro Group');
-            }, { timeoutMs: 8000, label: 'Accepted neuro-group moved into Shared folder list' });
+              return (document.querySelector('#folderList .shared-space-row')?.textContent || '').includes('Neuro Group');
+            }, { timeoutMs: 8000, label: 'Accepted neuro-group moved into unified Projects list' });
             await selectSharedFolder(app, 'Neuro Group');
             await app.selectNote('Synaptic Transmission');
             assert.ok((await app.getEditorValue()).includes('SNARE proteins dock vesicles.'));
@@ -2862,7 +2863,7 @@ export function buildTier5Tests() {
 
             // 3. Wait for sync pull -> folder blue unread dot & suggestion badge ② appear!
             await app.page.waitFor(() => {
-              const row = document.querySelector('#sharedFolderList [data-folder-id]');
+              const row = document.querySelector('#folderList [data-folder-id].shared-space-row');
               const udot = row?.querySelector('[data-role="folder-unread-dot"]');
               const sbadge = row?.querySelector('[data-role="folder-suggestion-badge"]');
               return Boolean(udot && !udot.hidden && sbadge && !sbadge.hidden && (sbadge.textContent || '').includes('②'));
@@ -3134,9 +3135,11 @@ export function buildTier5Tests() {
             gh.setCustomHandler(null);
             await app.click('#spaceErrorActionBtn', 'Click Keep as my folder');
             await app.page.waitFor(() => {
-              const localTxt = document.getElementById('folderList')?.textContent || '';
-              const sharedTxt = document.getElementById('sharedFolderList')?.textContent || '';
-              return localTxt.includes('Err Lost') && !sharedTxt.includes('Err Lost');
+              const localRows = Array.from(document.querySelectorAll('#folderList [data-folder-id]:not(.shared-space-row)'));
+              const sharedRows = Array.from(document.querySelectorAll('#folderList [data-folder-id].shared-space-row'));
+              const hasLocal = localRows.some(r => (r.textContent || '').includes('Err Lost'));
+              const hasShared = sharedRows.some(r => (r.textContent || '').includes('Err Lost'));
+              return hasLocal && !hasShared;
             }, { timeoutMs: 8000, label: 'Err Lost converted to normal local folder cleanly' });
             assert.ok((await app.getEditorValue()).includes('Important student notes to preserve locally.'));
 
@@ -3432,9 +3435,9 @@ export function buildTier5Tests() {
             // Add Bio Notes -> push remote update from @carol -> verify "Updated by @carol" toast + #libraryFilterChips (zero <select>)
             await app.click('#joinPreviewAddBtn', 'Add Bio Notes to library');
             await app.page.waitFor(() => {
-              const list = document.getElementById('sharedFolderList');
-              return Boolean(list && list.textContent.includes('Bio Notes'));
-            }, { timeoutMs: 8000, label: 'Bio Notes added to Shared section' });
+              const rows = Array.from(document.querySelectorAll('#folderList [data-folder-id].shared-space-row'));
+              return rows.some(r => (r.textContent || '').includes('Bio Notes'));
+            }, { timeoutMs: 8000, label: 'Bio Notes added to unified Projects list' });
             await selectSharedFolder(app, 'Bio Notes');
 
             gh.commitFiles('alice', 'bio-notes', {

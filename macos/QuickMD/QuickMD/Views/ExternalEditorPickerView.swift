@@ -42,7 +42,7 @@ struct ExternalEditorPickerView: View {
                         // E-D4: which editors get the line link — from the
                         // same table the URL builder uses. No toggle.
                         Text(ExternalEditorManager.lineLinkExplanation)
-                        Text("Tip: enable auto-save in your editor and QuickMD becomes a live preview — it reloads automatically whenever the file changes on disk.")
+                        Text("Tip: enable auto-save in your editor and ClarityPad becomes a live preview — it reloads automatically whenever the file changes on disk.")
                     }
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)

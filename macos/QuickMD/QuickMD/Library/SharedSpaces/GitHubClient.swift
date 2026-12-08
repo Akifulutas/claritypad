@@ -370,7 +370,7 @@ actor GitHubClient {
         guard let url = URL(string: rawURLString) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("ClarityPad-macOS", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 20
         let (data, response) = try await performURLRequest(request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -553,7 +553,7 @@ actor GitHubClient {
             if let url = URL(string: rawURLString) {
                 var request = URLRequest(url: url)
                 request.httpMethod = "GET"
-                request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+                request.setValue("ClarityPad-macOS", forHTTPHeaderField: "User-Agent")
                 let (data, response) = try await performURLRequest(request)
                 if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                     return String(decoding: data, as: UTF8.self)
@@ -940,7 +940,7 @@ actor GitHubClient {
             request.httpMethod = method
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             request.setValue(SharedSpacesConstants.githubAPIVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
-            request.setValue("ClarityPad2-macOS", forHTTPHeaderField: "User-Agent")
+            request.setValue("ClarityPad-macOS", forHTTPHeaderField: "User-Agent")
             request.timeoutInterval = 25
 
             if let token = tokenProvider(), !token.isEmpty {

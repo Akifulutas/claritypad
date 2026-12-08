@@ -4164,7 +4164,9 @@ function runAllTests(htmlFilePath) {
       Math.abs(zoomInVal - 1.24) < 0.01 && zoomResetVal === 1 &&
       trLabel === "Projeler" && deLabel === "Projekte" && darkOn && lightOff &&
       polishContractsOk &&
-      html.includes('id="projectsSectionToggleBtn"') &&
+      html.includes('id="projectsSectionLabel"') &&
+      !html.includes('id="projectsSectionToggleBtn"') &&
+      !html.includes('id="sharedFoldersHeading"') &&
       html.includes("OPEN_FOLDER_SVG_INNER") &&
       html.includes("CLOSED_FOLDER_SVG_INNER") &&
       html.includes("note-swipe-delete-btn") && !html.includes("note-swipe-share-btn") &&
@@ -4242,7 +4244,7 @@ function runAllTests(htmlFilePath) {
         previewShell: makeMockEl("previewShell"),
         saveDot: makeMockEl("saveDot"),
         mathStatusDot: makeMockEl("mathStatusDot"),
-        sharedFoldersSection: makeMockEl("sharedFoldersSection", { hidden: true }),
+        sharedPendingInvitationsList: makeMockEl("sharedPendingInvitationsList", { hidden: true }),
         joinSpaceRailBtn: makeMockEl("joinSpaceRailBtn", { hidden: true }),
         settingsGitHubSection: makeMockEl("settingsGitHubSection", { hidden: true }),
         spaceSyncDot: makeMockEl("spaceSyncDot", { hidden: true }),
@@ -4349,7 +4351,7 @@ function runAllTests(htmlFilePath) {
       spDefault.isSharedSpacesEnabled() === true &&
       spDefault.isSpacesNetworkAllowed() === true &&
       defaultBootVm.fetchCalls.length === 0 &&
-      defaultBootVm.elements.sharedFoldersSection.hidden === true &&
+      defaultBootVm.elements.sharedPendingInvitationsList.hidden === true &&
       defaultBootVm.elements.spaceSyncDot.hidden === true &&
       !defaultBootVm.sb.window.__clarityBackup.providers.has("github") &&
       !defaultBootVm.sb.window.__clarityBackup.providers.has("shared-spaces");
@@ -4368,7 +4370,7 @@ function runAllTests(htmlFilePath) {
       spInert.isSharedSpacesEnabled() === false &&
       spInert.isSpacesNetworkAllowed() === false &&
       inertVm.fetchCalls.length === 0 &&
-      inertVm.elements.sharedFoldersSection.hidden === true &&
+      inertVm.elements.sharedPendingInvitationsList.hidden === true &&
       !html.includes("joinSpaceRailBtn") &&
       html.includes("[hidden] { display: none !important; }") &&
       inertVm.elements.settingsGitHubSection.hidden === true &&

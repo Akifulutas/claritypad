@@ -558,6 +558,20 @@ final class ClarityL10n: ObservableObject {
         case errorActionShowDetails
         case errorActionHideDetails
         case errorGotIt
+
+        // Finder-First Linked Projects (F1)
+        case newProjectMenu
+        case openFolderMenu
+        case openFolderPrompt
+        case joinSharedProjectMenu
+        case sortBy
+        case sortDateModified
+        case sortName
+        case removeFromSidebar
+        case locateFolder
+        case folderNotFound
+        case showInFinder
+        case newSubfolder
     }
 
     private struct Translations {
@@ -1914,15 +1928,15 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Copy Link", tr: "Bağlantıyı Kopyala", de: "Link kopieren")
         case .copyForAI:
             return Translations(
-                en: "Copy for ChatGPT, Claude, Gemini…",
-                tr: "ChatGPT, Claude, Gemini… için kopyala",
-                de: "Für ChatGPT, Claude, Gemini… kopieren"
+                en: "Copy content",
+                tr: "İçeriği kopyala",
+                de: "Inhalt kopieren"
             )
         case .copyFolderPath:
             return Translations(
-                en: "Copy folder path (for AI apps)",
-                tr: "Klasör yolunu kopyala (yapay zekâ uygulamaları için)",
-                de: "Ordnerpfad kopieren (für KI-Apps)"
+                en: "Copy path",
+                tr: "Yolu kopyala",
+                de: "Pfad kopieren"
             )
         case .promptsMenu:
             return Translations(en: "Ready-made prompts", tr: "Hazır komutlar", de: "Fertige Prompts")
@@ -2856,6 +2870,32 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Hide details", tr: "Ayrıntıları gizle", de: "Details ausblenden")
         case .errorGotIt:
             return Translations(en: "Dismiss", tr: "Kapat", de: "Schließen")
+
+        // Finder-First Linked Projects (F1)
+        case .newProjectMenu:
+            return Translations(en: "New Project…", tr: "Yeni Proje…", de: "Neues Projekt…")
+        case .openFolderMenu:
+            return Translations(en: "Open Folder…", tr: "Klasör Aç…", de: "Ordner öffnen…")
+        case .openFolderPrompt:
+            return Translations(en: "Open", tr: "Aç", de: "Öffnen")
+        case .joinSharedProjectMenu:
+            return Translations(en: "Join Shared Project…", tr: "Paylaşılan Projeye Katıl…", de: "Geteiltem Projekt beitreten…")
+        case .sortBy:
+            return Translations(en: "Sort by", tr: "Sırala", de: "Sortieren nach")
+        case .sortDateModified:
+            return Translations(en: "Date modified", tr: "Değiştirme tarihi", de: "Änderungsdatum")
+        case .sortName:
+            return Translations(en: "Name", tr: "Ad", de: "Name")
+        case .removeFromSidebar:
+            return Translations(en: "Remove from Sidebar", tr: "Kenar Çubuğundan Kaldır", de: "Aus Seitenleiste entfernen")
+        case .locateFolder:
+            return Translations(en: "Locate…", tr: "Konumunu Bul…", de: "Suchen…")
+        case .folderNotFound:
+            return Translations(en: "Folder not found", tr: "Klasör bulunamadı", de: "Ordner nicht gefunden")
+        case .showInFinder:
+            return Translations(en: "Show in Finder", tr: "Finder'da Göster", de: "Im Finder zeigen")
+        case .newSubfolder:
+            return Translations(en: "New Folder", tr: "Yeni Klasör", de: "Neuer Ordner")
         }
     }
 }

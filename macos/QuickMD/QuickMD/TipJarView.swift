@@ -10,11 +10,11 @@ struct TipJarView: View {
         VStack(spacing: 20) {
             // Header
             VStack(spacing: 8) {
-                Text("Support QuickMD")
+                Text("Support ClarityPad")
                     .font(.title2)
                     .fontWeight(.bold)
 
-                Text("QuickMD is free and always will be. If you find it useful, consider leaving a tip!")
+                Text("ClarityPad is free and always will be. If you find it useful, consider leaving a tip!")
                     .font(.body)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)

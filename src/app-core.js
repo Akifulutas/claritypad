@@ -848,10 +848,10 @@
         leaveFolder: "Leave Folder…",
         stopSharing: "Stop Sharing…",
         useWithAI: "Use with AI",
-        copyForAI: "Copy for ChatGPT, Claude, Gemini…",
+        copyForAI: "Copy content",
         promptTemplates: "Ready-made prompts",
         pasteAIAnswer: "Paste AI answer as new note",
-        copyFolderPath: "Copy folder path (for AI apps)",
+        copyFolderPath: "Copy path",
         sendCopy: "Send a Copy",
         markdownFile: "Markdown file",
         pdfFile: "PDF",
@@ -1152,10 +1152,10 @@
         leaveFolder: "Klasörden Ayrıl…",
         stopSharing: "Paylaşımı Durdur…",
         useWithAI: "Yapay zekâ ile kullan",
-        copyForAI: "ChatGPT, Claude, Gemini… için kopyala",
+        copyForAI: "İçeriği kopyala",
         promptTemplates: "Hazır komutlar",
         pasteAIAnswer: "Yapay zekâ cevabını yeni not olarak yapıştır",
-        copyFolderPath: "Klasör yolunu kopyala (yapay zekâ uygulamaları için)",
+        copyFolderPath: "Yolu kopyala",
         sendCopy: "Kopya Gönder",
         markdownFile: "Markdown dosyası",
         pdfFile: "PDF",
@@ -1456,10 +1456,10 @@
         leaveFolder: "Ordner verlassen…",
         stopSharing: "Freigabe beenden…",
         useWithAI: "Mit KI verwenden",
-        copyForAI: "Für ChatGPT, Claude, Gemini… kopieren",
+        copyForAI: "Inhalt kopieren",
         promptTemplates: "Fertige Prompts",
         pasteAIAnswer: "KI-Antwort als neue Notiz einfügen",
-        copyFolderPath: "Ordnerpfad kopieren (für KI-Apps)",
+        copyFolderPath: "Pfad kopieren",
         sendCopy: "Kopie senden",
         markdownFile: "Markdown-Datei",
         pdfFile: "PDF",
@@ -7955,27 +7955,9 @@
     }
 
     const collapsedProjectIds = new Set();
-    let projectsSectionCollapsed = false;
-    let sharedSectionCollapsed = false;
 
     const OPEN_FOLDER_SVG_INNER = '<path d="M3 19V6a2 2 0 0 1 2-2h4.2l2 2.4H18a2 2 0 0 1 2 2v1.6"/><path d="M3.6 19.5l2-8.2A1.8 1.8 0 0 1 7.4 10h12.8a1.4 1.4 0 0 1 1.35 1.8l-1.9 7.2a1.8 1.8 0 0 1-1.75 1.3H5a1.4 1.4 0 0 1-1.4-.8z"/>';
     const CLOSED_FOLDER_SVG_INNER = '<path d="M3 6a2 2 0 0 1 2-2h4.5l2 2.4H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/><line x1="3" y1="10" x2="21" y2="10"/>';
-
-    function toggleProjectsSection(kind) {
-      if (kind === "shared") {
-        sharedSectionCollapsed = !sharedSectionCollapsed;
-        const btn = document.getElementById("sharedFoldersHeading");
-        const list = document.getElementById("sharedFolderList");
-        if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", String(!sharedSectionCollapsed));
-        if (list && typeof list.hidden === "boolean") list.hidden = sharedSectionCollapsed;
-      } else {
-        projectsSectionCollapsed = !projectsSectionCollapsed;
-        const btn = document.getElementById("projectsSectionToggleBtn");
-        const list = document.getElementById("folderList");
-        if (btn && typeof btn.setAttribute === "function") btn.setAttribute("aria-expanded", String(!projectsSectionCollapsed));
-        if (list && typeof list.hidden === "boolean") list.hidden = projectsSectionCollapsed;
-      }
-    }
 
     function createFolderRowElement(folderId) {
       const li = document.createElement("li");
@@ -8685,20 +8667,11 @@
         if (isAllView) allBtn.setAttribute("aria-current", "true");
         else allBtn.removeAttribute("aria-current");
       }
-      const sharedSectionEl = document.getElementById("sharedFoldersSection");
-      const sharedFolderListEl = document.getElementById("sharedFolderList");
-
       const existingFolders = new Map();
       Array.from(folderListEl.children).forEach(el => {
         const fid = el.getAttribute && el.getAttribute("data-folder-id");
         if (fid) existingFolders.set(fid, el);
       });
-      if (sharedFolderListEl && sharedFolderListEl.children) {
-        Array.from(sharedFolderListEl.children).forEach(el => {
-          const fid = el.getAttribute && el.getAttribute("data-folder-id");
-          if (fid) existingFolders.set(fid, el);
-        });
-      }
 
       const foldedQ = foldSearchText(librarySearchQuery || "").trim();
 
@@ -8813,27 +8786,19 @@
         return nodes;
       };
 
-        if (spacesActive && sharedFolderListEl && typeof sharedFolderListEl.appendChild === "function") {
-          const localFolders = folders.filter(f => !f.sharedSpace);
-          const sharedFolders = folders.filter(f => Boolean(f.sharedSpace));
-          reconcileListChildren(folderListEl, localFolders.flatMap(buildFolderBranchNodes));
-          reconcileListChildren(sharedFolderListEl, sharedFolders.flatMap(buildFolderBranchNodes));
-          const pendingInvCount = (typeof spaceRuntime !== "undefined" && Array.isArray(spaceRuntime.incomingInvitations))
-            ? spaceRuntime.incomingInvitations.length
-            : 0;
-          if (typeof renderSidebarPendingInvitations === "function") {
-            renderSidebarPendingInvitations();
-          }
-          if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
-            const showSharedSection = sharedFolders.length > 0 || pendingInvCount > 0;
-            sharedSectionEl.hidden = !showSharedSection;
-            if (sharedSectionEl.style) sharedSectionEl.style.display = showSharedSection ? "" : "none";
-          }
-        } else {
+      if (spacesActive) {
         reconcileListChildren(folderListEl, folders.flatMap(buildFolderBranchNodes));
-        if (sharedSectionEl && typeof sharedSectionEl.hidden === "boolean") {
-          sharedSectionEl.hidden = true;
-          if (sharedSectionEl.style) sharedSectionEl.style.display = "none";
+        if (typeof renderSidebarPendingInvitations === "function") {
+          renderSidebarPendingInvitations();
+        }
+      } else {
+        const localOnlyFolders = folders.filter(f => !f.sharedSpace);
+        reconcileListChildren(folderListEl, localOnlyFolders.flatMap(buildFolderBranchNodes));
+        const invListEl = document.getElementById("sharedPendingInvitationsList");
+        if (invListEl) {
+          invListEl.innerHTML = "";
+          invListEl.hidden = true;
+          if (invListEl.style) invListEl.style.display = "none";
         }
       }
 

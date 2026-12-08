@@ -215,13 +215,15 @@ enum FolderListing {
     struct ChangeFilter: Sendable {
         /// Each root spelling with one trailing "/".
         let bases: [[UInt8]]
+        let includeContentModifications: Bool
 
-        init(roots: [String]) {
+        init(roots: [String], includeContentModifications: Bool = false) {
             bases = roots.map { Array(($0.hasSuffix("/") ? $0 : $0 + "/").utf8) }
+            self.includeContentModifications = includeContentModifications
         }
 
         func isRelevant(flags: UInt32, path: UnsafeBufferPointer<UInt8>) -> Bool {
-            guard FolderListing.isRelevantEventFlags(flags) else { return false }
+            guard FolderListing.isRelevantEventFlags(flags, includeContentModifications: includeContentModifications) else { return false }
             if flags & FolderListing.lookAgainFlags != 0 { return true }
             var end = path.count
             if end > 0, path[end - 1] == FolderListing.slashByte { end -= 1 }
@@ -275,10 +277,14 @@ enum FolderListing {
     /// (`ChangeOwner` + `IsFile`), xattrs, inode metadata (mtime) or Finder
     /// info — a busy tree writes those all the time and the listing (names
     /// only) cannot change.
-    static func isRelevantEventFlags(_ flags: UInt32) -> Bool {
+    static func isRelevantEventFlags(_ flags: UInt32, includeContentModifications: Bool = false) -> Bool {
         let structural = UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved
                                     | kFSEventStreamEventFlagItemRenamed)
         if flags & (structural | lookAgainFlags) != 0 { return true }
+        if includeContentModifications,
+           flags & UInt32(kFSEventStreamEventFlagItemModified) != 0 {
+            return true
+        }
         if flags & UInt32(kFSEventStreamEventFlagItemChangeOwner) != 0,
            flags & UInt32(kFSEventStreamEventFlagItemIsDir) != 0 { return true }
         return flags == 0
@@ -288,8 +294,8 @@ enum FolderListing {
     /// root must agree that it is not under a skipped name; see
     /// `isRelevantChange(atPath:root:)`). The root's own event (its path IS
     /// the root) is judged by its flags alone.
-    static func isRelevantChange(_ change: Change, roots: [String]) -> Bool {
-        guard isRelevantEventFlags(change.flags) else { return false }
+    static func isRelevantChange(_ change: Change, roots: [String], includeContentModifications: Bool = false) -> Bool {
+        guard isRelevantEventFlags(change.flags, includeContentModifications: includeContentModifications) else { return false }
         if change.flags & lookAgainFlags != 0 { return true }
         var bytes = Array(change.path.utf8)
         if bytes.last == slashByte { bytes.removeLast() }
