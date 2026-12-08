@@ -6866,6 +6866,27 @@ function runAllTests(htmlFilePath) {
       `srcParts=${srcPartsOk}, parity=${rebuiltFromSrc === html}, buildCli=${buildCheckCliOk}, a11yCli=${a11yCliOk}, ci=${ciNext4Ok}`
     );
 
+    // Suite 26.17: Flexible In-Document Search (case/diacritic/hyphen/slash-insensitive + instant jump)
+    const flexText = "Stop-and-Wait ARQ, TCP/IP, Wi-Fi, Sınav Hazırlık, İSTANBUL, Übung 1, Straße, a table, a -> b";
+    const matchSlices = (q) => sandbox.findFlexibleMatchRanges(flexText, q).map(r => flexText.slice(r.start, r.end));
+    const flexOk =
+      JSON.stringify(matchSlices("stop and wait")) === JSON.stringify(["Stop-and-Wait"]) &&
+      JSON.stringify(matchSlices("stop-and-wait")) === JSON.stringify(["Stop-and-Wait"]) &&
+      JSON.stringify(matchSlices("stopandwait")) === JSON.stringify(["Stop-and-Wait"]) &&
+      JSON.stringify(matchSlices("tcp ip")) === JSON.stringify(["TCP/IP"]) &&
+      JSON.stringify(matchSlices("wifi")) === JSON.stringify(["Wi-Fi"]) &&
+      JSON.stringify(matchSlices("sinav hazirlik")) === JSON.stringify(["Sınav Hazırlık"]) &&
+      JSON.stringify(matchSlices("istanbul")) === JSON.stringify(["İSTANBUL"]) &&
+      JSON.stringify(matchSlices("ubung-1")) === JSON.stringify(["Übung 1"]) &&
+      JSON.stringify(matchSlices("strasse")) === JSON.stringify(["Straße"]) &&
+      JSON.stringify(matchSlices("at")) === JSON.stringify([]) &&
+      JSON.stringify(matchSlices("->")) === JSON.stringify(["->"]) &&
+      html.includes('scrollElementInPreview(active, "center", false)');
+    test("Flexible In-Document Find matches hyphens/slashes/TR-DE diacritics without false positives & uses instant jump",
+      flexOk,
+      `stopAndWait=${JSON.stringify(matchSlices("stop and wait"))}, at=${JSON.stringify(matchSlices("at"))}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

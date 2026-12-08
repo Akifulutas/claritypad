@@ -306,7 +306,7 @@ struct LibraryEditorStageView: View {
         }
         .overlay(alignment: .topTrailing) {
             Group {
-                if showSearch && layout == .readerOnly {
+                if showSearch {
                     SearchBar(
                         searchText: $searchText,
                         isVisible: $showSearch,
@@ -733,7 +733,7 @@ struct LibraryEditorStageView: View {
         )
         matchBlockIds = results.matchBlockIds
         currentMatchIndex = 0
-        focusMatch(at: 0, scrollToMatch: !matchBlockIds.isEmpty)
+        focusMatch(at: 0, scrollToMatch: !matchBlockIds.isEmpty, isStep: false)
     }
 
     private func stepSearchMatch(delta: Int) {
@@ -741,10 +741,11 @@ struct LibraryEditorStageView: View {
         let count = matchBlockIds.count
         let next = (currentMatchIndex + delta + count) % count
         currentMatchIndex = next
-        focusMatch(at: next, scrollToMatch: true)
+        focusMatch(at: next, scrollToMatch: true, isStep: true)
     }
 
-    private func focusMatch(at index: Int, scrollToMatch: Bool) {
+    private func focusMatch(at index: Int, scrollToMatch: Bool, isStep: Bool) {
+        let previousBlockId = focusedBlockId
         guard let focus = DocumentSearch.focus(in: matchBlockIds, at: index) else {
             focusedBlockId = nil
             focusedOccInBlock = nil
@@ -755,7 +756,10 @@ struct LibraryEditorStageView: View {
         if scrollToMatch {
             scrollTrigger &+= 1
             scrollRequest = VirtualBlockList.ScrollRequest(
-                blockId: focus.blockId, anchor: .match, animated: true, token: scrollTrigger
+                blockId: focus.blockId,
+                anchor: (isStep && previousBlockId == focus.blockId) ? .match : .center,
+                animated: false,
+                token: scrollTrigger
             )
         }
     }

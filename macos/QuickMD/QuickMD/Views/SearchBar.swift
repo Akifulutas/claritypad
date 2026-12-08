@@ -19,7 +19,7 @@ struct SearchBar: View {
 
     var body: some View {
         pillContent
-            .frame(maxWidth: 256)
+            .frame(maxWidth: 290)
             .searchBarCapsuleGlass(colorScheme: colorScheme)
             .contentShape(Capsule())
             .shadow(
@@ -71,12 +71,14 @@ struct SearchBar: View {
                             accessibilityLabel: l10n[.previousMatch],
                             action: onPrevious
                         )
+                        .keyboardShortcut("g", modifiers: [.command, .shift])
                         SearchBarIconButton(
                             systemName: "chevron.right",
                             help: l10n[.nextMatch],
                             accessibilityLabel: l10n[.nextMatch],
                             action: onNext
                         )
+                        .keyboardShortcut("g", modifiers: .command)
                     }
                 }
             }
@@ -121,7 +123,7 @@ private struct SearchBarIconButton: View {
             Image(systemName: systemName)
                 .font(.system(size: iconSize, weight: .semibold))
                 .foregroundStyle(isHovered ? Color.primary : Color.secondary)
-                .frame(width: 20, height: 20)
+                .frame(width: 24, height: 24)
                 .background(
                     Circle()
                         .fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)

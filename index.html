@@ -18814,11 +18814,142 @@ ${bodyTex}
       }
     }
 
+    function foldFlexibleChar(ch) {
+      switch (ch) {
+        case "İ": case "I": case "ı": case "i": return "i";
+        case "Ş": case "ş": return "s";
+        case "Ğ": case "ğ": return "g";
+        case "Ü": case "ü": return "u";
+        case "Ö": case "ö": return "o";
+        case "Ç": case "ç": return "c";
+        case "Ä": case "ä": return "a";
+        case "ß": case "ẞ": return "ss";
+        default: {
+          const code = ch.charCodeAt(0);
+          if (code >= 65 && code <= 90) return String.fromCharCode(code + 32);
+          if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) return ch;
+          return ch.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        }
+      }
+    }
+
+    function isFlexibleIntraWordJoiner(ch) {
+      return ch === "-" || ch === "\u2010" || ch === "\u2011" || ch === "\u2012" ||
+             ch === "\u2013" || ch === "\u2014" || ch === "\u2212" ||
+             ch === "_" || ch === "/" || ch === "\\" || ch === "\u00b7" ||
+             ch === "'" || ch === "\u2019";
+    }
+
+    function isFlexibleAlnumChar(ch) {
+      return /[\p{L}\p{N}]/u.test(ch);
+    }
+
+    function tokenizeFlexibleQuery(query) {
+      const tokens = [];
+      let cur = "";
+      for (const ch of String(query || "")) {
+        if (/[\u0300-\u036f]/.test(ch)) continue;
+        if (isFlexibleAlnumChar(ch)) {
+          cur += foldFlexibleChar(ch);
+        } else if (cur.length > 0) {
+          tokens.push(cur);
+          cur = "";
+        }
+      }
+      if (cur.length > 0) tokens.push(cur);
+      return tokens;
+    }
+
+    function findFlexibleMatchRanges(text, query) {
+      const str = String(text || "");
+      const q = String(query || "");
+      if (!str || !q) return [];
+
+      const tokens = tokenizeFlexibleQuery(q);
+      if (tokens.length === 0) {
+        const trimmed = q.trim();
+        if (!trimmed) return [];
+        const out = [];
+        let pos = 0;
+        let idx = str.indexOf(q, pos);
+        while (idx !== -1) {
+          out.push({ start: idx, end: idx + q.length });
+          pos = idx + Math.max(q.length, 1);
+          idx = str.indexOf(q, pos);
+        }
+        return out;
+      }
+
+      const units = [];
+      let lastWasSpace = true;
+      let i = 0;
+      while (i < str.length) {
+        const cp = str.codePointAt(i);
+        const charLen = cp > 0xffff ? 2 : 1;
+        const ch = str.slice(i, i + charLen);
+        const start = i;
+        const end = i + charLen;
+        i = end;
+
+        if (/^[\u0300-\u036f]$/.test(ch)) {
+          if (units.length > 0 && !units[units.length - 1].isSpace) {
+            units[units.length - 1].end = end;
+          }
+          continue;
+        }
+        if (isFlexibleAlnumChar(ch)) {
+          const folded = foldFlexibleChar(ch);
+          for (let k = 0; k < folded.length; k++) {
+            units.push({ ch: folded[k], start, end, isSpace: false });
+          }
+          lastWasSpace = false;
+        } else if (isFlexibleIntraWordJoiner(ch)) {
+          continue;
+        } else if (!lastWasSpace) {
+          units.push({ ch: " ", start, end, isSpace: true });
+          lastWasSpace = true;
+        }
+      }
+
+      const ranges = [];
+      const uLen = units.length;
+      let u = 0;
+      while (u < uLen) {
+        if (units[u].isSpace) { u++; continue; }
+        let cursor = u;
+        let lastMatched = u;
+        let ok = true;
+        for (let t = 0; t < tokens.length; t++) {
+          if (t > 0 && cursor < uLen && units[cursor].isSpace) {
+            cursor++;
+          }
+          const tok = tokens[t];
+          if (cursor + tok.length > uLen) { ok = false; break; }
+          for (let c = 0; c < tok.length; c++) {
+            const unit = units[cursor];
+            if (unit.isSpace || unit.ch !== tok[c]) { ok = false; break; }
+            lastMatched = cursor;
+            cursor++;
+          }
+          if (!ok) break;
+        }
+        if (ok) {
+          const mStart = units[u].start;
+          const mEnd = units[lastMatched].end;
+          if (mEnd > mStart) ranges.push({ start: mStart, end: mEnd });
+          u = lastMatched + 1;
+        } else {
+          u++;
+        }
+      }
+      return ranges;
+    }
+
     function highlightCurrentFindMatch(shouldScroll = true) {
       findMatches.forEach((m, i) => m.classList.toggle("current", i === findCurrentIdx));
       const active = findMatches[findCurrentIdx];
       if (shouldScroll && active) {
-        scrollElementInPreview(active, "center");
+        scrollElementInPreview(active, "center", false);
       }
       updateFindCounter();
     }
@@ -18836,7 +18967,6 @@ ${bodyTex}
         updateFindCounter();
         return;
       }
-      const lowerQ = q.toLowerCase();
 
       // Hydrate matching lazy offscreen blocks before walking preview text so Find covers the entire document
       if (currentDocBlocks.length > 0 && currentDocContent && preview && preview.children) {
@@ -18855,7 +18985,7 @@ ${bodyTex}
             const raw = typeof meta.raw === "string"
               ? meta.raw
               : docLines.slice(meta.startLine, meta.endLine + 1).join("\n");
-            if (raw.toLowerCase().includes(lowerQ)) {
+            if (findFlexibleMatchRanges(raw, q).length > 0) {
               meta.raw = raw;
               const blkEl = ensureBlockHydratedSync(i, true);
               if (blkEl) newlyHydrated.push(blkEl);
@@ -18885,24 +19015,23 @@ ${bodyTex}
 
       let n;
       while ((n = walker.nextNode())) {
-        if (n.nodeValue.toLowerCase().includes(lowerQ)) nodesToSearch.push(n);
+        const ranges = findFlexibleMatchRanges(n.nodeValue, q);
+        if (ranges.length > 0) nodesToSearch.push({ node: n, ranges });
       }
 
-      nodesToSearch.forEach(textNode => {
+      nodesToSearch.forEach(({ node: textNode, ranges }) => {
         const text = textNode.nodeValue;
-        const lowerText = text.toLowerCase();
         const frag = document.createDocumentFragment();
         let lastIdx = 0;
-        let idx = lowerText.indexOf(lowerQ, lastIdx);
-        while (idx !== -1) {
-          if (idx > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, idx)));
+        for (let r = 0; r < ranges.length; r++) {
+          const { start, end } = ranges[r];
+          if (start > lastIdx) frag.appendChild(document.createTextNode(text.slice(lastIdx, start)));
           const mark = document.createElement("mark");
           mark.className = "find-match";
-          mark.textContent = text.slice(idx, idx + q.length);
+          mark.textContent = text.slice(start, end);
           frag.appendChild(mark);
           findMatches.push(mark);
-          lastIdx = idx + q.length;
-          idx = lowerText.indexOf(lowerQ, lastIdx);
+          lastIdx = end;
         }
         if (lastIdx < text.length) frag.appendChild(document.createTextNode(text.slice(lastIdx)));
         if (textNode.parentNode) textNode.parentNode.replaceChild(frag, textNode);
@@ -18965,13 +19094,13 @@ ${bodyTex}
       }
     }
 
-    function scrollElementInPreview(el, block = "start") {
+    function scrollElementInPreview(el, block = "start", smooth = true) {
       if (!el) return;
       if (!previewShell || typeof el.getBoundingClientRect !== "function" || typeof previewShell.getBoundingClientRect !== "function") {
         if (typeof el.scrollIntoView === "function") {
-          programmaticPreviewScrollUntil = Date.now() + 1200;
-          suppressScrollSync("preview", 1200);
-          el.scrollIntoView({ behavior: "smooth", block });
+          programmaticPreviewScrollUntil = smooth ? Date.now() + 1200 : 0;
+          suppressScrollSync("preview", smooth ? 1200 : 250);
+          el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block });
         }
         return;
       }
@@ -18981,7 +19110,7 @@ ${bodyTex}
       const offset = block === "center"
         ? (elRect.top - shellRect.top) - Math.max(0, (previewShell.clientHeight - elRect.height) / 2)
         : (elRect.top - shellRect.top) - 24;
-      scrollPreviewTo(currentTop + offset, true);
+      scrollPreviewTo(currentTop + offset, smooth);
     }
 
     function scrollToPreviewTop() {
@@ -19815,6 +19944,14 @@ ${bodyTex}
         e.preventDefault();
         toggleFindBar(true);
         return;
+      }
+      if (((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "g" || e.key === "G" || e.code === "KeyG")) || e.key === "F3") {
+        const findBarEl = document.getElementById("findBar");
+        if (findBarEl && findBarEl.classList && findBarEl.classList.contains("open") && findMatches.length > 0) {
+          e.preventDefault();
+          stepFindMatch(e.shiftKey ? -1 : 1);
+          return;
+        }
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "c" || e.key === "C")) {
         e.preventDefault();

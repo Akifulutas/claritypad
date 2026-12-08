@@ -1121,7 +1121,7 @@ struct VirtualBlockList: NSViewRepresentable {
             let contentHeight = scrollView.contentView.bounds.height - insets.top - insets.bottom
             let target = matchMidY - contentHeight / 2
             guard abs(target - contentTopY()) > 0.5 else { return }
-            place(row: row, offset: target - blockTopY(row), animated: true)
+            place(row: row, offset: target - blockTopY(row), animated: false)
         }
 
         // MARK: - Scroll offset arithmetic

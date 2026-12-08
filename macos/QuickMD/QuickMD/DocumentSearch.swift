@@ -18,34 +18,224 @@ struct ParsedDocument: Sendable {
 
 // MARK: - Shared Search Highlighting
 
-/// The ranges (UTF-16, into `string`) of every occurrence of `term`, in order:
-/// case-insensitive (both sides `lowercased()`), otherwise Foundation's default
-/// comparison, non-overlapping. The ONE matcher behind the NSTextView-hosted
-/// highlights (`applyNSSearchHighlight`) — and behind `DocumentSearch`'s count
-/// for tables, which is how a table's count equals what its view highlights.
+/// Flexible, Unicode/locale-aware search matcher returning exact UTF-16
+/// `NSRange`s into `string` (non-overlapping, in reading order).
 ///
-/// The ranges must index the ORIGINAL string (the highlight applies them to
-/// the view's storage). Lowercasing can change the UTF-16 length ("İ" U+0130
-/// becomes "i̇", two units), and a range found in the lowercased copy then
-/// points one unit further per such character — every later highlight of the
-/// row (a whole table) drifts and the last one can be clipped. Only then is
-/// the original searched with `.caseInsensitive`; ordinary text keeps the
-/// lowercased search exactly as before.
+/// General rules:
+/// - Case-insensitive and diacritic-insensitive (including Turkish `İ/ı/ş/ğ/ü/ö/ç`
+///   and German `ä/ö/ü/ß` → `ss`).
+/// - Intra-word joiners (`-`, `–`, `—`, `‑`, `−`, `_`, `/`, `\`, `·`, `'`, `’`)
+///   are optional, so `"stop and wait"`, `"stop-and-wait"`, and `"stopandwait"`
+///   all match `"Stop-and-Wait"`, and `"tcp ip"` matches `"TCP/IP"`.
+/// - Multi-token queries allow 0 or 1 collapsed separator between tokens, while
+///   single tokens never jump across whitespace (preventing `"at"` from matching
+///   `"a table"`).
+/// - Pure-symbol queries (no letters or digits, e.g. `"->"` or `"---"`) fall back
+///   to literal case-insensitive substring matching.
+/// - Every folded character retains its exact original UTF-16 `[start, end)` span,
+///   eliminating highlight drift on length-changing characters like `"İ"` or `"ß"`.
 func searchMatchRanges(in string: String, term: String) -> [NSRange] {
-    guard !term.isEmpty else { return [] }
-    let original = string as NSString
-    let lowerHaystack = string.lowercased() as NSString
-    let lengthPreserved = lowerHaystack.length == original.length
-    let haystack = lengthPreserved ? lowerHaystack : original
-    let needle = (lengthPreserved ? term.lowercased() : term) as NSString
-    let options: NSString.CompareOptions = lengthPreserved ? [] : .caseInsensitive
-    guard needle.length > 0, haystack.length >= needle.length else { return [] }
+    guard !term.isEmpty, !string.isEmpty else { return [] }
+
+    let tokens = flexibleSearchTokens(from: term)
+    if tokens.isEmpty {
+        // Pure-punctuation / whitespace query: literal case-insensitive fallback
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return literalCaseInsensitiveRanges(in: string, term: term)
+    }
+
+    let units = buildFlexibleHaystackUnits(from: string)
+    guard !units.isEmpty else { return [] }
 
     var ranges: [NSRange] = []
+    let unitCount = units.count
+    var i = 0
+
+    while i < unitCount {
+        if units[i].isSpace {
+            i += 1
+            continue
+        }
+        if let endIdx = matchFlexibleTokens(tokens, in: units, startingAt: i) {
+            let startUTF16 = units[i].utf16Start
+            let endUTF16 = units[endIdx].utf16End
+            if endUTF16 > startUTF16 {
+                ranges.append(NSRange(location: startUTF16, length: endUTF16 - startUTF16))
+            }
+            i = endIdx + 1
+        } else {
+            i += 1
+        }
+    }
+
+    return ranges
+}
+
+private struct FlexibleSearchUnit {
+    let scalar: UInt32 // 0 represents a collapsed whitespace/word-break separator
+    let utf16Start: Int
+    let utf16End: Int
+    var isSpace: Bool { scalar == 0 }
+}
+
+private func isFlexibleIntraWordJoiner(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x002D, // '-'
+         0x2010, // '‐' hyphen
+         0x2011, // '‑' non-breaking hyphen
+         0x2012, // '‒' figure dash
+         0x2013, // '–' en dash
+         0x2014, // '—' em dash
+         0x2212, // '−' minus sign
+         0x005F, // '_'
+         0x002F, // '/'
+         0x005C, // '\\'
+         0x00B7, // '·'
+         0x0027, // '\''
+         0x2019: // '’'
+        return true
+    default:
+        return false
+    }
+}
+
+private func isFlexibleAlnumScalar(_ scalar: Unicode.Scalar) -> Bool {
+    scalar.properties.isAlphabetic || CharacterSet.decimalDigits.contains(scalar)
+}
+
+private func foldFlexibleScalar(_ scalar: Unicode.Scalar) -> [UInt32] {
+    switch scalar.value {
+    case 0x0130, 0x0131, 0x0049, 0x0069: // İ, ı, I, i
+        return [0x0069]
+    case 0x015E, 0x015F: // Ş, ş
+        return [0x0073]
+    case 0x011E, 0x011F: // Ğ, ğ
+        return [0x0067]
+    case 0x00DC, 0x00FC: // Ü, ü
+        return [0x0075]
+    case 0x00D6, 0x00F6: // Ö, ö
+        return [0x006F]
+    case 0x00C7, 0x00E7: // Ç, ç
+        return [0x0063]
+    case 0x00C4, 0x00E4: // Ä, ä
+        return [0x0061]
+    case 0x00DF, 0x1E9E: // ß, ẞ
+        return [0x0073, 0x0073]
+    default:
+        // Fast path for ASCII letters/digits
+        if scalar.value >= 0x0041 && scalar.value <= 0x005A {
+            return [scalar.value + 32]
+        }
+        if (scalar.value >= 0x0061 && scalar.value <= 0x007A) || (scalar.value >= 0x0030 && scalar.value <= 0x0039) {
+            return [scalar.value]
+        }
+        let folded = String(scalar).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        var out: [UInt32] = []
+        for s in folded.unicodeScalars where s.properties.generalCategory != .nonspacingMark {
+            out.append(s.value)
+        }
+        return out
+    }
+}
+
+private func flexibleSearchTokens(from term: String) -> [[UInt32]] {
+    var tokens: [[UInt32]] = []
+    var current: [UInt32] = []
+    for scalar in term.unicodeScalars {
+        if scalar.properties.generalCategory == .nonspacingMark {
+            continue
+        }
+        if isFlexibleAlnumScalar(scalar) {
+            current.append(contentsOf: foldFlexibleScalar(scalar))
+        } else if !current.isEmpty {
+            tokens.append(current)
+            current.removeAll(keepingCapacity: true)
+        }
+    }
+    if !current.isEmpty {
+        tokens.append(current)
+    }
+    return tokens
+}
+
+private func buildFlexibleHaystackUnits(from string: String) -> [FlexibleSearchUnit] {
+    var units: [FlexibleSearchUnit] = []
+    units.reserveCapacity(string.utf16.count)
+    var utf16Offset = 0
+    var lastWasSpace = true
+
+    for scalar in string.unicodeScalars {
+        let scalarLen = scalar.utf16.count
+        let start = utf16Offset
+        let end = utf16Offset + scalarLen
+        utf16Offset = end
+
+        if scalar.properties.generalCategory == .nonspacingMark {
+            // Attach combining mark's UTF-16 span to the preceding emitted character
+            if let last = units.indices.last, !units[last].isSpace {
+                units[last] = FlexibleSearchUnit(
+                    scalar: units[last].scalar,
+                    utf16Start: units[last].utf16Start,
+                    utf16End: end
+                )
+            }
+            continue
+        }
+
+        if isFlexibleAlnumScalar(scalar) {
+            let folded = foldFlexibleScalar(scalar)
+            for code in folded {
+                units.append(FlexibleSearchUnit(scalar: code, utf16Start: start, utf16End: end))
+            }
+            lastWasSpace = false
+        } else if isFlexibleIntraWordJoiner(scalar) {
+            // Intra-word joiners (-, –, —, _, /, etc.) are transparent inside words
+            continue
+        } else {
+            // Whitespace or other punctuation becomes a single collapsed word separator
+            if !lastWasSpace {
+                units.append(FlexibleSearchUnit(scalar: 0, utf16Start: start, utf16End: end))
+                lastWasSpace = true
+            }
+        }
+    }
+    return units
+}
+
+private func matchFlexibleTokens(_ tokens: [[UInt32]], in units: [FlexibleSearchUnit], startingAt startIndex: Int) -> Int? {
+    let unitCount = units.count
+    var cursor = startIndex
+    var lastMatchedIndex = startIndex
+
+    for (tokenIdx, token) in tokens.enumerated() {
+        if tokenIdx > 0 {
+            if cursor < unitCount && units[cursor].isSpace {
+                cursor += 1
+            }
+        }
+        guard cursor + token.count <= unitCount else { return nil }
+        for expected in token {
+            let unit = units[cursor]
+            if unit.isSpace || unit.scalar != expected {
+                return nil
+            }
+            lastMatchedIndex = cursor
+            cursor += 1
+        }
+    }
+    return lastMatchedIndex
+}
+
+private func literalCaseInsensitiveRanges(in string: String, term: String) -> [NSRange] {
+    let original = string as NSString
+    let needle = term as NSString
+    guard needle.length > 0, original.length >= needle.length else { return [] }
+    var ranges: [NSRange] = []
     var location = 0
-    while location < haystack.length {
-        let searchRange = NSRange(location: location, length: haystack.length - location)
-        let found = haystack.range(of: needle as String, options: options, range: searchRange)
+    while location < original.length {
+        let searchRange = NSRange(location: location, length: original.length - location)
+        let found = original.range(of: needle as String, options: .caseInsensitive, range: searchRange)
         if found.location == NSNotFound { break }
         ranges.append(found)
         location = found.location + max(found.length, 1)

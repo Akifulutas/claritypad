@@ -677,4 +677,25 @@ extension SearchTests {
         XCTAssertGreaterThan(second.midY - first.midY, 90 * 12)
         XCTAssertGreaterThanOrEqual(first.minY, 11)
     }
+
+    func testFlexibleSearchMatchesHyphensDashesSlashesAndTurkishGermanDiacritics() {
+        let text = "Stop-and-Wait ARQ, TCP/IP, Wi-Fi, Sınav Hazırlık, İSTANBUL, Übung 1, Straße, a table, a -> b"
+        let ns = text as NSString
+
+        func matchedStrings(_ term: String) -> [String] {
+            searchMatchRanges(in: text, term: term).map { ns.substring(with: $0) }
+        }
+
+        XCTAssertEqual(matchedStrings("stop and wait"), ["Stop-and-Wait"])
+        XCTAssertEqual(matchedStrings("stop-and-wait"), ["Stop-and-Wait"])
+        XCTAssertEqual(matchedStrings("stopandwait"), ["Stop-and-Wait"])
+        XCTAssertEqual(matchedStrings("tcp ip"), ["TCP/IP"])
+        XCTAssertEqual(matchedStrings("wifi"), ["Wi-Fi"])
+        XCTAssertEqual(matchedStrings("sinav hazirlik"), ["Sınav Hazırlık"])
+        XCTAssertEqual(matchedStrings("istanbul"), ["İSTANBUL"])
+        XCTAssertEqual(matchedStrings("ubung-1"), ["Übung 1"])
+        XCTAssertEqual(matchedStrings("strasse"), ["Straße"])
+        XCTAssertEqual(matchedStrings("at"), [], "single token must not match across whitespace in 'a table'")
+        XCTAssertEqual(matchedStrings("->"), ["->"], "pure symbol query falls back to literal match")
+    }
 }
