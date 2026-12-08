@@ -317,7 +317,8 @@ extension LibraryStore {
     func openLinkedProject(
         at folderURL: URL,
         bookmarkData: Data? = nil,
-        select: Bool = true
+        select: Bool = true,
+        immediateScan: Bool = true
     ) -> LibraryFolder {
         let stdURL = folderURL.standardizedFileURL
         let nfcPath = NoteTextUtilities.normalizeAbsoluteNFCPath(stdURL.path)
@@ -367,7 +368,7 @@ extension LibraryStore {
             index.activeFolderId = folder.id
         }
         saveIndexAtomically()
-        startWatchingLinkedProject(folder, immediateScan: true)
+        startWatchingLinkedProject(folder, immediateScan: immediateScan)
         return folder
     }
 
@@ -463,15 +464,18 @@ extension LibraryStore {
 
     /// Returns notes in a folder sorted according to its `sortOrder` when linked, or `order` otherwise.
     func sortedNotes(for folderId: String) -> [LibraryNote] {
+        let folder = index.folders.first(where: { $0.id == folderId })
         let raw = index.notes.filter { note in
             guard note.folderId == folderId else { return false }
             if let remotePath = note.remote?.path, LibraryNote.isHiddenSystemNotePath(remotePath) {
                 return false
             }
+            if folder?.isSharedSpace == true && LibraryNote.isHiddenSystemNotePath(note.relativePath) {
+                return false
+            }
             return true
         }
-        guard let folder = index.folders.first(where: { $0.id == folderId }),
-              folder.isLinkedFinderProject else {
+        guard let folder, folder.isLinkedFinderProject else {
             return raw.sorted { $0.order < $1.order }
         }
         return sortNotes(raw, using: folder.sortOrder)
@@ -619,6 +623,29 @@ extension LibraryStore {
                     remote: nil
                 )
                 updatedFolderNotes.append(newNote)
+            }
+        }
+
+        let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(snapshot.resolvedRootURL.standardizedFileURL.path)
+        let rootPrefix = rootStd.hasSuffix("/") ? rootStd : rootStd + "/"
+
+        // Preserve unsaved drafts and standalone external files pinned inside this folder
+        // that live outside the linked Finder root directory (e.g. Desktop-pinned files or loose root notes).
+        for existing in index.notes where existing.folderId == snapshot.folderId {
+            if existing.needsSaveLocation {
+                updatedFolderNotes.append(existing)
+                continue
+            }
+            if let extPath = existing.externalFilePath {
+                let extStd = NoteTextUtilities.normalizeAbsoluteNFCPath(
+                    URL(fileURLWithPath: extPath, isDirectory: false).standardizedFileURL.path
+                )
+                if !extStd.hasPrefix(rootPrefix) && Self.normalizedLinkedPathKey(extStd) != Self.normalizedLinkedPathKey(rootStd) {
+                    updatedFolderNotes.append(existing)
+                } else if fileSystem.ledger.shouldIgnoreWatcherEvent(path: extStd, currentContentHash: existing.contentHash),
+                          !updatedFolderNotes.contains(where: { $0.id == existing.id }) {
+                    updatedFolderNotes.append(existing)
+                }
             }
         }
 
@@ -791,9 +818,542 @@ extension LibraryStore {
         saveState = .saved
     }
 
+    // MARK: - ClarityPad Home, Creation & F3 Migration (`F3.1`–`F3.4`)
+
+    var isWorkspaceRootInsideSandboxContainer: Bool {
+        let stdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+        return stdPath.contains("/Library/Containers/")
+    }
+
+    func resolveOrPromptProjectsHomeDirectory(
+        allowPrompt: Bool = true,
+        allowTestFallbackToRoot: Bool = true
+    ) -> URL? {
+        if let granted = spaceSyncEngine.diskManager.resolveSpacesParentDirectory() {
+            return granted
+        }
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if isRunningTests && allowTestFallbackToRoot && spaceSyncEngine.diskManager.parentDirectoryPicker == nil {
+            ensureRootDirectories()
+            return rootURL
+        }
+        guard allowPrompt else { return nil }
+        return spaceSyncEngine.diskManager.chooseSpacesParentDirectory()
+    }
+
+    /// True ONLY for non-shared linked projects located inside ClarityPad's granted Home folder
+    /// (e.g. `~/Documents/ClarityPad/<Project>`) or migrated workspace root (`rootURL/<Project>`).
+    /// Externally opened folders (`Open Folder…` from Desktop, Code, etc.) ALWAYS return `false`.
+    func isProjectInsideClarityPadHome(_ folder: LibraryFolder) -> Bool {
+        guard folder.isLinkedFinderProject,
+              !folder.isSharedSpace,
+              let projectURL = linkedProjectRootURL(for: folder) else {
+            return false
+        }
+        let projectParentKey = Self.normalizedLinkedPathKey(
+            projectURL.standardizedFileURL.deletingLastPathComponent().path
+        )
+        if let homeDir = spaceSyncEngine.diskManager.resolveSpacesParentDirectory(),
+           Self.normalizedLinkedPathKey(homeDir.standardizedFileURL.path) == projectParentKey {
+            return true
+        }
+        if Self.normalizedLinkedPathKey(rootURL.standardizedFileURL.path) == projectParentKey {
+            return true
+        }
+        return false
+    }
+
+    /// `F3.2`: Creates `<ClarityPad Home>/<Name>/`, pins it as a linked Finder project, selects it,
+    /// and opens a new note (`Untitled.md`) ready for writing.
+    @discardableResult
+    func createNewProject(
+        named rawName: String,
+        createInitialNote: Bool = true,
+        select: Bool = true
+    ) -> LibraryFolder? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let homeDir = resolveOrPromptProjectsHomeDirectory(allowPrompt: true, allowTestFallbackToRoot: true) else {
+            return nil
+        }
+
+        let scoped = homeDir.startAccessingSecurityScopedResource()
+        defer { if scoped { homeDir.stopAccessingSecurityScopedResource() } }
+
+        let safeBase = NoteTextUtilities.sanitizeFileNameComponent(trimmed, fallback: "Project")
+        let fm = FileManager.default
+        try? fm.createDirectory(at: homeDir, withIntermediateDirectories: true)
+
+        var candidate = safeBase
+        var suffix = 2
+        while fm.fileExists(atPath: homeDir.appendingPathComponent(candidate, isDirectory: true).path) {
+            candidate = "\(safeBase) \(suffix)"
+            suffix += 1
+        }
+        let targetDir = homeDir.appendingPathComponent(candidate, isDirectory: true)
+        do {
+            try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        } catch {
+            saveState = .error("Could not create project folder: \(error.localizedDescription)")
+            return nil
+        }
+
+        let bookmark = ProjectRootStore.createSecurityScopedBookmark(for: targetDir)
+        let folder = openLinkedProject(at: targetDir, bookmarkData: bookmark, select: select, immediateScan: !createInitialNote)
+        if let idx = index.folders.firstIndex(where: { $0.id == folder.id }),
+           trimmed != index.folders[idx].name {
+            index.folders[idx].name = trimmed
+            saveIndexAtomically()
+        }
+        if createInitialNote {
+            _ = createLinkedNote(inFolderId: folder.id, subfolderRelativePath: "", content: "", select: select)
+            projectRootStore.triggerScan(folderId: folder.id)
+        }
+        return index.folders.first(where: { $0.id == folder.id }) ?? folder
+    }
+
+    /// Renames a linked project: inside ClarityPad Home renames the Finder directory too;
+    /// externally opened projects update only their sidebar display label (`§3.3` / `§4.4 #3`).
+    @discardableResult
+    func renameLinkedProject(_ folderId: String, to trimmedName: String) -> Bool {
+        guard !trimmedName.isEmpty,
+              let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              index.folders[idx].isLinkedFinderProject else {
+            return false
+        }
+        flushPendingSaves()
+        let folder = index.folders[idx]
+
+        guard !folder.isSharedSpace,
+              isProjectInsideClarityPadHome(folder),
+              let oldURL = linkedProjectRootURL(for: folder) else {
+            index.folders[idx].name = trimmedName
+            index.folders[idx].updatedAt = Date()
+            saveIndexAtomically()
+            return true
+        }
+
+        let parentURL = oldURL.deletingLastPathComponent()
+        let scoped = parentURL.startAccessingSecurityScopedResource()
+        defer { if scoped { parentURL.stopAccessingSecurityScopedResource() } }
+
+        let desiredDir = NoteTextUtilities.sanitizeFileNameComponent(trimmedName, fallback: folder.directoryName)
+        let oldPrefixKey = Self.normalizedLinkedPathKey(oldURL.standardizedFileURL.path)
+        let oldPrefixSlash = NoteTextUtilities.normalizeAbsoluteNFCPath(oldURL.standardizedFileURL.path)
+        let oldPrefixWithSlash = oldPrefixSlash.hasSuffix("/") ? oldPrefixSlash : oldPrefixSlash + "/"
+
+        var nextURL = oldURL
+        if desiredDir != oldURL.lastPathComponent {
+            let candidateURL = parentURL.appendingPathComponent(desiredDir, isDirectory: true)
+            let isCaseOnly = desiredDir.lowercased() == oldURL.lastPathComponent.lowercased()
+            let finalURL: URL
+            if isCaseOnly {
+                finalURL = candidateURL
+            } else {
+                var suffixName = desiredDir
+                var suffix = 2
+                while FileManager.default.fileExists(atPath: parentURL.appendingPathComponent(suffixName, isDirectory: true).path) {
+                    suffixName = "\(desiredDir) \(suffix)"
+                    suffix += 1
+                }
+                finalURL = parentURL.appendingPathComponent(suffixName, isDirectory: true)
+            }
+            if FileManager.default.fileExists(atPath: oldURL.path),
+               Self.normalizedLinkedPathKey(finalURL.standardizedFileURL.path) != oldPrefixKey || isCaseOnly {
+                do {
+                    try FileManager.default.moveItem(at: oldURL, to: finalURL)
+                    nextURL = finalURL
+                } catch {
+                    index.folders[idx].name = trimmedName
+                    index.folders[idx].updatedAt = Date()
+                    saveIndexAtomically()
+                    return true
+                }
+            }
+        }
+
+        let newStdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(nextURL.standardizedFileURL.path)
+        let newPrefixWithSlash = newStdPath.hasSuffix("/") ? newStdPath : newStdPath + "/"
+        projectRootStore.unwatch(folderId: folderId)
+
+        index.folders[idx].name = trimmedName
+        index.folders[idx].directoryName = nextURL.lastPathComponent
+        index.folders[idx].linkedDirectoryPath = newStdPath
+        index.folders[idx].linkedDirectoryBookmarkData = ProjectRootStore.createSecurityScopedBookmark(for: nextURL)
+        index.folders[idx].updatedAt = Date()
+
+        for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folderId {
+            if let ext = index.notes[noteIdx].externalFilePath {
+                let normExt = NoteTextUtilities.normalizeAbsoluteNFCPath(ext)
+                if normExt.hasPrefix(oldPrefixWithSlash) {
+                    let tail = String(normExt.dropFirst(oldPrefixWithSlash.count))
+                    index.notes[noteIdx].externalFilePath = newPrefixWithSlash + tail
+                }
+            }
+        }
+
+        saveIndexAtomically()
+        startWatchingLinkedProject(index.folders[idx], immediateScan: true)
+        return true
+    }
+
+    /// Moves a Home-folder project (`~/Documents/ClarityPad/<Project>`) to macOS Trash with 5s Undo (`§3.3`).
+    /// Never allowed on externally opened folders or shared projects.
+    @discardableResult
+    func moveHomeProjectToTrash(_ folderId: String) -> Bool {
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
+              isProjectInsideClarityPadHome(index.folders[idx]),
+              let rootDir = linkedProjectRootURL(for: index.folders[idx]) else {
+            return false
+        }
+        flushPendingSaves()
+
+        let folder = index.folders[idx]
+        let removedNotes = index.notes.filter { $0.folderId == folderId }
+        var savedContents: [String: String] = [:]
+        savedContents.reserveCapacity(removedNotes.count)
+        for note in removedNotes {
+            savedContents[note.id] = contentForNote(id: note.id)
+        }
+
+        let indexSnapshot = index
+        projectRootStore.unwatch(folderId: folderId)
+        linkedProjectStatuses.removeValue(forKey: folderId)
+        linkedProjectSubdirectories.removeValue(forKey: folderId)
+
+        let parentURL = rootDir.deletingLastPathComponent()
+        let didStartParent = parentURL.startAccessingSecurityScopedResource()
+        defer { if didStartParent { parentURL.stopAccessingSecurityScopedResource() } }
+
+        var trashedItems: [LibraryUndoAction.TrashedItem] = []
+        if FileManager.default.fileExists(atPath: rootDir.path),
+           let res = try? fileSystem.trashItem(at: rootDir) {
+            trashedItems.append(
+                LibraryUndoAction.TrashedItem(
+                    noteId: nil,
+                    originalURL: res.originalURL,
+                    trashedURL: res.trashedURL,
+                    fallbackContent: nil
+                )
+            )
+            for note in removedNotes where !note.needsSaveLocation {
+                trashedItems.append(
+                    LibraryUndoAction.TrashedItem(
+                        noteId: note.id,
+                        originalURL: noteFileURL(for: note),
+                        trashedURL: nil,
+                        fallbackContent: savedContents[note.id]
+                    )
+                )
+            }
+        }
+
+        registerUndoAction(
+            kind: .deleteFolder,
+            message: "Folder \u{201C}\(folder.name)\u{201D} deleted.",
+            indexSnapshot: indexSnapshot,
+            savedContents: savedContents,
+            trashedItems: trashedItems
+        )
+
+        let removedIds = Set(removedNotes.map(\.id))
+        for nid in removedIds {
+            evictCache(for: nid)
+            dirtyContents.removeValue(forKey: nid)
+            untitledAutoRenameCandidateIds.remove(nid)
+        }
+
+        let wasActiveFolder = (index.activeFolderId == folderId)
+        let wasActiveNote = index.activeNoteId.map { removedIds.contains($0) } ?? false
+        index.notes.removeAll { $0.folderId == folderId }
+        index.folders.remove(at: idx)
+        reindexFolders()
+
+        if wasActiveFolder {
+            let nextFolder = index.folders[safe: min(idx, max(0, index.folders.count - 1))]
+            index.activeFolderId = nextFolder?.id
+            if let nextFolder,
+               let firstNote = sortedNotes(for: nextFolder.id).first {
+                selectNote(firstNote.id)
+            } else if wasActiveNote || index.notes.isEmpty {
+                selectionSequence += 1
+                index.activeNoteId = nil
+                activeContent = ""
+                saveState = .idle
+            }
+        } else {
+            ensureActiveNoteIfNotesExist(preservingSelectedFolder: index.ui.sidebarView == .folder)
+        }
+        saveIndexAtomically()
+        return true
+    }
+
+    /// Runs `F3.3` + `F3.4` one-time workspace migration from internal virtual folders to Finder-linked projects.
+    func migrateLegacyFoldersToLinkedProjectsIfNeeded() {
+        guard !index.ui.didMigrateFinderFirstF3 else { return }
+        migrateLegacyFoldersToLinkedProjects()
+    }
+
+    func migrateLegacyFoldersToLinkedProjects() {
+        index.ui.didMigrateFinderFirstF3 = true
+        guard !index.folders.isEmpty else {
+            saveIndexAtomically()
+            return
+        }
+
+        _ = spaceSyncEngine.diskManager.resolveSpacesParentDirectory()
+
+        for folderIdx in index.folders.indices {
+            guard !index.folders[folderIdx].isLinkedFinderProject else { continue }
+            let folder = index.folders[folderIdx]
+
+            if let space = folder.sharedSpace,
+               let matURL = resolvedHealthyMaterializedURL(for: folder, space: space) {
+                // F3.4: Link shared space to materialized Finder folder when it exists and matches remote.
+                let stdMatPath = NoteTextUtilities.normalizeAbsoluteNFCPath(matURL.standardizedFileURL.path)
+                let matPrefix = stdMatPath.hasSuffix("/") ? stdMatPath : stdMatPath + "/"
+
+                var resolvedMatNoteUpdates: [(Int, String, String)] = []
+                for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folder.id {
+                    let note = index.notes[noteIdx]
+                    if note.isConflictLocalCopy || note.needsSaveLocation { continue }
+                    let currentURL = noteFileURL(for: note)
+                    let relTarget = NoteTextUtilities.normalizeNFCPath(note.remote?.path ?? currentURL.lastPathComponent)
+                    let targetURL = matURL.appendingPathComponent(relTarget, isDirectory: false)
+                    let stdFilePath = NoteTextUtilities.normalizeAbsoluteNFCPath(targetURL.standardizedFileURL.path)
+                    if stdFilePath.hasPrefix(matPrefix) {
+                        resolvedMatNoteUpdates.append((noteIdx, stdFilePath, relTarget))
+                    }
+                }
+
+                index.folders[folderIdx].linkedDirectoryPath = stdMatPath
+                index.folders[folderIdx].linkedDirectoryBookmarkData = ProjectRootStore.createSecurityScopedBookmark(for: matURL)
+                for (noteIdx, extPath, relTarget) in resolvedMatNoteUpdates {
+                    index.notes[noteIdx].externalFilePath = extPath
+                    index.notes[noteIdx].externalBookmarkData = nil
+                    index.notes[noteIdx].relativePath = relTarget
+                }
+            } else {
+                // F3.3 (and F3.4 fallback when materialized folder missing/diverged): link in-place to rootURL/<directoryName>.
+                ensureDirectory(for: folder)
+                let dirURL = folderDirectoryURL(for: folder)
+                let stdDirPath = NoteTextUtilities.normalizeAbsoluteNFCPath(dirURL.standardizedFileURL.path)
+                let dirPrefix = stdDirPath.hasSuffix("/") ? stdDirPath : stdDirPath + "/"
+
+                // Resolve note URLs BEFORE setting linkedDirectoryPath so `noteFileURL(for:)` uses
+                // legacy `rootURL + relativePath` rather than double-prepending `dirURL`.
+                var resolvedLocalNoteUpdates: [(Int, String, String?)] = []
+                for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folder.id {
+                    let note = index.notes[noteIdx]
+                    if note.isExternalFile || note.needsSaveLocation { continue }
+                    let currentURL = noteFileURL(for: note)
+                    let stdNotePath = NoteTextUtilities.normalizeAbsoluteNFCPath(currentURL.standardizedFileURL.path)
+                    if stdNotePath.hasPrefix(dirPrefix) {
+                        let relInside = String(stdNotePath.dropFirst(dirPrefix.count))
+                        resolvedLocalNoteUpdates.append((noteIdx, stdNotePath, relInside))
+                    } else {
+                        // Preserve loose root / legacy `notes/` files at their exact path without moving anything.
+                        resolvedLocalNoteUpdates.append((noteIdx, stdNotePath, nil))
+                    }
+                }
+
+                index.folders[folderIdx].linkedDirectoryPath = stdDirPath
+                index.folders[folderIdx].linkedDirectoryBookmarkData = ProjectRootStore.createSecurityScopedBookmark(for: dirURL)
+                for (noteIdx, extPath, relInside) in resolvedLocalNoteUpdates {
+                    index.notes[noteIdx].externalFilePath = extPath
+                    if let relInside {
+                        index.notes[noteIdx].externalBookmarkData = nil
+                        index.notes[noteIdx].relativePath = relInside
+                    }
+                }
+            }
+        }
+
+        let hasLocalFolderInSandboxRoot = index.folders.contains { folder in
+            folder.isLinkedFinderProject && !folder.isSharedSpace && isPath(folder.linkedDirectoryPath, insideDirectory: rootURL)
+        }
+        if isWorkspaceRootInsideSandboxContainer && !index.ui.didOfferFinderHomeMove && hasLocalFolderInSandboxRoot {
+            shouldOfferMoveNotesToFinderPrompt = true
+        }
+
+        saveIndexAtomically()
+    }
+
+    /// Moves migrated local folders out of the sandbox container into ClarityPad Home (`Documents/ClarityPad`)
+    /// using one `moveItem` per folder (`F3.3`), leaving shared spaces untouched until `F4`.
+    @discardableResult
+    func moveMigratedFoldersToFinderHome() -> Bool {
+        guard let homeDir = resolveOrPromptProjectsHomeDirectory(allowPrompt: true, allowTestFallbackToRoot: false) else {
+            return false
+        }
+        flushPendingSaves()
+
+        let homeStd = NoteTextUtilities.normalizeAbsoluteNFCPath(homeDir.standardizedFileURL.path)
+        let rootStd = NoteTextUtilities.normalizeAbsoluteNFCPath(rootURL.standardizedFileURL.path)
+        guard Self.normalizedLinkedPathKey(homeStd) != Self.normalizedLinkedPathKey(rootStd) else {
+            index.ui.didOfferFinderHomeMove = true
+            shouldOfferMoveNotesToFinderPrompt = false
+            saveIndexAtomically()
+            return true
+        }
+
+        let scopedHome = homeDir.startAccessingSecurityScopedResource()
+        defer { if scopedHome { homeDir.stopAccessingSecurityScopedResource() } }
+
+        let fm = FileManager.default
+        try? fm.createDirectory(at: homeDir, withIntermediateDirectories: true)
+
+        for folderIdx in index.folders.indices {
+            let folder = index.folders[folderIdx]
+            guard folder.isLinkedFinderProject,
+                  !folder.isSharedSpace,
+                  let oldPath = folder.linkedDirectoryPath,
+                  isPath(oldPath, insideDirectory: rootURL) else {
+                continue
+            }
+            let oldURL = URL(fileURLWithPath: oldPath, isDirectory: true)
+            guard fm.fileExists(atPath: oldURL.path) else { continue }
+
+            let desiredName = NoteTextUtilities.sanitizeFileNameComponent(folder.directoryName, fallback: folder.name)
+            var candidate = desiredName
+            var suffix = 2
+            while fm.fileExists(atPath: homeDir.appendingPathComponent(candidate, isDirectory: true).path) {
+                candidate = "\(desiredName) \(suffix)"
+                suffix += 1
+            }
+            let newURL = homeDir.appendingPathComponent(candidate, isDirectory: true)
+            do {
+                try fm.moveItem(at: oldURL, to: newURL)
+            } catch {
+                saveState = .error("Could not move folder to Finder: \(error.localizedDescription)")
+                return false
+            }
+
+            let oldStd = NoteTextUtilities.normalizeAbsoluteNFCPath(oldURL.standardizedFileURL.path)
+            let oldPrefix = oldStd.hasSuffix("/") ? oldStd : oldStd + "/"
+            let newStd = NoteTextUtilities.normalizeAbsoluteNFCPath(newURL.standardizedFileURL.path)
+            let newPrefix = newStd.hasSuffix("/") ? newStd : newStd + "/"
+
+            projectRootStore.unwatch(folderId: folder.id)
+            index.folders[folderIdx].directoryName = newURL.lastPathComponent
+            index.folders[folderIdx].linkedDirectoryPath = newStd
+            index.folders[folderIdx].linkedDirectoryBookmarkData = ProjectRootStore.createSecurityScopedBookmark(for: newURL)
+            index.folders[folderIdx].updatedAt = Date()
+
+            for noteIdx in index.notes.indices where index.notes[noteIdx].folderId == folder.id {
+                if let ext = index.notes[noteIdx].externalFilePath {
+                    let normExt = NoteTextUtilities.normalizeAbsoluteNFCPath(ext)
+                    if normExt.hasPrefix(oldPrefix) {
+                        let tail = String(normExt.dropFirst(oldPrefix.count))
+                        index.notes[noteIdx].externalFilePath = newPrefix + tail
+                    }
+                }
+            }
+            startWatchingLinkedProject(index.folders[folderIdx], immediateScan: true)
+        }
+
+        index.ui.didOfferFinderHomeMove = true
+        shouldOfferMoveNotesToFinderPrompt = false
+        saveIndexAtomically()
+        return true
+    }
+
+    func dismissMoveNotesToFinderPrompt() {
+        index.ui.didOfferFinderHomeMove = true
+        shouldOfferMoveNotesToFinderPrompt = false
+        saveIndexAtomically()
+    }
+
+    private func resolvedHealthyMaterializedURL(for folder: LibraryFolder, space: SharedSpaceConfig) -> URL? {
+        guard let rawPath = space.localMaterializedPath, !rawPath.isEmpty else { return nil }
+        let matURL = URL(fileURLWithPath: NoteTextUtilities.normalizeAbsoluteNFCPath(rawPath), isDirectory: true)
+        var isDir: ObjCBool = false
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: matURL.path, isDirectory: &isDir), isDir.boolValue else { return nil }
+
+        let scopedMat = matURL.startAccessingSecurityScopedResource()
+        defer { if scopedMat { matURL.stopAccessingSecurityScopedResource() } }
+
+        let stdMatPath = NoteTextUtilities.normalizeAbsoluteNFCPath(matURL.standardizedFileURL.path)
+        let matPrefix = stdMatPath.hasSuffix("/") ? stdMatPath : stdMatPath + "/"
+
+        let syncedNotes = index.notes.filter { note in
+            guard note.folderId == folder.id, !note.isConflictLocalCopy else { return false }
+            let pathKey = note.remote?.path ?? note.relativePath
+            return !LibraryNote.isHiddenSystemNotePath(pathKey)
+        }
+        for note in syncedNotes {
+            guard let remotePath = note.remote?.path else {
+                // Local unsynced note must also match on disk if we choose materialized path.
+                return nil
+            }
+            let fileURL = matURL.appendingPathComponent(remotePath, isDirectory: false)
+            let stdFilePath = NoteTextUtilities.normalizeAbsoluteNFCPath(fileURL.standardizedFileURL.path)
+            guard stdFilePath.hasPrefix(matPrefix),
+                  fm.fileExists(atPath: fileURL.path),
+                  let data = try? Data(contentsOf: fileURL),
+                  let decoded = MarkdownDocument.decode(data) else {
+                return nil
+            }
+            let diskHash = NoteTextUtilities.contentHash(MarkdownDocument.normalizeLineEndings(decoded))
+            if diskHash != note.contentHash {
+                return nil
+            }
+        }
+        return matURL
+    }
+
+    private func isPath(_ candidatePath: String?, insideDirectory directoryURL: URL) -> Bool {
+        guard let candidatePath, !candidatePath.isEmpty else { return false }
+        let stdCand = NoteTextUtilities.normalizeAbsoluteNFCPath(
+            URL(fileURLWithPath: candidatePath, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+        )
+        let stdDir = NoteTextUtilities.normalizeAbsoluteNFCPath(
+            directoryURL.resolvingSymlinksInPath().standardizedFileURL.path
+        )
+        let prefix = stdDir.hasSuffix("/") ? stdDir : stdDir + "/"
+        return stdCand.hasPrefix(prefix)
+    }
+
+    static func filteredVisibleNotes(
+        for folder: LibraryFolder,
+        allNotes: [LibraryNote],
+        searchQuery: String
+    ) -> [LibraryNote] {
+        let q = NoteTextUtilities.foldSearchText(searchQuery).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return allNotes }
+        let folderFolded = NoteTextUtilities.foldSearchText(folder.name)
+        if folderFolded.contains(q) { return allNotes }
+        return allNotes.filter { note in
+            NoteTextUtilities.foldSearchText(note.searchText).contains(q)
+                || NoteTextUtilities.foldSearchText(note.title).contains(q)
+        }
+    }
+
+    /// Resolves the notes selected by Cmd+A for a project or specific subfolder scope.
+    static func bulkSelectableNotes(
+        folderId: String,
+        subfolderRelativePath: String?,
+        folders: [LibraryFolder],
+        notesByFolderId: [String: [LibraryNote]],
+        searchQuery: String
+    ) -> [LibraryNote] {
+        guard let folder = folders.first(where: { $0.id == folderId }) else { return [] }
+        let base = filteredVisibleNotes(for: folder, allNotes: notesByFolderId[folderId] ?? [], searchQuery: searchQuery)
+        guard let rawSubdir = subfolderRelativePath, !rawSubdir.isEmpty else {
+            return base
+        }
+        let normSubdir = NoteTextUtilities.normalizeNFCPath(rawSubdir)
+        let prefix = normSubdir + "/"
+        return base.filter { note in
+            let rel = NoteTextUtilities.normalizeNFCPath(note.relativePath)
+            return rel.hasPrefix(prefix)
+        }
+    }
+
     private static func normalizedLinkedPathKey(_ path: String) -> String {
         NoteTextUtilities.normalizeAbsoluteNFCPath(
-            URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
+            URL(fileURLWithPath: path, isDirectory: false).resolvingSymlinksInPath().standardizedFileURL.path
         ).lowercased()
     }
 }

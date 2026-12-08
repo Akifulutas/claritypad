@@ -319,6 +319,8 @@ struct LibraryUIPreferences: Codable, Equatable, Sendable {
     var strictMarkdownMode: Bool = false
     var syncScrollEnabled: Bool = true
     var mathAlignMode: LibraryMathAlignMode = .center
+    var didMigrateFinderFirstF3: Bool = false
+    var didOfferFinderHomeMove: Bool = false
 
     init(
         sidebarOpen: Bool = true,
@@ -327,7 +329,9 @@ struct LibraryUIPreferences: Codable, Equatable, Sendable {
         editorLayout: LibraryEditorLayout = .readerOnly,
         strictMarkdownMode: Bool = false,
         syncScrollEnabled: Bool = true,
-        mathAlignMode: LibraryMathAlignMode = .center
+        mathAlignMode: LibraryMathAlignMode = .center,
+        didMigrateFinderFirstF3: Bool = false,
+        didOfferFinderHomeMove: Bool = false
     ) {
         let resolvedMode = sidebarMode ?? (sidebarOpen ? .allOpen : .collapsed)
         self.sidebarMode = resolvedMode
@@ -337,6 +341,8 @@ struct LibraryUIPreferences: Codable, Equatable, Sendable {
         self.strictMarkdownMode = strictMarkdownMode
         self.syncScrollEnabled = syncScrollEnabled
         self.mathAlignMode = mathAlignMode
+        self.didMigrateFinderFirstF3 = didMigrateFinderFirstF3
+        self.didOfferFinderHomeMove = didOfferFinderHomeMove
     }
 
     init(from decoder: Decoder) throws {
@@ -351,6 +357,8 @@ struct LibraryUIPreferences: Codable, Equatable, Sendable {
         strictMarkdownMode = try c.decodeIfPresent(Bool.self, forKey: .strictMarkdownMode) ?? false
         syncScrollEnabled = try c.decodeIfPresent(Bool.self, forKey: .syncScrollEnabled) ?? true
         mathAlignMode = try c.decodeIfPresent(LibraryMathAlignMode.self, forKey: .mathAlignMode) ?? .center
+        didMigrateFinderFirstF3 = try c.decodeIfPresent(Bool.self, forKey: .didMigrateFinderFirstF3) ?? false
+        didOfferFinderHomeMove = try c.decodeIfPresent(Bool.self, forKey: .didOfferFinderHomeMove) ?? false
     }
 }
 

@@ -281,6 +281,7 @@
 		C1A7000002000019 /* ProjectFileSystemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000019 /* ProjectFileSystemTests.swift */; };
 		C1A7000002000022 /* ProjectRootStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000022 /* ProjectRootStoreTests.swift */; };
 		C1A7000002000023 /* FinderWritePathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000023 /* FinderWritePathTests.swift */; };
+		C1A7000002000024 /* FinderMigrationAndMultiSelectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000024 /* FinderMigrationAndMultiSelectTests.swift */; };
 		E1A7000001000001 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000001 /* PreviewViewController.swift */; };
 		E1A7000001000002 /* QuickLookMarkdownHTML.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A7000000000002 /* QuickLookMarkdownHTML.swift */; };
 		E1A7000001000003 /* ClarityPadQuickLook.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E1A7000000000005 /* ClarityPadQuickLook.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -524,6 +525,7 @@
 		C1A7000000000021 /* LibraryStore+LinkedProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryStore+LinkedProjects.swift"; sourceTree = "<group>"; };
 		C1A7000000000022 /* ProjectRootStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectRootStoreTests.swift; sourceTree = "<group>"; };
 		C1A7000000000023 /* FinderWritePathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderWritePathTests.swift; sourceTree = "<group>"; };
+		C1A7000000000024 /* FinderMigrationAndMultiSelectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderMigrationAndMultiSelectTests.swift; sourceTree = "<group>"; };
 		E1A7000000000001 /* PreviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewViewController.swift; sourceTree = "<group>"; };
 		E1A7000000000002 /* QuickLookMarkdownHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookMarkdownHTML.swift; sourceTree = "<group>"; };
 		E1A7000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -603,6 +605,7 @@
 				C1A7000000000019 /* ProjectFileSystemTests.swift */,
 				C1A7000000000022 /* ProjectRootStoreTests.swift */,
 				C1A7000000000023 /* FinderWritePathTests.swift */,
+				C1A7000000000024 /* FinderMigrationAndMultiSelectTests.swift */,
 				C1A7000000000016 /* ClarityPadUIFlowTests.swift */,
 				C1A7000000000013 /* ClarityLocalizationTests.swift */,
 				C1A7000000000008 /* MarkdownPreprocessorTests.swift */,
@@ -1182,6 +1185,7 @@
 				C1A7000002000019 /* ProjectFileSystemTests.swift in Sources */,
 				C1A7000002000022 /* ProjectRootStoreTests.swift in Sources */,
 				C1A7000002000023 /* FinderWritePathTests.swift in Sources */,
+				C1A7000002000024 /* FinderMigrationAndMultiSelectTests.swift in Sources */,
 				C1A7000002000017 /* ProjectFileSystem.swift in Sources (Tests) */,
 				C1A7000002000018 /* SelfWriteLedger.swift in Sources (Tests) */,
 				C1A7000002000020 /* ProjectRootStore.swift in Sources (Tests) */,

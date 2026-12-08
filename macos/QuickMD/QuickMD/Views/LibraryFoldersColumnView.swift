@@ -93,11 +93,24 @@ struct LibraryFoldersColumnView: View {
     var onCreateNoteInSubfolder: ((String, String) -> Void)? = nil
     var onCreateSubfolder: ((String, String, String) -> Void)? = nil
     var onMoveNoteToSubfolder: ((String, String, String) -> Void)? = nil
+    // ClarityPad Home trash & Multi-Selection (`F3` + `⌘A`)
+    var canTrashLinkedProject: ((String) -> Bool)? = nil
+    var onTrashLinkedHomeProject: ((String) -> Void)? = nil
+    @Binding var selectedNoteIds: Set<String>
+    var suppressKeyboardShortcuts: Bool = false
+    var onDeleteNotes: ((Set<String>) -> Void)? = nil
+    var onMoveNotesToFolder: ((Set<String>, String) -> Void)? = nil
+    var onMoveNotesToSubfolder: ((Set<String>, String, String) -> Void)? = nil
 
     private struct SubfolderPromptTarget: Identifiable, Equatable {
         let folderId: String
         let parentRelativePath: String
         var id: String { "\(folderId)::\(parentRelativePath)" }
+    }
+
+    private struct HoverScope: Equatable {
+        let folderId: String
+        let subfolderPath: String?
     }
 
     @ObservedObject private var l10n = ClarityL10n.shared
@@ -109,6 +122,10 @@ struct LibraryFoldersColumnView: View {
     @State private var collapsedSubfolderPaths: Set<String> = []
     @State private var subfolderPromptTarget: SubfolderPromptTarget?
     @State private var newSubfolderNameDraft: String = ""
+    @State private var selectionAnchorNoteId: String?
+    @State private var hoveredScope: HoverScope?
+    @State private var selectedScope: HoverScope?
+    @State private var isSidebarHovered: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     private var visibleProjects: [LibraryFolder] {
@@ -123,14 +140,154 @@ struct LibraryFoldersColumnView: View {
     }
 
     private func visibleNotes(for folder: LibraryFolder) -> [LibraryNote] {
-        let all = notesByFolderId[folder.id] ?? []
-        let q = foldedSearchQuery
-        guard !q.isEmpty else { return all }
-        let folderFolded = NoteTextUtilities.foldSearchText(folder.name)
-        if folderFolded.contains(q) { return all }
-        return all.filter { note in
-            NoteTextUtilities.foldSearchText(note.searchText).contains(q)
-                || NoteTextUtilities.foldSearchText(note.title).contains(q)
+        LibraryStore.filteredVisibleNotes(for: folder, allNotes: notesByFolderId[folder.id] ?? [], searchQuery: searchQuery)
+    }
+
+    static func bulkSelectableNotes(
+        folderId: String,
+        subfolderRelativePath: String?,
+        folders: [LibraryFolder],
+        notesByFolderId: [String: [LibraryNote]],
+        searchQuery: String
+    ) -> [LibraryNote] {
+        LibraryStore.bulkSelectableNotes(
+            folderId: folderId,
+            subfolderRelativePath: subfolderRelativePath,
+            folders: folders,
+            notesByFolderId: notesByFolderId,
+            searchQuery: searchQuery
+        )
+    }
+
+    private var orderedVisibleNotesFlat: [LibraryNote] {
+        visibleProjects.flatMap { visibleNotes(for: $0) }
+    }
+
+    private func handleNoteTap(_ note: LibraryNote) {
+        let modifiers = NSApp.currentEvent?.modifierFlags.intersection(.deviceIndependentFlagsMask) ?? []
+        selectedScope = HoverScope(folderId: note.folderId, subfolderPath: nil)
+
+        if modifiers.contains(.command) {
+            if selectedNoteIds.contains(note.id) {
+                selectedNoteIds.remove(note.id)
+            } else {
+                if selectedNoteIds.isEmpty,
+                   let currentActive = activeNoteId,
+                   currentActive != note.id {
+                    selectedNoteIds.insert(currentActive)
+                }
+                selectedNoteIds.insert(note.id)
+            }
+            selectionAnchorNoteId = note.id
+        } else if modifiers.contains(.shift) {
+            let flat = visibleProjects.first(where: { $0.id == note.folderId }).map { visibleNotes(for: $0) } ?? orderedVisibleNotesFlat
+            let anchorId = selectionAnchorNoteId ?? activeNoteId
+            if let anchorId,
+               let startIdx = flat.firstIndex(where: { $0.id == anchorId }),
+               let endIdx = flat.firstIndex(where: { $0.id == note.id }) {
+                let lo = min(startIdx, endIdx)
+                let hi = max(startIdx, endIdx)
+                selectedNoteIds = Set(flat[lo...hi].map(\.id))
+            } else {
+                selectedNoteIds = [note.id]
+                selectionAnchorNoteId = note.id
+            }
+        } else {
+            selectedNoteIds.removeAll()
+            selectionAnchorNoteId = note.id
+            onSelectNote?(note.id)
+        }
+    }
+
+    @discardableResult
+    private func performSelectAllInCurrentScope() -> Bool {
+        let scope: HoverScope? = hoveredScope
+            ?? selectedScope
+            ?? activeFolderId.map { HoverScope(folderId: $0, subfolderPath: nil) }
+            ?? activeNoteId.flatMap { nid in
+                visibleProjects.first(where: { f in (notesByFolderId[f.id] ?? []).contains(where: { $0.id == nid }) })
+                    .map { HoverScope(folderId: $0.id, subfolderPath: nil) }
+            }
+        guard let scope else { return false }
+        let targets = Self.bulkSelectableNotes(
+            folderId: scope.folderId,
+            subfolderRelativePath: scope.subfolderPath,
+            folders: visibleProjects,
+            notesByFolderId: notesByFolderId,
+            searchQuery: searchQuery
+        )
+        guard !targets.isEmpty else { return false }
+        collapsedFolderIds.remove(scope.folderId)
+        if let subdir = scope.subfolderPath, !subdir.isEmpty {
+            collapsedSubfolderPaths.remove("\(scope.folderId)::\(subdir)")
+        }
+        selectedNoteIds = Set(targets.map(\.id))
+        selectionAnchorNoteId = targets.first?.id
+        return true
+    }
+
+    private func triggerBulkDeleteSelectedNotes() {
+        let validIds = selectedNoteIds
+        guard !validIds.isEmpty else { return }
+        if let onDeleteNotes {
+            onDeleteNotes(validIds)
+        } else {
+            for nid in validIds {
+                onDeleteNote?(nid)
+            }
+        }
+        selectedNoteIds.removeAll()
+    }
+
+    private func triggerBulkMoveSelectedNotes(toFolderId targetFolderId: String, subfolderRelativePath: String = "") {
+        let validIds = selectedNoteIds
+        guard !validIds.isEmpty else { return }
+        collapsedFolderIds.remove(targetFolderId)
+        if !subfolderRelativePath.isEmpty {
+            collapsedSubfolderPaths.remove("\(targetFolderId)::\(subfolderRelativePath)")
+        }
+        if !subfolderRelativePath.isEmpty, let onMoveNotesToSubfolder {
+            onMoveNotesToSubfolder(validIds, targetFolderId, subfolderRelativePath)
+        } else if let onMoveNotesToFolder {
+            onMoveNotesToFolder(validIds, targetFolderId)
+        } else {
+            for nid in validIds {
+                if !subfolderRelativePath.isEmpty {
+                    onMoveNoteToSubfolder?(nid, targetFolderId, subfolderRelativePath)
+                } else {
+                    onMoveNoteToFolder(nid, targetFolderId)
+                }
+            }
+        }
+        selectedNoteIds.removeAll()
+    }
+
+    private func moveDraggedNoteOrSelection(_ draggedNoteId: String, toFolderId targetFolderId: String, subfolderRelativePath: String = "") {
+        collapsedFolderIds.remove(targetFolderId)
+        if !subfolderRelativePath.isEmpty {
+            collapsedSubfolderPaths.remove("\(targetFolderId)::\(subfolderRelativePath)")
+        }
+        if selectedNoteIds.contains(draggedNoteId) && selectedNoteIds.count > 1 {
+            triggerBulkMoveSelectedNotes(toFolderId: targetFolderId, subfolderRelativePath: subfolderRelativePath)
+        } else if !subfolderRelativePath.isEmpty {
+            onMoveNoteToSubfolder?(draggedNoteId, targetFolderId, subfolderRelativePath)
+        } else {
+            onMoveNoteToFolder(draggedNoteId, targetFolderId)
+        }
+    }
+
+    private func selectAllNotesInScope(folderId: String, subfolderRelativePath: String? = nil) {
+        selectedScope = HoverScope(folderId: folderId, subfolderPath: subfolderRelativePath)
+        let targets = Self.bulkSelectableNotes(
+            folderId: folderId,
+            subfolderRelativePath: subfolderRelativePath,
+            folders: visibleProjects,
+            notesByFolderId: notesByFolderId,
+            searchQuery: searchQuery
+        )
+        if !targets.isEmpty {
+            selectedNoteIds = Set(targets.map(\.id))
+            selectionAnchorNoteId = targets.first?.id
         }
     }
 
@@ -216,6 +373,10 @@ struct LibraryFoldersColumnView: View {
             }
             .scrollIndicators(.hidden)
 
+            if selectedNoteIds.count > 1 {
+                bulkSelectionActionBar
+            }
+
             if SharedSpacesFeatureGate.isActive {
                 SidebarAccountChipView(
                     account: githubAccount,
@@ -266,7 +427,112 @@ struct LibraryFoldersColumnView: View {
                 subfolderPromptTarget = nil
             }
         }
+        .onHover { hovering in
+            isSidebarHovered = hovering
+            if !hovering { hoveredScope = nil }
+        }
+        .onChange(of: notesByFolderId) { _ in
+            if !selectedNoteIds.isEmpty {
+                let allExisting = Set(notesByFolderId.values.flatMap { $0.map(\.id) })
+                selectedNoteIds = selectedNoteIds.intersection(allExisting)
+            }
+        }
+        .background(
+            SidebarKeyboardMonitorView(
+                isEnabled: !suppressKeyboardShortcuts && renamingFolderId == nil && renamingNoteId == nil && subfolderPromptTarget == nil,
+                hasMultiSelection: !selectedNoteIds.isEmpty,
+                isSidebarActive: isSidebarHovered || !selectedNoteIds.isEmpty,
+                onSelectAll: { performSelectAllInCurrentScope() },
+                onDeleteSelection: {
+                    guard !selectedNoteIds.isEmpty else { return false }
+                    triggerBulkDeleteSelectedNotes()
+                    return true
+                },
+                onClearSelection: {
+                    guard !selectedNoteIds.isEmpty else { return false }
+                    selectedNoteIds.removeAll()
+                    return true
+                }
+            )
+            .frame(width: 0, height: 0)
+        )
         .accessibilityIdentifier("library-folders-column")
+    }
+
+    private var bulkSelectionActionBar: some View {
+        HStack(spacing: 8) {
+            Text(l10n.bulkSelectedCount(selectedNoteIds.count))
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if folders.count > 1 || folders.contains(where: { !(linkedSubdirectoriesByFolderId[$0.id] ?? []).isEmpty }) {
+                Menu {
+                    ForEach(visibleProjects) { target in
+                        let subdirs = linkedSubdirectoriesByFolderId[target.id] ?? []
+                        if target.isLinkedFinderProject && !subdirs.isEmpty {
+                            Menu(target.name) {
+                                Button(target.name) {
+                                    triggerBulkMoveSelectedNotes(toFolderId: target.id, subfolderRelativePath: "")
+                                }
+                                Divider()
+                                ForEach(subdirs.sorted { FolderListing.finderOrder($0, $1) }, id: \.self) { subdir in
+                                    Button(subdir) {
+                                        triggerBulkMoveSelectedNotes(toFolderId: target.id, subfolderRelativePath: subdir)
+                                    }
+                                }
+                            }
+                        } else {
+                            Button(target.name) {
+                                triggerBulkMoveSelectedNotes(toFolderId: target.id)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+                        .frame(width: 22, height: 22)
+                }
+                .menuStyle(.borderlessButton)
+                .help(l10n.moveNotesCountTo(selectedNoteIds.count))
+            }
+
+            Button(role: .destructive) {
+                triggerBulkDeleteSelectedNotes()
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(palette.destructive)
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .help(l10n.deleteNotesCount(selectedNoteIds.count))
+            .accessibilityIdentifier("bulk-delete-selected-notes")
+
+            Button {
+                selectedNoteIds.removeAll()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(palette.textMuted)
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.plain)
+            .help(l10n[.deselectAll])
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(palette.glassSurfaceRaised, in: .rect(cornerRadius: 8, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(palette.borderStrong, lineWidth: 0.6)
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+        .accessibilityIdentifier("bulk-selection-action-bar")
     }
 
     @ViewBuilder
@@ -304,9 +570,29 @@ struct LibraryFoldersColumnView: View {
                         renameNoteDraft: $renameNoteDraft,
                         collapsedSubfolderPaths: $collapsedSubfolderPaths,
                         palette: palette,
-                        onSelectNote: onSelectNote,
+                        selectedNoteIds: selectedNoteIds,
+                        linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
+                        onSelectNoteItem: { note in handleNoteTap(note) },
                         onRenameNote: onRenameNote,
                         onDeleteNote: onDeleteNote,
+                        onDeleteSelectedNotes: { triggerBulkDeleteSelectedNotes() },
+                        onMoveSelectedNotesToFolder: { fid, subdir in triggerBulkMoveSelectedNotes(toFolderId: fid, subfolderRelativePath: subdir) },
+                        onClearBulkSelection: { selectedNoteIds.removeAll() },
+                        onSelectAllInSubfolder: { fid, subdir in selectAllNotesInScope(folderId: fid, subfolderRelativePath: subdir) },
+                        onHoverSubfolder: { fid, subdir, inside in
+                            if inside {
+                                hoveredScope = HoverScope(folderId: fid, subfolderPath: subdir)
+                            } else if hoveredScope == HoverScope(folderId: fid, subfolderPath: subdir) {
+                                hoveredScope = nil
+                            }
+                        },
+                        onHoverNote: { fid, subdir, inside in
+                            if inside {
+                                hoveredScope = HoverScope(folderId: fid, subfolderPath: subdir)
+                            } else if hoveredScope == HoverScope(folderId: fid, subfolderPath: subdir) {
+                                hoveredScope = nil
+                            }
+                        },
                         onRevealNoteInFinder: onRevealNoteInFinder,
                         onMoveNoteToFolder: onMoveNoteToFolder,
                         onOpenVersionHistory: onOpenVersionHistory,
@@ -323,7 +609,9 @@ struct LibraryFoldersColumnView: View {
                                 parentRelativePath: parentPath
                             )
                         },
-                        onMoveNoteToSubfolder: onMoveNoteToSubfolder
+                        onMoveNoteToSubfolder: { draggedId, targetFolderId, subdir in
+                            moveDraggedNoteOrSelection(draggedId, toFolderId: targetFolderId, subfolderRelativePath: subdir)
+                        }
                     )
                 } else {
                     ForEach(notes) { note in
@@ -371,12 +659,15 @@ struct LibraryFoldersColumnView: View {
             folders: folders,
             indentLeading: indentLeading,
             isSelected: activeNoteId == note.id,
+            isBulkSelected: selectedNoteIds.contains(note.id),
+            selectedCount: selectedNoteIds.count,
+            linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
             isUnread: unreadNoteIds.contains(note.id),
             isRenaming: renamingNoteId == note.id,
             renameDraft: renamingNoteId == note.id ? $renameNoteDraft : .constant(note.title),
             palette: palette,
             onSelect: {
-                onSelectNote?(note.id)
+                handleNoteTap(note)
             },
             onBeginRename: {
                 renameNoteDraft = note.title
@@ -395,8 +686,21 @@ struct LibraryFoldersColumnView: View {
             onMoveToFolder: { targetFolderId in
                 onMoveNoteToFolder(note.id, targetFolderId)
             },
+            onMoveSelectionToFolder: { targetFolderId, subdir in
+                triggerBulkMoveSelectedNotes(toFolderId: targetFolderId, subfolderRelativePath: subdir)
+            },
             onDelete: {
                 onDeleteNote?(note.id)
+            },
+            onDeleteSelection: {
+                triggerBulkDeleteSelectedNotes()
+            },
+            onClearSelection: {
+                selectedNoteIds.removeAll()
+            },
+            onHoverChange: { hovering in
+                let scope = HoverScope(folderId: note.folderId, subfolderPath: nil)
+                if hovering { hoveredScope = scope } else if hoveredScope == scope { hoveredScope = nil }
             },
             onRevealInFinder: {
                 onRevealNoteInFinder?(note)
@@ -425,6 +729,8 @@ struct LibraryFoldersColumnView: View {
             renameDraft: renamingFolderId == folder.id ? $renameDraft : .constant(folder.name),
             palette: palette,
             onSelect: {
+                selectedNoteIds.removeAll()
+                selectedScope = HoverScope(folderId: folder.id, subfolderPath: nil)
                 withAnimation(.easeOut(duration: 0.14)) {
                     if collapsedFolderIds.contains(folder.id) {
                         collapsedFolderIds.remove(folder.id)
@@ -450,8 +756,7 @@ struct LibraryFoldersColumnView: View {
             },
             onDelete: { onDeleteFolder(folder.id) },
             onDropNoteId: { noteId in
-                collapsedFolderIds.remove(folder.id)
-                onMoveNoteToFolder(noteId, folder.id)
+                moveDraggedNoteOrSelection(noteId, toFolderId: folder.id, subfolderRelativePath: "")
             },
             onCreateNote: (folder.isLinkedFinderProject && isMissing) ? nil : onCreateNoteInFolder.map { cb in
                 {
@@ -486,7 +791,17 @@ struct LibraryFoldersColumnView: View {
             onRemoveFromSidebar: onRemoveLinkedProject.map { cb in { cb(folder.id) } },
             onLocateMissing: onLocateLinkedProject.map { cb in { cb(folder.id) } },
             onShowInFinder: onShowLinkedProjectInFinder.map { cb in { cb(folder.id) } },
-            onCopyLinkedPath: onCopyLinkedProjectPath.map { cb in { cb(folder.id) } }
+            onCopyLinkedPath: onCopyLinkedProjectPath.map { cb in { cb(folder.id) } },
+            onTrashHomeProject: (canTrashLinkedProject?(folder.id) == true && onTrashLinkedHomeProject != nil) ? {
+                onTrashLinkedHomeProject?(folder.id)
+            } : nil,
+            onSelectAllNotes: {
+                selectAllNotesInScope(folderId: folder.id, subfolderRelativePath: nil)
+            },
+            onHoverRow: { hovering in
+                let scope = HoverScope(folderId: folder.id, subfolderPath: nil)
+                if hovering { hoveredScope = scope } else if hoveredScope == scope { hoveredScope = nil }
+            }
         )
     }
 }
@@ -568,9 +883,17 @@ private struct LinkedProjectSubtreeView: View {
     @Binding var renameNoteDraft: String
     @Binding var collapsedSubfolderPaths: Set<String>
     let palette: ClarityGlassPalette
-    let onSelectNote: ((String) -> Void)?
+    var selectedNoteIds: Set<String> = []
+    var linkedSubdirectoriesByFolderId: [String: [String]] = [:]
+    var onSelectNoteItem: ((LibraryNote) -> Void)? = nil
     let onRenameNote: ((String, String) -> Void)?
     let onDeleteNote: ((String) -> Void)?
+    var onDeleteSelectedNotes: (() -> Void)? = nil
+    var onMoveSelectedNotesToFolder: ((String, String) -> Void)? = nil
+    var onClearBulkSelection: (() -> Void)? = nil
+    var onSelectAllInSubfolder: ((String, String) -> Void)? = nil
+    var onHoverSubfolder: ((String, String, Bool) -> Void)? = nil
+    var onHoverNote: ((String, String?, Bool) -> Void)? = nil
     let onRevealNoteInFinder: ((LibraryNote) -> Void)?
     let onMoveNoteToFolder: (String, String) -> Void
     let onOpenVersionHistory: ((LibraryNote) -> Void)?
@@ -653,6 +976,15 @@ private struct LinkedProjectSubtreeView: View {
                         collapsedSubfolderPaths.remove(toggleKey(for: subdir))
                         cb(folder.id, subdir)
                     }
+                },
+                onSelectAllNotes: onSelectAllInSubfolder.map { cb in
+                    {
+                        collapsedSubfolderPaths.remove(toggleKey(for: subdir))
+                        cb(folder.id, subdir)
+                    }
+                },
+                onHoverRow: { hovering in
+                    onHoverSubfolder?(folder.id, subdir, hovering)
                 }
             )
 
@@ -671,9 +1003,17 @@ private struct LinkedProjectSubtreeView: View {
                     renameNoteDraft: $renameNoteDraft,
                     collapsedSubfolderPaths: $collapsedSubfolderPaths,
                     palette: palette,
-                    onSelectNote: onSelectNote,
+                    selectedNoteIds: selectedNoteIds,
+                    linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
+                    onSelectNoteItem: onSelectNoteItem,
                     onRenameNote: onRenameNote,
                     onDeleteNote: onDeleteNote,
+                    onDeleteSelectedNotes: onDeleteSelectedNotes,
+                    onMoveSelectedNotesToFolder: onMoveSelectedNotesToFolder,
+                    onClearBulkSelection: onClearBulkSelection,
+                    onSelectAllInSubfolder: onSelectAllInSubfolder,
+                    onHoverSubfolder: onHoverSubfolder,
+                    onHoverNote: onHoverNote,
                     onRevealNoteInFinder: onRevealNoteInFinder,
                     onMoveNoteToFolder: onMoveNoteToFolder,
                     onOpenVersionHistory: onOpenVersionHistory,
@@ -690,16 +1030,20 @@ private struct LinkedProjectSubtreeView: View {
         }
 
         ForEach(directNotes) { note in
+            let subdirScope = parentRelativePath.isEmpty ? nil : parentRelativePath
             TreeNoteRowView(
                 note: note,
                 folders: folders,
                 indentLeading: CGFloat(28 + depth * 14),
                 isSelected: activeNoteId == note.id,
+                isBulkSelected: selectedNoteIds.contains(note.id),
+                selectedCount: selectedNoteIds.count,
+                linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
                 isUnread: unreadNoteIds.contains(note.id),
                 isRenaming: renamingNoteId == note.id,
                 renameDraft: renamingNoteId == note.id ? $renameNoteDraft : .constant(note.title),
                 palette: palette,
-                onSelect: { onSelectNote?(note.id) },
+                onSelect: { onSelectNoteItem?(note) },
                 onBeginRename: {
                     renameNoteDraft = note.title
                     renamingNoteId = note.id
@@ -713,7 +1057,13 @@ private struct LinkedProjectSubtreeView: View {
                 },
                 onCancelRename: { renamingNoteId = nil },
                 onMoveToFolder: { targetFolderId in onMoveNoteToFolder(note.id, targetFolderId) },
+                onMoveSelectionToFolder: onMoveSelectedNotesToFolder,
                 onDelete: { onDeleteNote?(note.id) },
+                onDeleteSelection: onDeleteSelectedNotes,
+                onClearSelection: onClearBulkSelection,
+                onHoverChange: { hovering in
+                    onHoverNote?(folder.id, subdirScope, hovering)
+                },
                 onRevealInFinder: { onRevealNoteInFinder?(note) },
                 onOpenVersionHistory: onOpenVersionHistory.map { cb in { cb(note) } },
                 onCopyLinkToNote: onCopyLinkToNote.map { cb in { cb(note) } },
@@ -737,6 +1087,9 @@ private struct TreeNoteRowView: View {
     let folders: [LibraryFolder]
     var indentLeading: CGFloat = 32
     let isSelected: Bool
+    var isBulkSelected: Bool = false
+    var selectedCount: Int = 0
+    var linkedSubdirectoriesByFolderId: [String: [String]] = [:]
     let isUnread: Bool
     let isRenaming: Bool
     @Binding var renameDraft: String
@@ -746,7 +1099,11 @@ private struct TreeNoteRowView: View {
     let onCommitRename: () -> Void
     let onCancelRename: () -> Void
     let onMoveToFolder: (String) -> Void
+    var onMoveSelectionToFolder: ((String, String) -> Void)? = nil
     let onDelete: () -> Void
+    var onDeleteSelection: (() -> Void)? = nil
+    var onClearSelection: (() -> Void)? = nil
+    var onHoverChange: ((Bool) -> Void)? = nil
     let onRevealInFinder: () -> Void
     let onOpenVersionHistory: (() -> Void)?
     let onCopyLinkToNote: (() -> Void)?
@@ -808,62 +1165,92 @@ private struct TreeNoteRowView: View {
         .onTapGesture(count: 1) {
             if !isRenaming { onSelect() }
         }
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
         .onDrag {
             NSItemProvider(object: note.id as NSString)
         }
         .contextMenu {
-            Button(l10n[.rename], action: onBeginRename)
-
-            if folders.count > 1 {
-                Menu(l10n[.moveToFolder]) {
-                    ForEach(folders.filter { $0.id != note.folderId }) { target in
-                        Button(target.name) { onMoveToFolder(target.id) }
+            if isBulkSelected && selectedCount > 1 {
+                Menu(l10n.moveNotesCountTo(selectedCount)) {
+                    ForEach(folders) { target in
+                        let subdirs = linkedSubdirectoriesByFolderId[target.id] ?? []
+                        if target.isLinkedFinderProject && !subdirs.isEmpty {
+                            Menu(target.name) {
+                                Button(target.name) { onMoveSelectionToFolder?(target.id, "") }
+                                Divider()
+                                ForEach(subdirs.sorted { FolderListing.finderOrder($0, $1) }, id: \.self) { subdir in
+                                    Button(subdir) { onMoveSelectionToFolder?(target.id, subdir) }
+                                }
+                            }
+                        } else {
+                            Button(target.name) { onMoveSelectionToFolder?(target.id, "") }
+                        }
                     }
                 }
-            }
-
-            if note.isConflictLocalCopy, let onCompareConflict {
-                Button(l10n[.twoVersionsCompare], action: onCompareConflict)
-            }
-
-            if SharedSpacesFeatureGate.isActive && note.remote != nil {
+                if let onClearSelection {
+                    Button(l10n[.deselectAll], action: onClearSelection)
+                }
                 Divider()
-                if let onOpenVersionHistory {
-                    Button(l10n[.versionHistory], action: onOpenVersionHistory)
+                Button(l10n.deleteNotesCount(selectedCount), role: .destructive) {
+                    onDeleteSelection?()
                 }
-                if let onCopyLinkToNote {
-                    Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
-                }
-                if let onCopyNoteForAI {
-                    Button(l10n[.copyForAI], action: onCopyNoteForAI)
-                }
-            }
+            } else {
+                Button(l10n[.rename], action: onBeginRename)
 
-            Divider()
-            if onSendCopyMarkdown != nil || onSendCopyPDF != nil {
-                Menu(l10n[.sendCopy]) {
-                    if let onSendCopyMarkdown {
-                        Button(l10n[.markdownFile], action: onSendCopyMarkdown)
-                    }
-                    if let onSendCopyPDF {
-                        Button(l10n[.pdfFile], action: onSendCopyPDF)
+                if folders.count > 1 {
+                    Menu(l10n[.moveToFolder]) {
+                        ForEach(folders.filter { $0.id != note.folderId }) { target in
+                            Button(target.name) { onMoveToFolder(target.id) }
+                        }
                     }
                 }
-            }
-            Button(l10n[.revealInFinder], action: onRevealInFinder)
 
-            Divider()
-            Button(
-                (note.isExternalFile && !isInLinkedFinderProject) ? l10n[.unlinkFromLibrary] : l10n[.deleteNote],
-                role: .destructive,
-                action: onDelete
-            )
+                if note.isConflictLocalCopy, let onCompareConflict {
+                    Button(l10n[.twoVersionsCompare], action: onCompareConflict)
+                }
+
+                if SharedSpacesFeatureGate.isActive && note.remote != nil {
+                    Divider()
+                    if let onOpenVersionHistory {
+                        Button(l10n[.versionHistory], action: onOpenVersionHistory)
+                    }
+                    if let onCopyLinkToNote {
+                        Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
+                    }
+                    if let onCopyNoteForAI {
+                        Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                    }
+                }
+
+                Divider()
+                if onSendCopyMarkdown != nil || onSendCopyPDF != nil {
+                    Menu(l10n[.sendCopy]) {
+                        if let onSendCopyMarkdown {
+                            Button(l10n[.markdownFile], action: onSendCopyMarkdown)
+                        }
+                        if let onSendCopyPDF {
+                            Button(l10n[.pdfFile], action: onSendCopyPDF)
+                        }
+                    }
+                }
+                Button(l10n[.revealInFinder], action: onRevealInFinder)
+
+                Divider()
+                Button(
+                    (note.isExternalFile && !isInLinkedFinderProject) ? l10n[.unlinkFromLibrary] : l10n[.deleteNote],
+                    role: .destructive,
+                    action: onDelete
+                )
+            }
         }
         .accessibilityIdentifier("tree-note-row-\(note.id)")
     }
 
     private var backgroundFill: Color {
+        if isBulkSelected { return palette.accentSurface }
         if isSelected { return palette.neutralSelectionFill }
         if isHovered { return palette.glassSurface.opacity(0.60) }
         return .clear
@@ -954,6 +1341,9 @@ private struct FolderRowView: View {
     var onLocateMissing: (() -> Void)? = nil
     var onShowInFinder: (() -> Void)? = nil
     var onCopyLinkedPath: (() -> Void)? = nil
+    var onTrashHomeProject: (() -> Void)? = nil
+    var onSelectAllNotes: (() -> Void)? = nil
+    var onHoverRow: ((Bool) -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
@@ -1084,7 +1474,10 @@ private struct FolderRowView: View {
                 onSelect()
             }
         }
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverRow?(hovering)
+        }
         .contextMenu {
             folderMenuButtons
         }
@@ -1192,9 +1585,18 @@ private struct FolderRowView: View {
                 if let onShowInFinder {
                     Button(l10n[.showInFinder], action: onShowInFinder)
                 }
-                if let onRemoveFromSidebar {
+                Button(l10n[.rename], action: onBeginRename)
+                if let onSelectAllNotes {
+                    Button(l10n[.selectAllInProject], action: onSelectAllNotes)
+                }
+                if onRemoveFromSidebar != nil || onTrashHomeProject != nil {
                     Divider()
+                }
+                if let onRemoveFromSidebar {
                     Button(l10n[.removeFromSidebar], action: onRemoveFromSidebar)
+                }
+                if let onTrashHomeProject {
+                    Button(l10n[.moveToTrash], role: .destructive, action: onTrashHomeProject)
                 }
             } else {
                 if let onCreateNote {
@@ -1318,11 +1720,29 @@ private struct FolderRowView: View {
                             onShowInFinder()
                         }
                     }
-                    if let onRemoveFromSidebar {
+                    popoverMenuRow(l10n[.rename], systemImage: "pencil") {
+                        showActionMenuPopover = false
+                        onBeginRename()
+                    }
+                    if let onSelectAllNotes {
+                        popoverMenuRow(l10n[.selectAllInProject], systemImage: "checklist") {
+                            showActionMenuPopover = false
+                            onSelectAllNotes()
+                        }
+                    }
+                    if onRemoveFromSidebar != nil || onTrashHomeProject != nil {
                         Divider().overlay(palette.border)
+                    }
+                    if let onRemoveFromSidebar {
                         popoverMenuRow(l10n[.removeFromSidebar], systemImage: "sidebar.left") {
                             showActionMenuPopover = false
                             onRemoveFromSidebar()
+                        }
+                    }
+                    if let onTrashHomeProject {
+                        popoverMenuRow(l10n[.moveToTrash], systemImage: "trash", isDestructive: true) {
+                            showActionMenuPopover = false
+                            onTrashHomeProject()
                         }
                     }
                 } else {
@@ -1404,6 +1824,122 @@ private struct FolderMoveDropDelegate: DropDelegate {
     }
 }
 
+/// Captures ⌘A (Select All), ⌫ / ⌘⌫ (Bulk Delete), and Esc (Clear Selection) when focus is not
+/// inside an editable text field or NSTextView.
+private struct SidebarKeyboardMonitorView: NSViewRepresentable {
+    let isEnabled: Bool
+    let hasMultiSelection: Bool
+    let isSidebarActive: Bool
+    let onSelectAll: () -> Bool
+    let onDeleteSelection: () -> Bool
+    let onClearSelection: () -> Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> MonitorHostView {
+        let view = MonitorHostView()
+        context.coordinator.update(parent: self, view: view)
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorHostView, context: Context) {
+        context.coordinator.update(parent: self, view: nsView)
+    }
+
+    static func dismantleNSView(_ nsView: MonitorHostView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
+    final class MonitorHostView: NSView {
+        var onWindowChanged: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChanged?(window)
+        }
+    }
+
+    final class Coordinator {
+        private var monitorToken: Any?
+        private weak var hostWindow: NSWindow?
+        private var isEnabled: Bool = false
+        private var hasMultiSelection: Bool = false
+        private var isSidebarActive: Bool = false
+        private var onSelectAll: (() -> Bool)?
+        private var onDeleteSelection: (() -> Bool)?
+        private var onClearSelection: (() -> Bool)?
+
+        deinit {
+            teardown()
+        }
+
+        func update(parent: SidebarKeyboardMonitorView, view: MonitorHostView) {
+            isEnabled = parent.isEnabled
+            hasMultiSelection = parent.hasMultiSelection
+            isSidebarActive = parent.isSidebarActive
+            onSelectAll = parent.onSelectAll
+            onDeleteSelection = parent.onDeleteSelection
+            onClearSelection = parent.onClearSelection
+            view.onWindowChanged = { [weak self] win in
+                self?.hostWindow = win
+            }
+            hostWindow = view.window
+            ensureMonitor()
+        }
+
+        private func ensureMonitor() {
+            guard monitorToken == nil else { return }
+            monitorToken = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.isEnabled,
+                      let keyWin = NSApp.keyWindow,
+                      self.hostWindow == nil || keyWin === self.hostWindow,
+                      keyWin.attachedSheet == nil else {
+                    return event
+                }
+                if let textView = keyWin.firstResponder as? NSTextView, textView.isEditable {
+                    return event
+                }
+
+                let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+                // Cmd+A: Select all notes in hovered or active folder/subfolder when sidebar is active
+                if mods == .command && key == "a" && self.isSidebarActive {
+                    if self.onSelectAll?() == true {
+                        return nil
+                    }
+                }
+
+                // Backspace / Forward Delete (or Cmd+Backspace): bulk delete selected notes
+                if (event.keyCode == 51 || event.keyCode == 117),
+                   (mods.isEmpty || mods == .command),
+                   self.hasMultiSelection {
+                    if self.onDeleteSelection?() == true {
+                        return nil
+                    }
+                }
+
+                // Escape: clear multi-selection
+                if event.keyCode == 53 && mods.isEmpty && self.hasMultiSelection {
+                    if self.onClearSelection?() == true {
+                        return nil
+                    }
+                }
+
+                return event
+            }
+        }
+
+        func teardown() {
+            if let token = monitorToken {
+                NSEvent.removeMonitor(token)
+                monitorToken = nil
+            }
+        }
+    }
+}
+
 private struct LinkedSubfolderRowView: View {
     let name: String
     let indentLeading: CGFloat
@@ -1413,6 +1949,8 @@ private struct LinkedSubfolderRowView: View {
     var onDropNoteId: ((String) -> Void)? = nil
     var onNewNote: (() -> Void)? = nil
     var onNewFolder: (() -> Void)? = nil
+    var onSelectAllNotes: (() -> Void)? = nil
+    var onHoverRow: ((Bool) -> Void)? = nil
 
     @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
@@ -1446,13 +1984,20 @@ private struct LinkedSubfolderRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverRow?(hovering)
+        }
         .contextMenu {
             if let onNewNote {
                 Button(l10n[.newNote], action: onNewNote)
             }
             if let onNewFolder {
                 Button(l10n[.newSubfolder], action: onNewFolder)
+            }
+            if let onSelectAllNotes {
+                Divider()
+                Button(l10n[.selectAllInProject], action: onSelectAllNotes)
             }
         }
         .onDrop(

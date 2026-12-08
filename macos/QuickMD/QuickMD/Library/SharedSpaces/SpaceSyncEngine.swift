@@ -151,13 +151,13 @@ final class SpaceDirectoryWatcher {
     }
 }
 
-/// Manages sandbox-compliant parent folder bookmark (`~/Documents/ClarityPad Spaces/`) and
-/// safe materialization / external-diff scanning of shared space folders on macOS.
+/// Manages sandbox-compliant ClarityPad Home / Shared parent folder bookmark (`~/Documents/ClarityPad/`)
+/// while reusing the legacy `ClarityPad2.SharedSpacesParentBookmark` key so existing grants never re-prompt.
 final class SpaceDiskManager {
 
     static let parentBookmarkDefaultsKey = "ClarityPad2.SharedSpacesParentBookmark"
     static let parentPathDefaultsKey = "ClarityPad2.SharedSpacesParentPath"
-    static let suggestedFolderName = "ClarityPad Spaces"
+    static let suggestedFolderName = "ClarityPad"
 
     let defaults: UserDefaults
     private var activeScopedParentURL: URL?
@@ -258,7 +258,7 @@ final class SpaceDiskManager {
     }
 
     /// Prompts the user (via sandbox `NSOpenPanel`) pre-pointed at `~/Documents` to choose
-    /// where ClarityPad keeps shared spaces (suggesting `ClarityPad Spaces`), then persists
+    /// where ClarityPad keeps projects (suggesting `ClarityPad`), then persists
     /// an app-scope security-scoped bookmark.
     @MainActor
     @discardableResult
@@ -273,7 +273,7 @@ final class SpaceDiskManager {
             panel.allowsMultipleSelection = false
             panel.canCreateDirectories = true
             panel.prompt = "Choose Folder"
-            panel.message = "Choose where ClarityPad keeps shared folders (recommended: Documents/\(Self.suggestedFolderName))."
+            panel.message = "Choose where ClarityPad keeps your projects (recommended: Documents/\(Self.suggestedFolderName))."
             let docsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
             let suggested = docsURL.appendingPathComponent(Self.suggestedFolderName, isDirectory: true)
             panel.directoryURL = FileManager.default.fileExists(atPath: suggested.path) ? suggested : docsURL
@@ -281,8 +281,18 @@ final class SpaceDiskManager {
         }
 
         guard let chosen = picked else { return nil }
-        registerSpacesParentDirectory(chosen)
-        return chosen
+        let docsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
+        var target = chosen
+        if parentDirectoryPicker == nil,
+           chosen.standardizedFileURL.path.precomposedStringWithCanonicalMapping
+            == docsURL.standardizedFileURL.path.precomposedStringWithCanonicalMapping {
+            let child = chosen.appendingPathComponent(Self.suggestedFolderName, isDirectory: true)
+            if (try? FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)) != nil {
+                target = child
+            }
+        }
+        registerSpacesParentDirectory(target)
+        return target
     }
 
     func registerSpacesParentDirectory(_ directoryURL: URL) {
@@ -649,11 +659,11 @@ final class SpaceSyncEngine: @unchecked Sendable {
         self.forkRetrySleep = forkRetrySleep
     }
 
-    convenience init(baseCacheDirectory: URL) {
+    convenience init(baseCacheDirectory: URL, diskManager: SpaceDiskManager = SpaceDiskManager()) {
         let auth = DeviceFlowAuth()
         let client = GitHubClient(tokenProvider: { auth.currentToken() })
         let cache = SharedBaseCache(directoryURL: baseCacheDirectory)
-        self.init(auth: auth, client: client, baseCache: cache)
+        self.init(auth: auth, client: client, baseCache: cache, diskManager: diskManager)
     }
 
     // MARK: - Pure Naming & Formatting Helpers (Cross-Platform Parity)

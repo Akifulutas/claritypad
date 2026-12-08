@@ -101,6 +101,7 @@ final class LibraryStore: ObservableObject {
 
     @Published var linkedProjectStatuses: [String: ProjectRootStore.RootStatus] = [:]
     @Published var linkedProjectSubdirectories: [String: [String]] = [:]
+    @Published var shouldOfferMoveNotesToFinderPrompt: Bool = false
 
     // MARK: Paths & Caches
 
@@ -215,8 +216,7 @@ final class LibraryStore: ObservableObject {
         let sharedFolderIds = Set(sharedFolders.map(\.id))
         for note in index.notes {
             if sharedFolderIds.contains(note.folderId),
-               let remotePath = note.remote?.path,
-               LibraryNote.isHiddenSystemNotePath(remotePath) {
+               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
                 continue
             }
             counts[note.folderId, default: 0] += 1
@@ -228,8 +228,7 @@ final class LibraryStore: ObservableObject {
         let sharedFolderIds = Set(sharedFolders.map(\.id))
         return index.notes.reduce(0) { count, note in
             if sharedFolderIds.contains(note.folderId),
-               let remotePath = note.remote?.path,
-               LibraryNote.isHiddenSystemNotePath(remotePath) {
+               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
                 return count
             }
             return count + 1
@@ -245,8 +244,7 @@ final class LibraryStore: ObservableObject {
 
         let visibleNotes: [LibraryNote] = index.notes.filter { note in
             if sharedFolderIds.contains(note.folderId),
-               let remotePath = note.remote?.path,
-               LibraryNote.isHiddenSystemNotePath(remotePath) {
+               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
                 return false
             }
             return true
@@ -306,7 +304,8 @@ final class LibraryStore: ObservableObject {
         rootURL: URL? = nil,
         preloadActiveNote: Bool = true,
         spaceSyncEngine: SpaceSyncEngine? = nil,
-        fileSystem: ProjectFileSystem? = nil
+        fileSystem: ProjectFileSystem? = nil,
+        enableFinderFirstMigration: Bool? = nil
     ) {
         let resolvedRoot: URL
         if let rootURL {
@@ -324,10 +323,15 @@ final class LibraryStore: ObservableObject {
             .appendingPathComponent(".quickmd", isDirectory: true)
             .appendingPathComponent("shared-base", isDirectory: true)
         let hasInjectedEngine = (spaceSyncEngine != nil)
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         self.spaceSyncEngine = spaceSyncEngine ?? SpaceSyncEngine(baseCacheDirectory: defaultBaseCacheDir)
         self.index = LibraryWorkspaceIndex()
         ensureRootDirectories()
         loadAndSyncWorkspace()
+        let shouldRunMigration = enableFinderFirstMigration ?? (rootURL == nil && !isRunningTests)
+        if shouldRunMigration {
+            migrateLegacyFoldersToLinkedProjectsIfNeeded()
+        }
         self.index.ui.editorLayout = .readerOnly
         if preloadActiveNote, let activeId = index.activeNoteId {
             activeContent = readNoteContentSynchronously(id: activeId)
@@ -1189,6 +1193,9 @@ final class LibraryStore: ObservableObject {
         flushPendingSaves()
 
         let oldFolder = index.folders[idx]
+        if oldFolder.isLinkedFinderProject {
+            return renameLinkedProject(folderId, to: trimmed)
+        }
         var nextDirName = oldFolder.directoryName
         let desiredDir = NoteTextUtilities.sanitizeFileNameComponent(trimmed, fallback: "Folder")
 
@@ -2136,56 +2143,110 @@ final class LibraryStore: ObservableObject {
 
     @discardableResult
     func deleteNote(_ noteId: String) -> Bool {
-        guard let note = index.notes.first(where: { $0.id == noteId }) else { return false }
+        deleteNotes([noteId]) > 0
+    }
+
+    /// Bulk-deletes selected notes in one atomic batch (moves files inside linked projects and
+    /// workspace folders to Trash, unlinks standalone external files, and registers one 5s Undo).
+    @discardableResult
+    func deleteNotes(_ noteIds: Set<String>) -> Int {
+        let targets = index.notes.filter { noteIds.contains($0.id) }
+        guard !targets.isEmpty else { return 0 }
         flushPendingSaves()
 
-        let savedText = contentForNote(id: noteId)
-        let sourceFolderId = note.folderId
-        let isInLinkedProject = index.folders.first(where: { $0.id == sourceFolderId })?.isLinkedFinderProject == true
-        let shouldMoveToTrash = (isInLinkedProject || !note.isExternalFile) && !note.needsSaveLocation
-        let undoMessage = shouldMoveToTrash
-            ? "Note \u{201C}\(note.title)\u{201D} deleted."
-            : "Removed \u{201C}\(note.title)\u{201D} from library."
-        let deletedOrder = note.order
-        let wasActive = index.activeNoteId == noteId
+        let indexSnapshot = index
+        var savedContents: [String: String] = [:]
+        savedContents.reserveCapacity(targets.count)
+        for note in targets {
+            savedContents[note.id] = contentForNote(id: note.id)
+        }
 
-        evictCache(for: noteId)
-        dirtyContents.removeValue(forKey: noteId)
-        untitledAutoRenameCandidateIds.remove(noteId)
+        let deletedIds = Set(targets.map(\.id))
+        let affectedFolders = Set(targets.map(\.folderId))
+        let firstTarget = targets[0]
+        let firstIsLinked = index.folders.first(where: { $0.id == firstTarget.folderId })?.isLinkedFinderProject == true
+        let firstShouldTrash = (firstIsLinked || !firstTarget.isExternalFile) && !firstTarget.needsSaveLocation
+        let undoMessage: String
+        if targets.count == 1 {
+            undoMessage = firstShouldTrash
+                ? "Note \u{201C}\(firstTarget.title)\u{201D} deleted."
+                : "Removed \u{201C}\(firstTarget.title)\u{201D} from library."
+        } else {
+            undoMessage = "\(targets.count) notes deleted."
+        }
+
+        let activeDeletedOrder = targets.first(where: { $0.id == index.activeNoteId })?.order ?? 0
+        let activeDeletedFolderId = targets.first(where: { $0.id == index.activeNoteId })?.folderId
+        let wasActiveDeleted = index.activeNoteId.map { deletedIds.contains($0) } ?? false
+
         var trashedItems: [LibraryUndoAction.TrashedItem] = []
-        if shouldMoveToTrash {
-            let targetURL = noteFileURL(for: note)
-            let parentScopedURL = index.folders.first(where: { $0.id == sourceFolderId }).flatMap { linkedProjectRootURL(for: $0) }
-            let didStartParent = parentScopedURL?.startAccessingSecurityScopedResource() ?? false
-            defer { if didStartParent { parentScopedURL?.stopAccessingSecurityScopedResource() } }
-            if let res = try? fileSystem.trashItem(at: targetURL) {
-                trashedItems.append(
-                    LibraryUndoAction.TrashedItem(
-                        noteId: noteId,
-                        originalURL: res.originalURL,
-                        trashedURL: res.trashedURL,
-                        fallbackContent: savedText
+        var touchedSharedFolderIds = Set<String>()
+
+        for note in targets {
+            let sourceFolderId = note.folderId
+            let isInLinkedProject = index.folders.first(where: { $0.id == sourceFolderId })?.isLinkedFinderProject == true
+            let shouldMoveToTrash = (isInLinkedProject || !note.isExternalFile) && !note.needsSaveLocation
+
+            evictCache(for: note.id)
+            dirtyContents.removeValue(forKey: note.id)
+            untitledAutoRenameCandidateIds.remove(note.id)
+
+            if shouldMoveToTrash {
+                let targetURL = noteFileURL(for: note)
+                let parentScopedURL = index.folders.first(where: { $0.id == sourceFolderId }).flatMap { linkedProjectRootURL(for: $0) }
+                let didStartParent = parentScopedURL?.startAccessingSecurityScopedResource() ?? false
+                defer { if didStartParent { parentScopedURL?.stopAccessingSecurityScopedResource() } }
+                if let res = try? fileSystem.trashItem(at: targetURL) {
+                    trashedItems.append(
+                        LibraryUndoAction.TrashedItem(
+                            noteId: note.id,
+                            originalURL: res.originalURL,
+                            trashedURL: res.trashedURL,
+                            fallbackContent: savedContents[note.id]
+                        )
                     )
-                )
+                }
+            }
+
+            if !suppressSpacePushScheduling,
+               let remote = note.remote,
+               remote.isConflictLocalCopy != true,
+               let folder = index.folders.first(where: { $0.id == sourceFolderId }),
+               let space = folder.sharedSpace {
+                if remote.baseBlobSha != nil {
+                    pendingDeletedRemotePaths[sourceFolderId, default: []].insert(remote.path)
+                }
+                if let dir = materializedDirectoryURL(forFolderId: sourceFolderId) {
+                    writeMaterializedMutation(folderId: sourceFolderId) {
+                        spaceSyncEngine.diskManager.removeSingleMaterializedFile(relativePath: remote.path, in: dir)
+                    }
+                }
+                if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
+                    touchedSharedFolderIds.insert(sourceFolderId)
+                }
             }
         }
+
         registerUndoAction(
             kind: .deleteNote,
             message: undoMessage,
-            indexSnapshot: index,
-            savedContents: [noteId: savedText],
+            indexSnapshot: indexSnapshot,
+            savedContents: savedContents,
             trashedItems: trashedItems
         )
-        index.notes.removeAll { $0.id == noteId }
-        reindexNotes(inFolder: sourceFolderId)
 
-        if wasActive {
+        index.notes.removeAll { deletedIds.contains($0.id) }
+        for fid in affectedFolders {
+            reindexNotes(inFolder: fid)
+        }
+
+        if wasActiveDeleted {
             selectionSequence += 1
-            let remaining = index.notes
-                .filter { $0.folderId == sourceFolderId }
-                .sorted { $0.order < $1.order }
+            let remaining = activeDeletedFolderId.map { fid in
+                index.notes.filter { $0.folderId == fid }.sorted { $0.order < $1.order }
+            } ?? []
             if !remaining.isEmpty {
-                let nextNote = remaining[min(deletedOrder, remaining.count - 1)]
+                let nextNote = remaining[min(activeDeletedOrder, remaining.count - 1)]
                 index.activeNoteId = nextNote.id
                 let loaded = readNoteContentSynchronously(id: nextNote.id)
                 activeContent = loaded
@@ -2199,24 +2260,35 @@ final class LibraryStore: ObservableObject {
 
         saveState = .idle
         saveIndexAtomically()
-        if !suppressSpacePushScheduling,
-           let remote = note.remote,
-           remote.isConflictLocalCopy != true,
-           let folder = index.folders.first(where: { $0.id == sourceFolderId }),
-           let space = folder.sharedSpace {
-            if remote.baseBlobSha != nil {
-                pendingDeletedRemotePaths[sourceFolderId, default: []].insert(remote.path)
-            }
-            if let dir = materializedDirectoryURL(forFolderId: sourceFolderId) {
-                writeMaterializedMutation(folderId: sourceFolderId) {
-                    spaceSyncEngine.diskManager.removeSingleMaterializedFile(relativePath: remote.path, in: dir)
+        for fid in touchedSharedFolderIds {
+            scheduleDebouncedSpacePush(forFolderId: fid)
+        }
+        return targets.count
+    }
+
+    /// Bulk-moves a set of notes to a target project/folder (or subfolder inside a linked project).
+    @discardableResult
+    func moveNotes(_ noteIds: Set<String>, toFolder targetFolderId: String, subfolderRelativePath: String = "") -> Int {
+        flushPendingSaves()
+        let orderedIds = index.notes.filter { noteIds.contains($0.id) }.map(\.id)
+        guard !orderedIds.isEmpty,
+              let targetFolder = index.folders.first(where: { $0.id == targetFolderId }) else {
+            return 0
+        }
+        var moved = 0
+        let cleanSubdir = NoteTextUtilities.normalizeNFCPath(subfolderRelativePath)
+        for nid in orderedIds {
+            let srcFolderId = index.notes.first(where: { $0.id == nid })?.folderId
+            let srcIsLinked = srcFolderId.flatMap { sid in index.folders.first(where: { $0.id == sid })?.isLinkedFinderProject } ?? false
+            if targetFolder.isLinkedFinderProject || srcIsLinked || !cleanSubdir.isEmpty {
+                if moveNoteToLinkedDestination(nid, toFolder: targetFolderId, subfolderRelativePath: cleanSubdir) {
+                    moved += 1
                 }
-            }
-            if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
-                scheduleDebouncedSpacePush(forFolderId: sourceFolderId)
+            } else if moveNote(nid, toFolder: targetFolderId) {
+                moved += 1
             }
         }
-        return true
+        return moved
     }
 
     @discardableResult
@@ -2241,7 +2313,7 @@ final class LibraryStore: ObservableObject {
 
     // MARK: - 5-Second Undo
 
-    private func registerUndoAction(
+    func registerUndoAction(
         kind: LibraryUndoAction.Kind,
         message: String,
         indexSnapshot: LibraryWorkspaceIndex,
@@ -2285,6 +2357,13 @@ final class LibraryStore: ObservableObject {
         for folder in restored.folders where !folder.isLinkedFinderProject {
             ensureDirectory(for: folder)
         }
+        for folderItem in undo.trashedItems where folderItem.noteId == nil {
+            try? fileSystem.restoreFromTrash(
+                trashedURL: folderItem.trashedURL,
+                to: folderItem.originalURL,
+                fallbackContent: nil
+            )
+        }
         let trashedByNoteId = Dictionary(
             undo.trashedItems.compactMap { item in item.noteId.map { ($0, item) } },
             uniquingKeysWith: { first, _ in first }
@@ -2298,11 +2377,13 @@ final class LibraryStore: ObservableObject {
                 if note.needsSaveLocation {
                     dirtyContents[noteId] = text
                 } else if let trashed = trashedByNoteId[noteId] {
-                    try? fileSystem.restoreFromTrash(
-                        trashedURL: trashed.trashedURL,
-                        to: trashed.originalURL,
-                        fallbackContent: trashed.fallbackContent ?? text
-                    )
+                    if trashed.trashedURL != nil || !FileManager.default.fileExists(atPath: trashed.originalURL.path) {
+                        try? fileSystem.restoreFromTrash(
+                            trashedURL: trashed.trashedURL,
+                            to: trashed.originalURL,
+                            fallbackContent: trashed.fallbackContent ?? text
+                        )
+                    }
                 } else if note.isExternalFile {
                     if undo.kind == .clearNote {
                         try? writeExternalNoteContent(text, for: note, to: noteFileURL(for: note))
@@ -2330,6 +2411,7 @@ final class LibraryStore: ObservableObject {
         }
         saveState = .saved
         saveIndexAtomically()
+        startLinkedProjectsAtLaunch()
         return true
     }
 

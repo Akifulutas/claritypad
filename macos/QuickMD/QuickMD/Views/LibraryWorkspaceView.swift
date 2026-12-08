@@ -41,6 +41,7 @@ struct LibraryWorkspaceView: View {
     @State private var activeVersionHistoryNoteId: String?
     @State private var attentionAlertFolder: LibraryFolder?
     @State private var showErrorTechnicalDetails: Bool = false
+    @State private var selectedNoteIds: Set<String> = []
 
     private enum ActiveSpaceSheet: Identifiable {
         case shareSpace(folderId: String, tab: ShareSpaceTab)
@@ -423,6 +424,21 @@ struct LibraryWorkspaceView: View {
                 }
             )
         }
+        .alert(
+            l10n[.showNotesInFinderTitle],
+            isPresented: $store.shouldOfferMoveNotesToFinderPrompt
+        ) {
+            Button(l10n[.moveAction]) {
+                if store.moveMigratedFoldersToFinderHome() {
+                    showToast(l10n[.movedNotesToFinderToast])
+                }
+            }
+            Button(l10n[.notNow], role: .cancel) {
+                store.dismissMoveNotesToFinderPrompt()
+            }
+        } message: {
+            Text(l10n[.showNotesInFinderMessage])
+        }
         .background {
             // §4.7: Keep ⌘⇧F as Split-mode Find in Note alias alongside ⌘F
             Button("") {
@@ -626,6 +642,26 @@ struct LibraryWorkspaceView: View {
                                     toFolder: targetFolderId,
                                     subfolderRelativePath: subdir
                                 )
+                            },
+                            canTrashLinkedProject: { folderId in
+                                guard let folder = store.index.folders.first(where: { $0.id == folderId }) else {
+                                    return false
+                                }
+                                return store.isProjectInsideClarityPadHome(folder)
+                            },
+                            onTrashLinkedHomeProject: { folderId in
+                                _ = store.moveHomeProjectToTrash(folderId)
+                            },
+                            selectedNoteIds: $selectedNoteIds,
+                            suppressKeyboardShortcuts: activeSpaceSheet != nil || showCommandPalette || showNewFolderPrompt || attentionAlertFolder != nil || store.shouldOfferMoveNotesToFinderPrompt,
+                            onDeleteNotes: { noteIds in
+                                _ = store.deleteNotes(noteIds)
+                            },
+                            onMoveNotesToFolder: { noteIds, targetFolderId in
+                                _ = store.moveNotes(noteIds, toFolder: targetFolderId)
+                            },
+                            onMoveNotesToSubfolder: { noteIds, targetFolderId, subdir in
+                                _ = store.moveNotes(noteIds, toFolder: targetFolderId, subfolderRelativePath: subdir)
                             }
                         )
                         .frame(width: sidebarColumnWidth)
@@ -1366,8 +1402,13 @@ struct LibraryWorkspaceView: View {
     private func commitNewFolder() {
         let trimmed = newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        _ = store.createFolder(name: trimmed, select: true)
         showNewFolderPrompt = false
+        if store.createNewProject(named: trimmed, createInitialNote: true, select: true) != nil {
+            store.setEditorLayout(.split)
+            DispatchQueue.main.async {
+                editorHolder.controller.focus()
+            }
+        }
     }
 
     private func runOpenFolderPanel() {

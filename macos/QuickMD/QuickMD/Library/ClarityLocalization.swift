@@ -572,6 +572,16 @@ final class ClarityL10n: ObservableObject {
         case folderNotFound
         case showInFinder
         case newSubfolder
+
+        // Finder-First Home & Migration (F3) + Multi-Selection (Cmd+A)
+        case moveToTrash
+        case showNotesInFinderTitle
+        case showNotesInFinderMessage
+        case moveAction
+        case notNow
+        case movedNotesToFinderToast
+        case selectAllInProject
+        case deselectAll
     }
 
     private struct Translations {
@@ -851,6 +861,13 @@ final class ClarityL10n: ObservableObject {
 
     /// Translates `LibraryUndoAction` messages produced by `LibraryStore` without altering stored models.
     func localizedUndoMessage(kindRawValue: String, rawMessage: String) -> String {
+        if rawMessage == "1 note deleted." {
+            return deletedNotesCountMessage(1)
+        }
+        if rawMessage.hasSuffix(" notes deleted."),
+           let count = Int(rawMessage.dropLast(" notes deleted.".count)) {
+            return deletedNotesCountMessage(count)
+        }
         guard language != .english,
               let openQuote = rawMessage.firstIndex(of: "\u{201C}"),
               let closeQuote = rawMessage.lastIndex(of: "\u{201D}"),
@@ -873,6 +890,38 @@ final class ClarityL10n: ObservableObject {
             return clearedNote(targetName)
         default:
             return rawMessage
+        }
+    }
+
+    func bulkSelectedCount(_ count: Int) -> String {
+        switch language {
+        case .english: return "\(count) selected"
+        case .turkish: return "\(count) seçili"
+        case .german: return "\(count) ausgewählt"
+        }
+    }
+
+    func deleteNotesCount(_ count: Int) -> String {
+        switch language {
+        case .english: return count == 1 ? "Delete Note" : "Delete \(count) Notes"
+        case .turkish: return count == 1 ? "Notu Sil" : "\(count) Notu Sil"
+        case .german: return count == 1 ? "Notiz löschen" : "\(count) Notizen löschen"
+        }
+    }
+
+    func moveNotesCountTo(_ count: Int) -> String {
+        switch language {
+        case .english: return count == 1 ? "Move to folder…" : "Move \(count) Notes to…"
+        case .turkish: return count == 1 ? "Klasöre taşı…" : "\(count) Notu Taşı…"
+        case .german: return count == 1 ? "In Ordner bewegen…" : "\(count) Notizen bewegen nach…"
+        }
+    }
+
+    func deletedNotesCountMessage(_ count: Int) -> String {
+        switch language {
+        case .english: return count == 1 ? "1 note deleted." : "\(count) notes deleted."
+        case .turkish: return count == 1 ? "1 not silindi." : "\(count) not silindi."
+        case .german: return count == 1 ? "1 Notiz gelöscht." : "\(count) Notizen gelöscht."
         }
     }
 
@@ -2896,6 +2945,36 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Show in Finder", tr: "Finder'da Göster", de: "Im Finder zeigen")
         case .newSubfolder:
             return Translations(en: "New Folder", tr: "Yeni Klasör", de: "Neuer Ordner")
+
+        // Finder-First Home & Migration (F3) + Multi-Selection (Cmd+A)
+        case .moveToTrash:
+            return Translations(en: "Move to Trash…", tr: "Çöp Sepetine Taşı…", de: "In den Papierkorb…")
+        case .showNotesInFinderTitle:
+            return Translations(
+                en: "Show your notes in Finder?",
+                tr: "Notların Finder'da gösterilsin mi?",
+                de: "Notizen im Finder anzeigen?"
+            )
+        case .showNotesInFinderMessage:
+            return Translations(
+                en: "ClarityPad will move them to Documents ▸ ClarityPad.",
+                tr: "ClarityPad bunları Belgeler ▸ ClarityPad klasörüne taşıyacak.",
+                de: "ClarityPad verschiebt sie in Dokumente ▸ ClarityPad."
+            )
+        case .moveAction:
+            return Translations(en: "Move", tr: "Taşı", de: "Bewegen")
+        case .notNow:
+            return Translations(en: "Not now", tr: "Şimdi değil", de: "Jetzt nicht")
+        case .movedNotesToFinderToast:
+            return Translations(
+                en: "Notes moved to Documents ▸ ClarityPad",
+                tr: "Notlar Belgeler ▸ ClarityPad klasörüne taşındı",
+                de: "Notizen nach Dokumente ▸ ClarityPad verschoben"
+            )
+        case .selectAllInProject:
+            return Translations(en: "Select All Notes", tr: "Tüm Notları Seç", de: "Alle Notizen auswählen")
+        case .deselectAll:
+            return Translations(en: "Clear Selection", tr: "Seçimi Temizle", de: "Auswahl aufheben")
         }
     }
 }
