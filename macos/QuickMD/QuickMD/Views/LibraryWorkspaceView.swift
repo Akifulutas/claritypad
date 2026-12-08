@@ -2505,12 +2505,15 @@ struct ClarityToolbarShareButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(isShared ? Color.white : palette.textPrimary)
-            .padding(.horizontal, 13)
-            .frame(minHeight: 32)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
             .background(backgroundColor(pressed: configuration.isPressed), in: Capsule())
             .overlay {
                 Capsule()
-                    .strokeBorder(isShared ? palette.accentBorder : palette.borderStrong, lineWidth: isShared ? 0.75 : 1.0)
+                    .strokeBorder(
+                        isShared ? palette.accentBorder : palette.border,
+                        lineWidth: 0.75
+                    )
             }
             .contentShape(Capsule())
             .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.97 : 1.0)
@@ -2524,6 +2527,6 @@ struct ClarityToolbarShareButtonStyle: ButtonStyle {
             }
             return pressed ? Color(red: 0.090, green: 0.322, blue: 0.729) : Color(red: 0.114, green: 0.392, blue: 0.847)
         }
-        return pressed ? palette.glassSurfaceRaised : Color.clear
+        return pressed ? palette.glassSurfaceRaised : palette.glassSurface
     }
 }
