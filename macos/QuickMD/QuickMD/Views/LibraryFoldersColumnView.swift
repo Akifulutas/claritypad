@@ -96,17 +96,17 @@ struct LibraryFoldersColumnView: View {
     // ClarityPad Home trash & Multi-Selection (`F3` + `⌘A`)
     var canTrashLinkedProject: ((String) -> Bool)? = nil
     var onTrashLinkedHomeProject: ((String) -> Void)? = nil
+    var onAddProjectFromFinder: (() -> Void)? = nil
+    var onCopyNoteContent: ((LibraryNote) -> Void)? = nil
+    var onCopyNotePath: ((LibraryNote) -> Void)? = nil
+    var onCopySubfolderPath: ((String, String) -> Void)? = nil
+    var onShowSubfolderInFinder: ((String, String) -> Void)? = nil
+    var onRelinkAllNotes: ((String) -> Void)? = nil
     @Binding var selectedNoteIds: Set<String>
     var suppressKeyboardShortcuts: Bool = false
     var onDeleteNotes: ((Set<String>) -> Void)? = nil
     var onMoveNotesToFolder: ((Set<String>, String) -> Void)? = nil
     var onMoveNotesToSubfolder: ((Set<String>, String, String) -> Void)? = nil
-
-    private struct SubfolderPromptTarget: Identifiable, Equatable {
-        let folderId: String
-        let parentRelativePath: String
-        var id: String { "\(folderId)::\(parentRelativePath)" }
-    }
 
     private struct HoverScope: Equatable {
         let folderId: String
@@ -120,8 +120,6 @@ struct LibraryFoldersColumnView: View {
     @State private var renameNoteDraft: String = ""
     @State private var collapsedFolderIds: Set<String> = []
     @State private var collapsedSubfolderPaths: Set<String> = []
-    @State private var subfolderPromptTarget: SubfolderPromptTarget?
-    @State private var newSubfolderNameDraft: String = ""
     @State private var selectionAnchorNoteId: String?
     @State private var hoveredScope: HoverScope?
     @State private var selectedScope: HoverScope?
@@ -343,20 +341,48 @@ struct LibraryFoldersColumnView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    // Static "Projects" / "Projeler" section header (all local & shared projects live together)
-                    Text(l10n[.foldersHeader])
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.textMuted)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("projects-section-header")
+                    // Static "Projects" / "Projeler" section header with Finder `+` button
+                    HStack(spacing: 6) {
+                        Text(l10n[.foldersHeader])
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textMuted)
+                            .accessibilityIdentifier("projects-section-header")
+
+                        Spacer(minLength: 4)
+
+                        if let onAddProjectFromFinder {
+                            Button(action: onAddProjectFromFinder) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(palette.textMuted)
+                                    .frame(width: 20, height: 20)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help(l10n[.addProjectHelp])
+                            .accessibilityLabel(l10n[.openFolderMenu])
+                            .accessibilityIdentifier("projects-add-button")
+                            .contextMenu {
+                                Button(action: onAddProjectFromFinder) {
+                                    Label(l10n[.openFolderMenu], systemImage: "folder.badge.plus")
+                                }
+                                if SharedSpacesFeatureGate.isActive, let onJoinSpace {
+                                    Button(action: onJoinSpace) {
+                                        Label(l10n[.joinSharedProjectMenu], systemImage: "link.badge.plus")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
 
                     if SharedSpacesFeatureGate.isActive && !pendingInvitations.isEmpty {
                         ForEach(pendingInvitations) { invitation in
                             PendingInvitationRowView(
                                 invitation: invitation,
                                 palette: palette,
+                                l10n: l10n,
                                 onAccept: { onAcceptInvitation?(invitation) },
                                 onDecline: { onDeclineInvitation?(invitation) }
                             )
@@ -381,6 +407,7 @@ struct LibraryFoldersColumnView: View {
                 SidebarAccountChipView(
                     account: githubAccount,
                     palette: palette,
+                    l10n: l10n,
                     onSignIn: { onSignIn?() },
                     onManageGitHubAccount: {
                         if let onManageGitHubAccount {
@@ -404,29 +431,6 @@ struct LibraryFoldersColumnView: View {
                 .frame(width: 1)
                 .ignoresSafeArea(.container, edges: .top)
         }
-        .alert(
-            l10n[.newSubfolder],
-            isPresented: Binding(
-                get: { subfolderPromptTarget != nil },
-                set: { if !$0 { subfolderPromptTarget = nil } }
-            ),
-            presenting: subfolderPromptTarget
-        ) { target in
-            TextField(l10n[.newFolderNamePlaceholder], text: $newSubfolderNameDraft)
-            Button(l10n[.create]) {
-                let trimmed = newSubfolderNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    if !target.parentRelativePath.isEmpty {
-                        collapsedSubfolderPaths.remove("\(target.folderId)::\(target.parentRelativePath)")
-                    }
-                    onCreateSubfolder?(target.folderId, target.parentRelativePath, trimmed)
-                }
-                subfolderPromptTarget = nil
-            }
-            Button(l10n[.cancel], role: .cancel) {
-                subfolderPromptTarget = nil
-            }
-        }
         .onHover { hovering in
             isSidebarHovered = hovering
             if !hovering { hoveredScope = nil }
@@ -439,7 +443,7 @@ struct LibraryFoldersColumnView: View {
         }
         .background(
             SidebarKeyboardMonitorView(
-                isEnabled: !suppressKeyboardShortcuts && renamingFolderId == nil && renamingNoteId == nil && subfolderPromptTarget == nil,
+                isEnabled: !suppressKeyboardShortcuts && renamingFolderId == nil && renamingNoteId == nil,
                 hasMultiSelection: !selectedNoteIds.isEmpty,
                 isSidebarActive: isSidebarHovered || !selectedNoteIds.isEmpty,
                 onSelectAll: { performSelectAllInCurrentScope() },
@@ -500,16 +504,16 @@ struct LibraryFoldersColumnView: View {
                 .help(l10n.moveNotesCountTo(selectedNoteIds.count))
             }
 
-            Button(role: .destructive) {
+            Button {
                 triggerBulkDeleteSelectedNotes()
             } label: {
-                Image(systemName: "trash")
+                Image(systemName: "link.badge.minus")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.destructive)
+                    .foregroundStyle(palette.textSecondary)
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.plain)
-            .help(l10n.deleteNotesCount(selectedNoteIds.count))
+            .help(l10n.unlinkNotesCount(selectedNoteIds.count))
             .accessibilityIdentifier("bulk-delete-selected-notes")
 
             Button {
@@ -601,17 +605,15 @@ struct LibraryFoldersColumnView: View {
                         onSendCopyMarkdown: onSendCopyMarkdown,
                         onSendCopyPDF: onSendCopyPDF,
                         onCompareConflict: onCompareConflict,
+                        onCopyNoteContent: onCopyNoteContent,
+                        onCopyNotePath: onCopyNotePath,
+                        onCopySubfolderPath: onCopySubfolderPath,
+                        onShowSubfolderInFinder: onShowSubfolderInFinder,
                         onCreateNoteInSubfolder: onCreateNoteInSubfolder,
-                        onRequestNewSubfolder: onCreateSubfolder == nil ? nil : { fid, parentPath in
-                            newSubfolderNameDraft = ""
-                            subfolderPromptTarget = SubfolderPromptTarget(
-                                folderId: fid,
-                                parentRelativePath: parentPath
-                            )
-                        },
                         onMoveNoteToSubfolder: { draggedId, targetFolderId, subdir in
                             moveDraggedNoteOrSelection(draggedId, toFolderId: targetFolderId, subfolderRelativePath: subdir)
-                        }
+                        },
+                        l10n: l10n
                     )
                 } else {
                     ForEach(notes) { note in
@@ -710,7 +712,10 @@ struct LibraryFoldersColumnView: View {
             onCopyNoteForAI: onCopyNoteForAI.map { cb in { cb(note) } },
             onSendCopyMarkdown: onSendCopyMarkdown.map { cb in { cb(note) } },
             onSendCopyPDF: onSendCopyPDF.map { cb in { cb(note) } },
-            onCompareConflict: onCompareConflict.map { cb in { cb(note) } }
+            onCompareConflict: onCompareConflict.map { cb in { cb(note) } },
+            onCopyNoteContent: onCopyNoteContent.map { cb in { cb(note) } },
+            onCopyNotePath: onCopyNotePath.map { cb in { cb(note) } },
+            l10n: l10n
         )
     }
 
@@ -728,6 +733,7 @@ struct LibraryFoldersColumnView: View {
             isSyncing: syncingFolderIds.contains(folder.id),
             renameDraft: renamingFolderId == folder.id ? $renameDraft : .constant(folder.name),
             palette: palette,
+            l10n: l10n,
             onSelect: {
                 selectedNoteIds.removeAll()
                 selectedScope = HoverScope(folderId: folder.id, subfolderPath: nil)
@@ -764,14 +770,6 @@ struct LibraryFoldersColumnView: View {
                     cb(folder.id)
                 }
             },
-            onCreateSubfolder: (folder.isLinkedFinderProject && !isMissing && onCreateSubfolder != nil) ? {
-                collapsedFolderIds.remove(folder.id)
-                newSubfolderNameDraft = ""
-                subfolderPromptTarget = SubfolderPromptTarget(
-                    folderId: folder.id,
-                    parentRelativePath: ""
-                )
-            } : nil,
             onShareAsSpace: folder.isLinkedFinderProject ? nil : onShareFolderAsSpace.map { cb in { cb(folder.id) } },
             onManageSpace: onManageSpace.map { cb in { cb(folder.id) } },
             onReviewSuggestions: onReviewSuggestions.map { cb in { cb(folder.id) } },
@@ -792,8 +790,8 @@ struct LibraryFoldersColumnView: View {
             onLocateMissing: onLocateLinkedProject.map { cb in { cb(folder.id) } },
             onShowInFinder: onShowLinkedProjectInFinder.map { cb in { cb(folder.id) } },
             onCopyLinkedPath: onCopyLinkedProjectPath.map { cb in { cb(folder.id) } },
-            onTrashHomeProject: (canTrashLinkedProject?(folder.id) == true && onTrashLinkedHomeProject != nil) ? {
-                onTrashLinkedHomeProject?(folder.id)
+            onRelinkAllNotes: (!folder.unlinkedNoteRelativePaths.isEmpty && onRelinkAllNotes != nil) ? {
+                onRelinkAllNotes?(folder.id)
             } : nil,
             onSelectAllNotes: {
                 selectAllNotesInScope(folderId: folder.id, subfolderRelativePath: nil)
@@ -902,9 +900,13 @@ private struct LinkedProjectSubtreeView: View {
     let onSendCopyMarkdown: ((LibraryNote) -> Void)?
     let onSendCopyPDF: ((LibraryNote) -> Void)?
     let onCompareConflict: ((LibraryNote) -> Void)?
+    var onCopyNoteContent: ((LibraryNote) -> Void)? = nil
+    var onCopyNotePath: ((LibraryNote) -> Void)? = nil
+    var onCopySubfolderPath: ((String, String) -> Void)? = nil
+    var onShowSubfolderInFinder: ((String, String) -> Void)? = nil
     var onCreateNoteInSubfolder: ((String, String) -> Void)? = nil
-    var onRequestNewSubfolder: ((String, String) -> Void)? = nil
     var onMoveNoteToSubfolder: ((String, String, String) -> Void)? = nil
+    let l10n: ClarityL10n
 
     private var directNotes: [LibraryNote] {
         notes.filter { Self.parentDirectory(of: $0.relativePath) == parentRelativePath }
@@ -949,6 +951,7 @@ private struct LinkedProjectSubtreeView: View {
                 indentLeading: CGFloat(24 + depth * 14),
                 isExpanded: expanded,
                 palette: palette,
+                l10n: l10n,
                 onToggleExpand: {
                     withAnimation(.easeOut(duration: 0.14)) {
                         let key = toggleKey(for: subdir)
@@ -971,12 +974,8 @@ private struct LinkedProjectSubtreeView: View {
                         cb(folder.id, subdir)
                     }
                 },
-                onNewFolder: onRequestNewSubfolder.map { cb in
-                    {
-                        collapsedSubfolderPaths.remove(toggleKey(for: subdir))
-                        cb(folder.id, subdir)
-                    }
-                },
+                onCopyPath: onCopySubfolderPath.map { cb in { cb(folder.id, subdir) } },
+                onShowInFinder: onShowSubfolderInFinder.map { cb in { cb(folder.id, subdir) } },
                 onSelectAllNotes: onSelectAllInSubfolder.map { cb in
                     {
                         collapsedSubfolderPaths.remove(toggleKey(for: subdir))
@@ -1022,9 +1021,13 @@ private struct LinkedProjectSubtreeView: View {
                     onSendCopyMarkdown: onSendCopyMarkdown,
                     onSendCopyPDF: onSendCopyPDF,
                     onCompareConflict: onCompareConflict,
+                    onCopyNoteContent: onCopyNoteContent,
+                    onCopyNotePath: onCopyNotePath,
+                    onCopySubfolderPath: onCopySubfolderPath,
+                    onShowSubfolderInFinder: onShowSubfolderInFinder,
                     onCreateNoteInSubfolder: onCreateNoteInSubfolder,
-                    onRequestNewSubfolder: onRequestNewSubfolder,
-                    onMoveNoteToSubfolder: onMoveNoteToSubfolder
+                    onMoveNoteToSubfolder: onMoveNoteToSubfolder,
+                    l10n: l10n
                 )
             }
         }
@@ -1070,7 +1073,10 @@ private struct LinkedProjectSubtreeView: View {
                 onCopyNoteForAI: onCopyNoteForAI.map { cb in { cb(note) } },
                 onSendCopyMarkdown: onSendCopyMarkdown.map { cb in { cb(note) } },
                 onSendCopyPDF: onSendCopyPDF.map { cb in { cb(note) } },
-                onCompareConflict: onCompareConflict.map { cb in { cb(note) } }
+                onCompareConflict: onCompareConflict.map { cb in { cb(note) } },
+                onCopyNoteContent: onCopyNoteContent.map { cb in { cb(note) } },
+                onCopyNotePath: onCopyNotePath.map { cb in { cb(note) } },
+                l10n: l10n
             )
         }
     }
@@ -1111,13 +1117,20 @@ private struct TreeNoteRowView: View {
     let onSendCopyMarkdown: (() -> Void)?
     let onSendCopyPDF: (() -> Void)?
     let onCompareConflict: (() -> Void)?
+    var onCopyNoteContent: (() -> Void)? = nil
+    var onCopyNotePath: (() -> Void)? = nil
+    let l10n: ClarityL10n
 
-    @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
+    @State private var showActionMenuPopover = false
     @FocusState private var isRenameFocused: Bool
 
     private var isInLinkedFinderProject: Bool {
         folders.first(where: { $0.id == note.folderId })?.isLinkedFinderProject == true
+    }
+
+    private var deleteOrUnlinkLabel: String {
+        (isInLinkedFinderProject || note.isExternalFile) ? l10n[.unlinkNote] : l10n[.deleteNote]
     }
 
     var body: some View {
@@ -1144,7 +1157,23 @@ private struct TreeNoteRowView: View {
 
             Spacer(minLength: 4)
 
-            if note.isConflictLocalCopy {
+            if (isHovered || showActionMenuPopover) && !isRenaming {
+                Button {
+                    showActionMenuPopover.toggle()
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(l10n[.moreOptions])
+                .popover(isPresented: $showActionMenuPopover, arrowEdge: .trailing) {
+                    noteActionsPopoverContent
+                }
+                .accessibilityIdentifier("tree-note-more-\(note.id)")
+            } else if note.isConflictLocalCopy {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.orange)
@@ -1173,86 +1202,188 @@ private struct TreeNoteRowView: View {
             NSItemProvider(object: note.id as NSString)
         }
         .contextMenu {
-            if isBulkSelected && selectedCount > 1 {
-                Menu(l10n.moveNotesCountTo(selectedCount)) {
-                    ForEach(folders) { target in
-                        let subdirs = linkedSubdirectoriesByFolderId[target.id] ?? []
-                        if target.isLinkedFinderProject && !subdirs.isEmpty {
-                            Menu(target.name) {
-                                Button(target.name) { onMoveSelectionToFolder?(target.id, "") }
-                                Divider()
-                                ForEach(subdirs.sorted { FolderListing.finderOrder($0, $1) }, id: \.self) { subdir in
-                                    Button(subdir) { onMoveSelectionToFolder?(target.id, subdir) }
+            noteMenuButtons
+        }
+        .accessibilityIdentifier("tree-note-row-\(note.id)")
+    }
+
+    @ViewBuilder
+    private var noteMenuButtons: some View {
+        if isBulkSelected && selectedCount > 1 {
+            Menu {
+                ForEach(folders) { target in
+                    let subdirs = linkedSubdirectoriesByFolderId[target.id] ?? []
+                    if target.isLinkedFinderProject && !subdirs.isEmpty {
+                        Menu(target.name) {
+                            Button {
+                                onMoveSelectionToFolder?(target.id, "")
+                            } label: {
+                                Label(target.name, systemImage: "folder")
+                            }
+                            Divider()
+                            ForEach(subdirs.sorted { FolderListing.finderOrder($0, $1) }, id: \.self) { subdir in
+                                Button {
+                                    onMoveSelectionToFolder?(target.id, subdir)
+                                } label: {
+                                    Label(subdir, systemImage: "folder")
                                 }
                             }
-                        } else {
-                            Button(target.name) { onMoveSelectionToFolder?(target.id, "") }
+                        }
+                    } else {
+                        Button {
+                            onMoveSelectionToFolder?(target.id, "")
+                        } label: {
+                            Label(target.name, systemImage: "folder")
                         }
                     }
                 }
-                if let onClearSelection {
-                    Button(l10n[.deselectAll], action: onClearSelection)
+            } label: {
+                Label(l10n.moveNotesCountTo(selectedCount), systemImage: "folder")
+            }
+            if let onClearSelection {
+                Button(action: onClearSelection) {
+                    Label(l10n[.deselectAll], systemImage: "xmark.circle")
                 }
-                Divider()
-                Button(l10n.deleteNotesCount(selectedCount), role: .destructive) {
+            }
+            Divider()
+            Button(role: .destructive) {
+                onDeleteSelection?()
+            } label: {
+                Label(l10n.unlinkNotesCount(selectedCount), systemImage: "link.badge.minus")
+            }
+        } else {
+            Button(action: onBeginRename) {
+                Label(l10n[.rename], systemImage: "pencil")
+            }
+
+            if folders.count > 1 {
+                Menu {
+                    ForEach(folders.filter { $0.id != note.folderId }) { target in
+                        Button {
+                            onMoveToFolder(target.id)
+                        } label: {
+                            Label(target.name, systemImage: "folder")
+                        }
+                    }
+                } label: {
+                    Label(l10n[.moveToFolder], systemImage: "folder")
+                }
+            }
+
+            if note.isConflictLocalCopy, let onCompareConflict {
+                Button(action: onCompareConflict) {
+                    Label(l10n[.twoVersionsCompare], systemImage: "arrow.left.arrow.right")
+                }
+            }
+
+            if SharedSpacesFeatureGate.isActive && note.remote != nil, let onOpenVersionHistory {
+                Button(action: onOpenVersionHistory) {
+                    Label(l10n[.versionHistory], systemImage: "clock.arrow.circlepath")
+                }
+            }
+
+            Divider()
+            if let onCopyNoteContent {
+                Button(action: onCopyNoteContent) {
+                    Label(l10n[.copyForAI], systemImage: "doc.on.doc")
+                }
+            }
+            if let onCopyNotePath {
+                Button(action: onCopyNotePath) {
+                    Label(l10n[.copyFolderPath], systemImage: "link")
+                }
+            }
+            Button(action: onRevealInFinder) {
+                Label(l10n[.revealInFinder], systemImage: "folder")
+            }
+
+            Divider()
+            Button(action: onDelete) {
+                Label(deleteOrUnlinkLabel, systemImage: "link.badge.minus")
+            }
+        }
+    }
+
+    private var noteActionsPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if isBulkSelected && selectedCount > 1 {
+                if let onClearSelection {
+                    notePopoverRow(l10n[.deselectAll], systemImage: "xmark.circle") {
+                        showActionMenuPopover = false
+                        onClearSelection()
+                    }
+                }
+                Divider().overlay(palette.border)
+                notePopoverRow(l10n.unlinkNotesCount(selectedCount), systemImage: "link.badge.minus") {
+                    showActionMenuPopover = false
                     onDeleteSelection?()
                 }
             } else {
-                Button(l10n[.rename], action: onBeginRename)
-
-                if folders.count > 1 {
-                    Menu(l10n[.moveToFolder]) {
-                        ForEach(folders.filter { $0.id != note.folderId }) { target in
-                            Button(target.name) { onMoveToFolder(target.id) }
-                        }
-                    }
+                notePopoverRow(l10n[.rename], systemImage: "pencil") {
+                    showActionMenuPopover = false
+                    onBeginRename()
                 }
 
                 if note.isConflictLocalCopy, let onCompareConflict {
-                    Button(l10n[.twoVersionsCompare], action: onCompareConflict)
-                }
-
-                if SharedSpacesFeatureGate.isActive && note.remote != nil {
-                    Divider()
-                    if let onOpenVersionHistory {
-                        Button(l10n[.versionHistory], action: onOpenVersionHistory)
-                    }
-                    if let onCopyLinkToNote {
-                        Button(l10n[.copyLinkToNote], action: onCopyLinkToNote)
-                    }
-                    if let onCopyNoteForAI {
-                        Button(l10n[.copyForAI], action: onCopyNoteForAI)
+                    notePopoverRow(l10n[.twoVersionsCompare], systemImage: "arrow.left.arrow.right") {
+                        showActionMenuPopover = false
+                        onCompareConflict()
                     }
                 }
 
-                Divider()
-                if onSendCopyMarkdown != nil || onSendCopyPDF != nil {
-                    Menu(l10n[.sendCopy]) {
-                        if let onSendCopyMarkdown {
-                            Button(l10n[.markdownFile], action: onSendCopyMarkdown)
-                        }
-                        if let onSendCopyPDF {
-                            Button(l10n[.pdfFile], action: onSendCopyPDF)
-                        }
+                if SharedSpacesFeatureGate.isActive && note.remote != nil, let onOpenVersionHistory {
+                    notePopoverRow(l10n[.versionHistory], systemImage: "clock.arrow.circlepath") {
+                        showActionMenuPopover = false
+                        onOpenVersionHistory()
                     }
                 }
-                Button(l10n[.revealInFinder], action: onRevealInFinder)
 
-                Divider()
-                Button(
-                    (note.isExternalFile && !isInLinkedFinderProject) ? l10n[.unlinkFromLibrary] : l10n[.deleteNote],
-                    role: .destructive,
-                    action: onDelete
-                )
+                Divider().overlay(palette.border)
+                if let onCopyNoteContent {
+                    notePopoverRow(l10n[.copyForAI], systemImage: "doc.on.doc") {
+                        showActionMenuPopover = false
+                        onCopyNoteContent()
+                    }
+                }
+                if let onCopyNotePath {
+                    notePopoverRow(l10n[.copyFolderPath], systemImage: "link") {
+                        showActionMenuPopover = false
+                        onCopyNotePath()
+                    }
+                }
+                notePopoverRow(l10n[.revealInFinder], systemImage: "folder") {
+                    showActionMenuPopover = false
+                    onRevealInFinder()
+                }
+
+                Divider().overlay(palette.border)
+                notePopoverRow(deleteOrUnlinkLabel, systemImage: "link.badge.minus") {
+                    showActionMenuPopover = false
+                    onDelete()
+                }
             }
         }
-        .accessibilityIdentifier("tree-note-row-\(note.id)")
+        .padding(6)
+        .frame(width: 210)
+    }
+
+    private func notePopoverRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var backgroundFill: Color {
         if isBulkSelected { return palette.accentSurface }
         if isSelected { return palette.neutralSelectionFill }
-        if isHovered { return palette.glassSurface.opacity(0.60) }
+        if isHovered || showActionMenuPopover { return palette.glassSurface.opacity(0.60) }
         return .clear
     }
 }
@@ -1315,6 +1446,7 @@ private struct FolderRowView: View {
     let isSyncing: Bool
     @Binding var renameDraft: String
     let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
     let onSelect: () -> Void
     let onBeginRename: () -> Void
     let onCommitRename: () -> Void
@@ -1322,7 +1454,6 @@ private struct FolderRowView: View {
     let onDelete: () -> Void
     let onDropNoteId: (String) -> Void
     let onCreateNote: (() -> Void)?
-    var onCreateSubfolder: (() -> Void)? = nil
     let onShareAsSpace: (() -> Void)?
     let onManageSpace: (() -> Void)?
     let onReviewSuggestions: (() -> Void)?
@@ -1341,11 +1472,10 @@ private struct FolderRowView: View {
     var onLocateMissing: (() -> Void)? = nil
     var onShowInFinder: (() -> Void)? = nil
     var onCopyLinkedPath: (() -> Void)? = nil
-    var onTrashHomeProject: (() -> Void)? = nil
+    var onRelinkAllNotes: (() -> Void)? = nil
     var onSelectAllNotes: (() -> Void)? = nil
     var onHoverRow: ((Bool) -> Void)? = nil
 
-    @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
     @State private var isDropTargeted = false
     @State private var showActionMenuPopover = false
@@ -1502,41 +1632,68 @@ private struct FolderRowView: View {
     private var folderMenuButtons: some View {
         if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {
             if let onCreateNote {
-                Button(l10n[.newNote], action: onCreateNote)
+                Button(action: onCreateNote) {
+                    Label(l10n[.newNote], systemImage: "square.and.pencil")
+                }
             }
             if let onManageSpace {
-                Button(l10n[.shareEllipsis], action: onManageSpace)
+                Button(action: onManageSpace) {
+                    Label(l10n[.shareEllipsis], systemImage: "person.2")
+                }
             }
             if openSuggestionsCount > 0, let onReviewSuggestions {
-                Button(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), action: onReviewSuggestions)
+                Button(action: onReviewSuggestions) {
+                    Label(l10n.reviewSuggestionsMenuTitle(openSuggestionsCount), systemImage: "tray.and.arrow.down")
+                }
             }
             Divider()
-            Menu(l10n[.useWithAI]) {
+            Menu {
                 if let onCopySpaceForAI {
-                    Button(l10n[.copyForAI], action: onCopySpaceForAI)
+                    Button(action: onCopySpaceForAI) {
+                        Label(l10n[.copyForAI], systemImage: "doc.on.doc")
+                    }
                 }
                 if let onCopySpaceFolderPath {
-                    Button(l10n[.copyFolderPath], action: onCopySpaceFolderPath)
+                    Button(action: onCopySpaceFolderPath) {
+                        Label(l10n[.copyFolderPath], systemImage: "link")
+                    }
                 }
+            } label: {
+                Label(l10n[.useWithAI], systemImage: "sparkles")
             }
             if let onRevealInFinder {
-                Button(l10n[.openSpaceFolderInFinder], action: onRevealInFinder)
+                Button(action: onRevealInFinder) {
+                    Label(l10n[.openSpaceFolderInFinder], systemImage: "folder")
+                }
             }
             if let onSyncSpace {
-                Button(l10n[.syncNow], action: onSyncSpace)
+                Button(action: onSyncSpace) {
+                    Label(l10n[.syncNow], systemImage: "arrow.triangle.2.circlepath")
+                }
             }
             Divider()
-            Button(l10n[.renameOnThisDevice], action: onBeginRename)
+            Button(action: onBeginRename) {
+                Label(l10n[.renameOnThisDevice], systemImage: "pencil")
+            }
+            if let onRelinkAllNotes {
+                Button(action: onRelinkAllNotes) {
+                    Label(l10n[.restoreUnlinkedNotes], systemImage: "arrow.uturn.backward.circle")
+                }
+            }
             if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
                 Divider()
                 switch destructive {
                 case .stopSharing:
                     if let onStopSharingFolder {
-                        Button(destructive.title(using: l10n), role: .destructive, action: onStopSharingFolder)
+                        Button(role: .destructive, action: onStopSharingFolder) {
+                            Label(destructive.title(using: l10n), systemImage: "xmark.circle")
+                        }
                     }
                 case .leaveFolder:
                     if let onLeaveSharedFolder {
-                        Button(destructive.title(using: l10n), role: .destructive, action: onLeaveSharedFolder)
+                        Button(role: .destructive, action: onLeaveSharedFolder) {
+                            Label(destructive.title(using: l10n), systemImage: "rectangle.portrait.and.arrow.right")
+                        }
                     }
                 case .deleteFolder:
                     EmptyView()
@@ -1546,26 +1703,27 @@ private struct FolderRowView: View {
             if folder.isLinkedFinderProject {
                 if !isMissing {
                     if let onCreateNote {
-                        Button(l10n[.newNote], action: onCreateNote)
-                    }
-                    if let onCreateSubfolder {
-                        Button(l10n[.newSubfolder], action: onCreateSubfolder)
+                        Button(action: onCreateNote) {
+                            Label(l10n[.newNote], systemImage: "square.and.pencil")
+                        }
                     }
                     Divider()
                 }
                 if isMissing, let onLocateMissing {
-                    Button(l10n[.locateFolder], action: onLocateMissing)
+                    Button(action: onLocateMissing) {
+                        Label(l10n[.locateFolder], systemImage: "folder.badge.questionmark")
+                    }
                     Divider()
                 }
                 if let onSetSortOrder {
-                    Menu(l10n[.sortBy]) {
+                    Menu {
                         Button {
                             onSetSortOrder(.dateModified)
                         } label: {
                             if folder.sortOrder == .dateModified {
                                 Label(l10n[.sortDateModified], systemImage: "checkmark")
                             } else {
-                                Text(l10n[.sortDateModified])
+                                Label(l10n[.sortDateModified], systemImage: "calendar")
                             }
                         }
                         Button {
@@ -1574,42 +1732,64 @@ private struct FolderRowView: View {
                             if folder.sortOrder == .name {
                                 Label(l10n[.sortName], systemImage: "checkmark")
                             } else {
-                                Text(l10n[.sortName])
+                                Label(l10n[.sortName], systemImage: "textformat")
                             }
                         }
+                    } label: {
+                        Label(l10n[.sortBy], systemImage: "arrow.up.arrow.down")
                     }
                 }
                 if let onCopyLinkedPath {
-                    Button(l10n[.copyFolderPath], action: onCopyLinkedPath)
+                    Button(action: onCopyLinkedPath) {
+                        Label(l10n[.copyFolderPath], systemImage: "link")
+                    }
                 }
                 if let onShowInFinder {
-                    Button(l10n[.showInFinder], action: onShowInFinder)
+                    Button(action: onShowInFinder) {
+                        Label(l10n[.showInFinder], systemImage: "folder")
+                    }
                 }
-                Button(l10n[.rename], action: onBeginRename)
+                Button(action: onBeginRename) {
+                    Label(l10n[.rename], systemImage: "pencil")
+                }
                 if let onSelectAllNotes {
-                    Button(l10n[.selectAllInProject], action: onSelectAllNotes)
+                    Button(action: onSelectAllNotes) {
+                        Label(l10n[.selectAllInProject], systemImage: "checklist")
+                    }
                 }
-                if onRemoveFromSidebar != nil || onTrashHomeProject != nil {
+                if let onRelinkAllNotes {
+                    Button(action: onRelinkAllNotes) {
+                        Label(l10n[.restoreUnlinkedNotes], systemImage: "arrow.uturn.backward.circle")
+                    }
+                }
+                if onRemoveFromSidebar != nil {
                     Divider()
                 }
                 if let onRemoveFromSidebar {
-                    Button(l10n[.removeFromSidebar], action: onRemoveFromSidebar)
-                }
-                if let onTrashHomeProject {
-                    Button(l10n[.moveToTrash], role: .destructive, action: onTrashHomeProject)
+                    Button(action: onRemoveFromSidebar) {
+                        Label(l10n[.removeFromSidebar], systemImage: "link.badge.minus")
+                    }
                 }
             } else {
                 if let onCreateNote {
-                    Button(l10n[.newNote], action: onCreateNote)
+                    Button(action: onCreateNote) {
+                        Label(l10n[.newNote], systemImage: "square.and.pencil")
+                    }
                 }
                 if SharedSpacesFeatureGate.isActive, let onShareAsSpace {
-                    Button(l10n[.shareAsSpace], action: onShareAsSpace)
+                    Button(action: onShareAsSpace) {
+                        Label(l10n[.shareAsSpace], systemImage: "person.2")
+                    }
                 }
                 Divider()
-                Button(l10n[.rename], action: onBeginRename)
+                Button(action: onBeginRename) {
+                    Label(l10n[.rename], systemImage: "pencil")
+                }
                 if canDelete {
                     Divider()
-                    Button(l10n[.deleteFolder], role: .destructive, action: onDelete)
+                    Button(role: .destructive, action: onDelete) {
+                        Label(l10n[.deleteFolder], systemImage: "trash")
+                    }
                 }
             }
         }
@@ -1631,7 +1811,7 @@ private struct FolderRowView: View {
                     }
                 }
                 if let onCopySpaceFolderPath {
-                    popoverMenuRow(l10n[.copyFolderPath], systemImage: "folder") {
+                    popoverMenuRow(l10n[.copyFolderPath], systemImage: "link") {
                         showActionMenuPopover = false
                         onCopySpaceFolderPath()
                     }
@@ -1643,7 +1823,7 @@ private struct FolderRowView: View {
                     }
                 }
                 if let onRevealInFinder {
-                    popoverMenuRow(l10n[.openSpaceFolderInFinder], systemImage: "finder") {
+                    popoverMenuRow(l10n[.openSpaceFolderInFinder], systemImage: "folder") {
                         showActionMenuPopover = false
                         onRevealInFinder()
                     }
@@ -1652,6 +1832,12 @@ private struct FolderRowView: View {
                 popoverMenuRow(l10n[.renameOnThisDevice], systemImage: "pencil") {
                     showActionMenuPopover = false
                     onBeginRename()
+                }
+                if let onRelinkAllNotes {
+                    popoverMenuRow(l10n[.restoreUnlinkedNotes], systemImage: "arrow.uturn.backward.circle") {
+                        showActionMenuPopover = false
+                        onRelinkAllNotes()
+                    }
                 }
                 if let destructive = LibraryFolderDestructiveAction.resolve(for: folder, canDeleteLocal: canDelete) {
                     Divider().overlay(palette.border)
@@ -1674,12 +1860,6 @@ private struct FolderRowView: View {
                             popoverMenuRow(l10n[.newNote], systemImage: "square.and.pencil") {
                                 showActionMenuPopover = false
                                 onCreateNote()
-                            }
-                        }
-                        if let onCreateSubfolder {
-                            popoverMenuRow(l10n[.newSubfolder], systemImage: "folder.badge.plus") {
-                                showActionMenuPopover = false
-                                onCreateSubfolder()
                             }
                         }
                         Divider().overlay(palette.border)
@@ -1709,13 +1889,13 @@ private struct FolderRowView: View {
                         Divider().overlay(palette.border)
                     }
                     if let onCopyLinkedPath {
-                        popoverMenuRow(l10n[.copyFolderPath], systemImage: "doc.on.doc") {
+                        popoverMenuRow(l10n[.copyFolderPath], systemImage: "link") {
                             showActionMenuPopover = false
                             onCopyLinkedPath()
                         }
                     }
                     if let onShowInFinder {
-                        popoverMenuRow(l10n[.showInFinder], systemImage: "finder") {
+                        popoverMenuRow(l10n[.showInFinder], systemImage: "folder") {
                             showActionMenuPopover = false
                             onShowInFinder()
                         }
@@ -1730,19 +1910,17 @@ private struct FolderRowView: View {
                             onSelectAllNotes()
                         }
                     }
-                    if onRemoveFromSidebar != nil || onTrashHomeProject != nil {
-                        Divider().overlay(palette.border)
-                    }
-                    if let onRemoveFromSidebar {
-                        popoverMenuRow(l10n[.removeFromSidebar], systemImage: "sidebar.left") {
+                    if let onRelinkAllNotes {
+                        popoverMenuRow(l10n[.restoreUnlinkedNotes], systemImage: "arrow.uturn.backward.circle") {
                             showActionMenuPopover = false
-                            onRemoveFromSidebar()
+                            onRelinkAllNotes()
                         }
                     }
-                    if let onTrashHomeProject {
-                        popoverMenuRow(l10n[.moveToTrash], systemImage: "trash", isDestructive: true) {
+                    if let onRemoveFromSidebar {
+                        Divider().overlay(palette.border)
+                        popoverMenuRow(l10n[.removeFromSidebar], systemImage: "link.badge.minus") {
                             showActionMenuPopover = false
-                            onTrashHomeProject()
+                            onRemoveFromSidebar()
                         }
                     }
                 } else {
@@ -1945,59 +2123,101 @@ private struct LinkedSubfolderRowView: View {
     let indentLeading: CGFloat
     let isExpanded: Bool
     let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
     let onToggleExpand: () -> Void
     var onDropNoteId: ((String) -> Void)? = nil
     var onNewNote: (() -> Void)? = nil
-    var onNewFolder: (() -> Void)? = nil
+    var onCopyPath: (() -> Void)? = nil
+    var onShowInFinder: (() -> Void)? = nil
     var onSelectAllNotes: (() -> Void)? = nil
     var onHoverRow: ((Bool) -> Void)? = nil
 
-    @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered = false
     @State private var isDropTargeted = false
+    @State private var showActionMenuPopover = false
 
     var body: some View {
-        Button(action: onToggleExpand) {
-            HStack(spacing: 7) {
-                ProjectFolderOutlineIcon(isOpen: isExpanded, color: palette.textSecondary)
-                    .frame(width: 16)
-                Text(name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-            }
-            .padding(.leading, indentLeading)
-            .padding(.trailing, 10)
-            .padding(.vertical, 5)
-            .background(
-                isHovered ? palette.glassSurface.opacity(0.55) : .clear,
-                in: .rect(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.accent, lineWidth: 1.5)
+        HStack(spacing: 7) {
+            ProjectFolderOutlineIcon(isOpen: isExpanded, color: palette.textSecondary)
+                .frame(width: 16)
+            Text(name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+
+            if isHovered || showActionMenuPopover {
+                HStack(spacing: 6) {
+                    Button {
+                        showActionMenuPopover.toggle()
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n[.moreOptions])
+                    .popover(isPresented: $showActionMenuPopover, arrowEdge: .trailing) {
+                        subfolderActionsPopoverContent
+                    }
+
+                    if let onNewNote {
+                        Button(action: onNewNote) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.textSecondary)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n[.newNote])
+                    }
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.leading, indentLeading)
+        .padding(.trailing, 10)
+        .padding(.vertical, 5)
+        .background(
+            (isHovered || showActionMenuPopover) ? palette.glassSurface.opacity(0.55) : .clear,
+            in: .rect(cornerRadius: 8, style: .continuous)
+        )
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(palette.accent, lineWidth: 1.5)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggleExpand)
         .onHover { hovering in
             isHovered = hovering
             onHoverRow?(hovering)
         }
         .contextMenu {
             if let onNewNote {
-                Button(l10n[.newNote], action: onNewNote)
+                Button(action: onNewNote) {
+                    Label(l10n[.newNote], systemImage: "square.and.pencil")
+                }
             }
-            if let onNewFolder {
-                Button(l10n[.newSubfolder], action: onNewFolder)
+            if let onCopyPath {
+                Button(action: onCopyPath) {
+                    Label(l10n[.copyFolderPath], systemImage: "link")
+                }
+            }
+            if let onShowInFinder {
+                Button(action: onShowInFinder) {
+                    Label(l10n[.showInFinder], systemImage: "folder")
+                }
             }
             if let onSelectAllNotes {
                 Divider()
-                Button(l10n[.selectAllInProject], action: onSelectAllNotes)
+                Button(action: onSelectAllNotes) {
+                    Label(l10n[.selectAllInProject], systemImage: "checklist")
+                }
             }
         }
         .onDrop(
@@ -2016,16 +2236,61 @@ private struct LinkedSubfolderRowView: View {
             )
         )
     }
+
+    private var subfolderActionsPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let onNewNote {
+                subfolderPopoverRow(l10n[.newNote], systemImage: "square.and.pencil") {
+                    showActionMenuPopover = false
+                    onNewNote()
+                }
+            }
+            if let onCopyPath {
+                subfolderPopoverRow(l10n[.copyFolderPath], systemImage: "link") {
+                    showActionMenuPopover = false
+                    onCopyPath()
+                }
+            }
+            if let onShowInFinder {
+                subfolderPopoverRow(l10n[.showInFinder], systemImage: "folder") {
+                    showActionMenuPopover = false
+                    onShowInFinder()
+                }
+            }
+            if let onSelectAllNotes {
+                Divider().overlay(palette.border)
+                subfolderPopoverRow(l10n[.selectAllInProject], systemImage: "checklist") {
+                    showActionMenuPopover = false
+                    onSelectAllNotes()
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 200)
+    }
+
+    private func subfolderPopoverRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 private struct SidebarAccountChipView: View {
     let account: GitHubAccountSession?
     let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
     let onSignIn: () -> Void
     let onManageGitHubAccount: () -> Void
     let onSignOut: () -> Void
 
-    @ObservedObject private var l10n = ClarityL10n.shared
     @State private var isHovered: Bool = false
     @State private var isAccountPopoverPresented: Bool = false
 
@@ -2181,10 +2446,9 @@ private struct SidebarAccountChipView: View {
 private struct PendingInvitationRowView: View {
     let invitation: SpaceInvitation
     let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
     let onAccept: () -> Void
     let onDecline: () -> Void
-
-    @ObservedObject private var l10n = ClarityL10n.shared
 
     var body: some View {
         HStack(spacing: 7) {

@@ -23,9 +23,8 @@ final class LibraryStageActions {
 struct LibraryEditorStageView: View {
     let note: LibraryNote?
     let noteURL: URL?
-    let rawText: String
+    @ObservedObject var editorSession: LibraryEditorSession
     let layout: LibraryEditorLayout
-    let saveState: LibrarySaveState
     let sidebarOpen: Bool
     let isFullScreen: Bool
     let strictMarkdownMode: Bool
@@ -93,6 +92,9 @@ struct LibraryEditorStageView: View {
         let contentVersion: Int
         let contentWidth: CGFloat
     }
+
+    private var rawText: String { editorSession.activeContent }
+    private var saveState: LibrarySaveState { editorSession.saveState }
 
     /// ClarityPad adaptive Light/Dark appearance (all manual theme overrides removed).
     var effectiveTheme: MarkdownTheme {
@@ -263,6 +265,7 @@ struct LibraryEditorStageView: View {
         .onChange(of: searchText) { newTerm in
             updatePreviewSearch(newTerm)
         }
+        .focusedSceneValue(\.documentText, editorSession.activeContent)
     }
 
     // MARK: Active Note Stage

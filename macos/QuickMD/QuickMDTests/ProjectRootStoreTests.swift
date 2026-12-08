@@ -275,6 +275,8 @@ final class ProjectRootStoreTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(foldersColSource.contains("projects-section-header"))
+        XCTAssertTrue(foldersColSource.contains("projects-add-button"))
+        XCTAssertTrue(foldersColSource.contains("l10n[.joinSharedProjectMenu]"))
         XCTAssertFalse(foldersColSource.contains("projects-section-toggle"))
         XCTAssertFalse(foldersColSource.contains("l10n[.sharedHeader]"))
         XCTAssertTrue(foldersColSource.contains("LinkedProjectSubtreeView"))
@@ -284,9 +286,12 @@ final class ProjectRootStoreTests: XCTestCase {
             contentsOf: viewsDir.appendingPathComponent("LibraryWorkspaceView.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(workspaceSource.contains("l10n[.newProjectMenu]"))
+        XCTAssertFalse(workspaceSource.contains("newFolderToolbarButton"))
+        XCTAssertFalse(workspaceSource.contains("l10n[.newProjectMenu]"))
         XCTAssertTrue(workspaceSource.contains("l10n[.openFolderMenu]"))
-        XCTAssertTrue(workspaceSource.contains("l10n[.joinSharedProjectMenu]"))
+        XCTAssertTrue(workspaceSource.contains("ProjectDestinationPickerSheet"))
+        XCTAssertTrue(workspaceSource.contains("pickDestinationForNewNote"))
+        XCTAssertTrue(workspaceSource.contains("pickDestinationForImport"))
         XCTAssertTrue(workspaceSource.contains("handleLinkedProjectsAppBecameActive()"))
 
         // 3. User-facing branding uses "ClarityPad" cleanly (zero user-facing "QuickMD" or "ClarityPad2")
@@ -305,5 +310,29 @@ final class ProjectRootStoreTests: XCTestCase {
         let extPickerSource = try String(contentsOf: viewsDir.appendingPathComponent("ExternalEditorPickerView.swift"), encoding: .utf8)
         XCTAssertFalse(extPickerSource.contains("QuickMD becomes"))
         XCTAssertTrue(extPickerSource.contains("ClarityPad becomes"))
+    }
+
+    @MainActor
+    func testLibraryStoreMaintainsCachedSortedNotesAcrossBurstEdits() async throws {
+        let workspaceRoot = try makeScratchDir(prefix: "PerfCacheWork")
+        let projectDir = try makeScratchDir(prefix: "PerfCacheProj")
+        try writeUTF8("# Alpha\nFirst body", to: projectDir.appendingPathComponent("alpha.md"))
+        try writeUTF8("# Beta\nSecond body", to: projectDir.appendingPathComponent("beta.md"))
+
+        let store = LibraryStore(rootURL: workspaceRoot)
+        let folder = store.openLinkedProject(at: projectDir)
+        _ = await store.rescanLinkedProjectNow(folder.id)
+
+        XCTAssertEqual(store.cachedSortedNotesByFolder[folder.id]?.count, 2)
+        XCTAssertEqual(store.cachedTotalNoteCount, 2)
+        XCTAssertEqual(store.cachedFolderNoteCounts[folder.id], 2)
+
+        let alpha = try XCTUnwrap(store.index.notes.first(where: { $0.relativePath == "alpha.md" }))
+        store.selectNote(alpha.id)
+        store.updateActiveNoteContent("# Alpha\nEdited rapidly")
+        XCTAssertEqual(store.editorSession.activeContent, "# Alpha\nEdited rapidly")
+        XCTAssertEqual(store.activeContent, "# Alpha\nEdited rapidly")
+        store.flushPendingSaves()
+        XCTAssertEqual(store.cachedSortedNotesByFolder[folder.id]?.count, 2)
     }
 }

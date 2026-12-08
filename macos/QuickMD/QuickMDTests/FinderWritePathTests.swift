@@ -193,16 +193,74 @@ final class FinderWritePathTests: XCTestCase {
         XCTAssertEqual(store.index.notes.first(where: { $0.id == workNote.id })?.folderId, projA.id)
         XCTAssertTrue(FileManager.default.fileExists(atPath: projADir.appendingPathComponent("WorkspaceOrigin.md").path))
 
-        // 5. Delete note in linked project moves file to Trash (isolated test trash) and supports Undo restore.
+        // 5. Unlink note in linked project removes only sidebar link, NEVER deletes Finder file,
+        // stays hidden across FSEvents rescans via `unlinkedNoteRelativePaths`, and restores via Undo or Relink.
+        let diskBytesBefore = try Data(contentsOf: projBFile)
         XCTAssertTrue(store.deleteNote(note.id))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: projBFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: projBFile.path), "Finder file must NEVER be deleted on unlink")
+        XCTAssertEqual(try Data(contentsOf: projBFile), diskBytesBefore)
         XCTAssertFalse(store.index.notes.contains(where: { $0.id == note.id }))
         XCTAssertNotNil(store.activeUndo)
+
+        // Rescanning must NOT resurrect the unlinked file while unlinked.
+        _ = await store.rescanLinkedProjectNow(projB.id)
+        XCTAssertFalse(store.index.notes.contains(where: { $0.folderId == projB.id && $0.relativePath == "SubB/Test.md" }))
 
         XCTAssertTrue(store.undoLastDestructiveAction())
         XCTAssertTrue(FileManager.default.fileExists(atPath: projBFile.path))
         XCTAssertEqual(try readUTF8(projBFile), "# Test Note\nHello from A.")
         XCTAssertTrue(store.index.notes.contains(where: { $0.id == note.id && $0.folderId == projB.id }))
+
+        // After Undo expires (or dismissing undo), re-unlinking + relinkAllNotes restores the note cleanly.
+        store.dismissUndo()
+        XCTAssertTrue(store.deleteNote(note.id))
+        XCTAssertFalse(store.index.notes.contains(where: { $0.folderId == projB.id && $0.relativePath == "SubB/Test.md" }))
+        XCTAssertTrue(store.relinkAllNotes(inFolderId: projB.id))
+        _ = await store.rescanLinkedProjectNow(projB.id)
+        XCTAssertTrue(store.index.notes.contains(where: { $0.folderId == projB.id && $0.relativePath == "SubB/Test.md" }))
+    }
+
+    @MainActor
+    func testCreateNoteInChosenFinderURLAndImportIntoLinkedDestination() async throws {
+        let workspaceRoot = try makeScratchDir(prefix: "F2Import-Work")
+        let pickerDir = try makeScratchDir(prefix: "F2Import-ChosenDir")
+        let projDir = try makeScratchDir(prefix: "F2Import-Proj")
+        let externalSourceDir = try makeScratchDir(prefix: "F2Import-Src")
+
+        let subDir = projDir.appendingPathComponent("Lectures", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        let incomingFile = externalSourceDir.appendingPathComponent("Cardio.md")
+        try writeUTF8("# Cardiac Output\nCO = HR * SV", to: incomingFile)
+        let alreadyInsideFile = subDir.appendingPathComponent("AlreadyHere.md")
+        try writeUTF8("# Already Here\nIn-place content", to: alreadyInsideFile)
+
+        let store = LibraryStore(rootURL: workspaceRoot)
+
+        // 1. Choosing a brand-new Finder file URL pins parent Finder folder and creates `.md` cleanly.
+        let chosenFileURL = pickerDir.appendingPathComponent("First Finder Note.md")
+        let created = try XCTUnwrap(store.createNoteInChosenFinderURL(chosenFileURL, initialContent: "# Finder Picked\nSaved directly in Finder."))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: chosenFileURL.path))
+        XCTAssertEqual(store.index.activeNoteId, created.id)
+        XCTAssertEqual(store.index.folders.filter(\.isLinkedFinderProject).count, 1)
+
+        // 2. Importing into a specific linked project subfolder copies external files inside and selects last imported.
+        let proj = store.openLinkedProject(at: projDir, select: false)
+        _ = await store.rescanLinkedProjectNow(proj.id)
+        let summary = await store.importURLsIntoLinkedDestination(
+            [incomingFile, alreadyInsideFile],
+            intoFolderId: proj.id,
+            subfolderRelativePath: "Lectures",
+            selectLastImported: true
+        )
+        XCTAssertGreaterThanOrEqual(summary.importedCount, 1)
+        let copiedDest = subDir.appendingPathComponent("Cardio.md")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copiedDest.path))
+        XCTAssertEqual(try readUTF8(copiedDest), "# Cardiac Output\nCO = HR * SV")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: incomingFile.path), "Original imported source stays untouched in Downloads/source")
+        XCTAssertEqual(store.activeNote?.relativePath, "Lectures/AlreadyHere.md")
+        // Verify no duplicate copy `- 2` was created for the file already inside the destination subfolder.
+        let lectureEntries = try FileManager.default.contentsOfDirectory(atPath: subDir.path)
+        XCTAssertEqual(Set(lectureEntries), Set(["Cardio.md", "AlreadyHere.md"]))
     }
 
     // MARK: - F2.4 Creating Real Subfolders on Disk
@@ -339,24 +397,41 @@ final class FinderWritePathTests: XCTestCase {
             encoding: .utf8
         )
 
-        // Verify BOTH linked-project menu branches never offer Delete Folder and always wire New Note / New Folder / Remove from Sidebar.
+        // Verify BOTH linked-project menu branches never offer Delete Folder, New Folder, or Move to Trash,
+        // and always wire New Note / Copy Path / Show in Finder / Remove from Sidebar + note hover ⋯ actions.
         let menuFn = try XCTUnwrap(foldersViewSource.range(of: "private var folderMenuButtons: some View"))
         let linkedCtxStart = try XCTUnwrap(foldersViewSource.range(of: "if folder.isLinkedFinderProject {", range: menuFn.upperBound..<foldersViewSource.endIndex))
         let linkedCtxEnd = try XCTUnwrap(foldersViewSource.range(of: "\n            } else {", range: linkedCtxStart.upperBound..<foldersViewSource.endIndex))
         let linkedCtxBlock = String(foldersViewSource[linkedCtxStart.upperBound..<linkedCtxEnd.lowerBound])
         XCTAssertFalse(linkedCtxBlock.contains("l10n[.deleteFolder]"), "Linked Finder project context menu must NEVER expose Delete Folder")
+        XCTAssertFalse(linkedCtxBlock.contains("l10n[.newSubfolder]"), "Linked Finder project context menu must NEVER expose New Folder")
+        XCTAssertFalse(linkedCtxBlock.contains("l10n[.moveToTrash]"), "Linked Finder project context menu must NEVER expose Move to Trash")
         XCTAssertTrue(linkedCtxBlock.contains("l10n[.removeFromSidebar]"))
         XCTAssertTrue(linkedCtxBlock.contains("l10n[.newNote]"))
-        XCTAssertTrue(linkedCtxBlock.contains("l10n[.newSubfolder]"))
+        XCTAssertTrue(linkedCtxBlock.contains("l10n[.copyFolderPath]"))
+        XCTAssertTrue(linkedCtxBlock.contains("l10n[.showInFinder]"))
 
         let popoverFn = try XCTUnwrap(foldersViewSource.range(of: "private var folderActionsPopoverContent: some View"))
         let linkedPopStart = try XCTUnwrap(foldersViewSource.range(of: "if folder.isLinkedFinderProject {", range: popoverFn.upperBound..<foldersViewSource.endIndex))
         let linkedPopEnd = try XCTUnwrap(foldersViewSource.range(of: "\n                } else {", range: linkedPopStart.upperBound..<foldersViewSource.endIndex))
         let linkedPopBlock = String(foldersViewSource[linkedPopStart.upperBound..<linkedPopEnd.lowerBound])
         XCTAssertFalse(linkedPopBlock.contains("l10n[.deleteFolder]"), "Linked Finder project popover menu must NEVER expose Delete Folder")
+        XCTAssertFalse(linkedPopBlock.contains("l10n[.newSubfolder]"), "Linked Finder project popover menu must NEVER expose New Folder")
+        XCTAssertFalse(linkedPopBlock.contains("l10n[.moveToTrash]"), "Linked Finder project popover menu must NEVER expose Move to Trash")
         XCTAssertTrue(linkedPopBlock.contains("l10n[.removeFromSidebar]"))
         XCTAssertTrue(linkedPopBlock.contains("l10n[.newNote]"))
-        XCTAssertTrue(linkedPopBlock.contains("l10n[.newSubfolder]"))
+        XCTAssertTrue(linkedPopBlock.contains("l10n[.copyFolderPath]"))
+        XCTAssertTrue(linkedPopBlock.contains("l10n[.showInFinder]"))
+
+        // Verify TreeNoteRowView exposes hover `⋯` popover, direct Copy Content / Copy Path, and Unlink (no Send a Copy).
+        let treeNoteFn = try XCTUnwrap(foldersViewSource.range(of: "private struct TreeNoteRowView: View"))
+        let treeNoteBlock = String(foldersViewSource[treeNoteFn.lowerBound..<menuFn.lowerBound])
+        XCTAssertTrue(treeNoteBlock.contains("noteActionsPopoverContent"))
+        XCTAssertTrue(treeNoteBlock.contains("tree-note-more-"))
+        XCTAssertTrue(treeNoteBlock.contains("l10n[.copyForAI]"))
+        XCTAssertTrue(treeNoteBlock.contains("l10n[.copyFolderPath]"))
+        XCTAssertTrue(treeNoteBlock.contains("l10n[.unlinkNote]"))
+        XCTAssertFalse(treeNoteBlock.contains("l10n[.sendCopy]"))
 
         XCTAssertTrue(foldersViewSource.contains("LinkedSubfolderRowView"))
         XCTAssertTrue(foldersViewSource.contains("onMoveNoteToSubfolder"))

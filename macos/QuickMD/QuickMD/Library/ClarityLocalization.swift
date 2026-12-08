@@ -582,6 +582,13 @@ final class ClarityL10n: ObservableObject {
         case movedNotesToFinderToast
         case selectAllInProject
         case deselectAll
+        case unlinkNote
+        case addProjectHelp
+        case chooseTargetFolderForNote
+        case chooseTargetFolderForImport
+        case chooseFinderLocation
+        case noLinkedProjectsPrompt
+        case restoreUnlinkedNotes
     }
 
     private struct Translations {
@@ -861,6 +868,14 @@ final class ClarityL10n: ObservableObject {
 
     /// Translates `LibraryUndoAction` messages produced by `LibraryStore` without altering stored models.
     func localizedUndoMessage(kindRawValue: String, rawMessage: String) -> String {
+        if rawMessage == "Removed 1 note from library." {
+            return removedNotesCountMessage(1)
+        }
+        if rawMessage.hasPrefix("Removed "),
+           rawMessage.hasSuffix(" notes from library."),
+           let count = Int(rawMessage.dropFirst("Removed ".count).dropLast(" notes from library.".count)) {
+            return removedNotesCountMessage(count)
+        }
         if rawMessage == "1 note deleted." {
             return deletedNotesCountMessage(1)
         }
@@ -906,6 +921,22 @@ final class ClarityL10n: ObservableObject {
         case .english: return count == 1 ? "Delete Note" : "Delete \(count) Notes"
         case .turkish: return count == 1 ? "Notu Sil" : "\(count) Notu Sil"
         case .german: return count == 1 ? "Notiz löschen" : "\(count) Notizen löschen"
+        }
+    }
+
+    func unlinkNotesCount(_ count: Int) -> String {
+        switch language {
+        case .english: return count == 1 ? "Unlink" : "Unlink \(count) Notes"
+        case .turkish: return count == 1 ? "Bağlantıyı Kopar" : "\(count) Bağlantıyı Kopar"
+        case .german: return count == 1 ? "Verknüpfung aufheben" : "\(count) Verknüpfungen aufheben"
+        }
+    }
+
+    func removedNotesCountMessage(_ count: Int) -> String {
+        switch language {
+        case .english: return count == 1 ? "Removed 1 note from library." : "Removed \(count) notes from library."
+        case .turkish: return count == 1 ? "1 not kitaplıktan kaldırıldı." : "\(count) not kitaplıktan kaldırıldı."
+        case .german: return count == 1 ? "1 Notiz aus Bibliothek entfernt." : "\(count) Notizen aus Bibliothek entfernt."
         }
     }
 
@@ -2975,6 +3006,24 @@ final class ClarityL10n: ObservableObject {
             return Translations(en: "Select All Notes", tr: "Tüm Notları Seç", de: "Alle Notizen auswählen")
         case .deselectAll:
             return Translations(en: "Clear Selection", tr: "Seçimi Temizle", de: "Auswahl aufheben")
+        case .unlinkNote:
+            return Translations(en: "Unlink", tr: "Bağlantıyı Kopar", de: "Verknüpfung aufheben")
+        case .addProjectHelp:
+            return Translations(en: "Open Finder Folder as Project", tr: "Proje Olarak Finder Klasörü Ekle", de: "Finder-Ordner als Projekt hinzufügen")
+        case .chooseTargetFolderForNote:
+            return Translations(en: "Choose Folder for New Note", tr: "Yeni Not İçin Klasör Seç", de: "Ordner für neue Notiz wählen")
+        case .chooseTargetFolderForImport:
+            return Translations(en: "Choose Project to Import Into", tr: "İçe Aktarılacak Projeyi Seç", de: "Projekt für Import wählen")
+        case .chooseFinderLocation:
+            return Translations(en: "Save in Finder…", tr: "Finder'da Kaydet…", de: "Im Finder sichern…")
+        case .noLinkedProjectsPrompt:
+            return Translations(
+                en: "Select a pinned project or add a Finder folder first.",
+                tr: "Kayıtlı bir proje seç veya önce bir Finder klasörü ekle.",
+                de: "Wähle ein Projekt oder füge zuerst einen Finder-Ordner hinzu."
+            )
+        case .restoreUnlinkedNotes:
+            return Translations(en: "Show Unlinked Files", tr: "Bağlantısı Koparılanları Göster", de: "Getrennte Dateien anzeigen")
         }
     }
 }

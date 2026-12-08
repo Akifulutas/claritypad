@@ -134,27 +134,23 @@ final class FinderMigrationAndMultiSelectTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: homeDir.appendingPathComponent("Cardiology 2").path))
         _ = proj2
 
-        // 2. Externally opened folder NEVER allows Move to Trash and NEVER renames disk directory on renameFolder.
+        // 2. Externally opened folder NEVER deletes folder and NEVER renames disk directory on renameFolder.
         let extProj = store.openLinkedProject(at: extDir, select: false)
         XCTAssertFalse(store.isProjectInsideClarityPadHome(extProj))
-        XCTAssertFalse(store.moveHomeProjectToTrash(extProj.id))
+        XCTAssertFalse(store.deleteFolder(extProj.id))
         XCTAssertTrue(FileManager.default.fileExists(atPath: extDir.appendingPathComponent("repo-doc.md").path))
 
         XCTAssertTrue(store.renameFolder(extProj.id, to: "Renamed Display Only"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: extDir.path), "External folder path on disk must remain untouched")
         XCTAssertEqual(store.index.folders.first(where: { $0.id == extProj.id })?.name, "Renamed Display Only")
 
-        // 3. Home project DOES allow Move to Trash + 5s Undo restoring folder & note contents cleanly!
-        XCTAssertTrue(store.moveHomeProjectToTrash(proj.id))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: renamedDir.path))
+        // 3. Removing ANY linked project (even inside Home) only unlinks from sidebar and NEVER deletes/trashes disk files.
+        XCTAssertFalse(store.deleteFolder(proj.id))
+        XCTAssertTrue(store.removeLinkedProjectFromSidebar(proj.id))
         XCTAssertFalse(store.index.folders.contains(where: { $0.id == proj.id }))
-        XCTAssertNotNil(store.activeUndo)
-
-        XCTAssertTrue(store.undoLastDestructiveAction())
         XCTAssertTrue(FileManager.default.fileExists(atPath: renamedDir.path))
-        XCTAssertTrue(store.index.folders.contains(where: { $0.id == proj.id }))
-        let restoredText = try readUTF8(renamedDir.appendingPathComponent("Untitled.md"))
-        XCTAssertEqual(restoredText, "# Cardiac Physiology\nStroke volume.")
+        let preservedText = try readUTF8(renamedDir.appendingPathComponent("Untitled.md"))
+        XCTAssertEqual(preservedText, "# Cardiac Physiology\nStroke volume.")
     }
 
     // MARK: - F3.3 Zero-Copy Workspace Migration & Optional Sandbox Move Prompt
@@ -454,14 +450,21 @@ final class FinderMigrationAndMultiSelectTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: projBDir.appendingPathComponent("SubB/s3.md").path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: projADir.appendingPathComponent("SubA/s1.md").path))
 
-        // 3. Bulk Delete -> single atomic Trash batch + 5s Undo restores ALL 3!
+        // 3. Bulk Unlink -> removes all 3 from sidebar in one atomic batch, LEAVES ALL FINDER FILES ON DISK,
+        // persists unlink suppression across rescan, and 5s Undo restores ALL 3!
         let idsToDelete = Set(onlySubA.map(\.id))
         let deletedCount = store.deleteNotes(idsToDelete)
         XCTAssertEqual(deletedCount, 3)
         XCTAssertEqual(store.folderNoteCounts[projB.id, default: 0], 0)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: projBDir.appendingPathComponent("SubB/Özet.md").path))
-        XCTAssertEqual(store.activeUndo?.message, "3 notes deleted.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: projBDir.appendingPathComponent("SubB/s1.md").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: projBDir.appendingPathComponent("SubB/Özet.md").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: projBDir.appendingPathComponent("SubB/s3.md").path))
+        XCTAssertEqual(store.activeUndo?.message, "Removed 3 notes from library.")
         XCTAssertEqual(ClarityL10n.string(for: .notNow, language: .turkish), "Şimdi değil")
+
+        // Rescanning must keep unlinked notes hidden until Undo or explicit relink.
+        _ = await store.rescanLinkedProjectNow(projB.id)
+        XCTAssertEqual(store.folderNoteCounts[projB.id, default: 0], 0)
 
         XCTAssertTrue(store.undoLastDestructiveAction())
         XCTAssertEqual(store.folderNoteCounts[projB.id], 3)

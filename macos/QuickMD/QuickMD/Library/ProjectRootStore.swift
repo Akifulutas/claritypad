@@ -386,12 +386,12 @@ final class ProjectRootStore {
                         let createDate = values?.creationDate ?? modDate
                         let diskSize = values?.fileSize ?? 0
 
-                        // Reuse cached hash/title ONLY for huge (>262 KB) files whose modDate & size match identically;
-                        // smaller files read directly so sub-second external edits are always caught.
-                        if diskSize > 262_144,
-                           let cached = previousCache[filePathNFC],
+                        // Reuse cached metadata/hash whenever file size & mtime match outside the 2.5s
+                        // timestamp-resolution window so background rescans skip redundant NSFileCoordinator XPC reads.
+                        if let cached = previousCache[filePathNFC],
                            cached.byteSize == diskSize,
-                           abs(cached.modifiedAt.timeIntervalSince(modDate)) < 0.001 {
+                           abs(cached.modifiedAt.timeIntervalSince(modDate)) < 0.001,
+                           (diskSize > 262_144 || abs(Date().timeIntervalSince(modDate)) >= 2.5) {
                             scannedNotes.append(
                                 ScannedNoteSnapshot(
                                     url: stdFileURL,

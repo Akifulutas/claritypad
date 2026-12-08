@@ -85,6 +85,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
     var linkedDirectoryBookmarkData: Data?
     /// Display sort order for files inside a project (`dateModified` default).
     var sortOrder: LibraryProjectSortOrder
+    /// Relative NFC paths intentionally unlinked from ClarityPad's sidebar (never deleted on disk).
+    var unlinkedNoteRelativePaths: [String]
 
     var isSharedSpace: Bool { sharedSpace != nil }
     var isLinkedFinderProject: Bool {
@@ -101,7 +103,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         sharedSpace: SharedSpaceConfig? = nil,
         linkedDirectoryPath: String? = nil,
         linkedDirectoryBookmarkData: Data? = nil,
-        sortOrder: LibraryProjectSortOrder = .dateModified
+        sortOrder: LibraryProjectSortOrder = .dateModified,
+        unlinkedNoteRelativePaths: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -113,6 +116,7 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         self.linkedDirectoryPath = linkedDirectoryPath.map(NoteTextUtilities.normalizeAbsoluteNFCPath)
         self.linkedDirectoryBookmarkData = linkedDirectoryBookmarkData
         self.sortOrder = sortOrder
+        self.unlinkedNoteRelativePaths = unlinkedNoteRelativePaths.map(NoteTextUtilities.normalizeNFCPath)
     }
 
     init(from decoder: Decoder) throws {
@@ -129,6 +133,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
             .map(NoteTextUtilities.normalizeAbsoluteNFCPath)
         linkedDirectoryBookmarkData = try c.decodeIfPresent(Data.self, forKey: .linkedDirectoryBookmarkData)
         sortOrder = try c.decodeIfPresent(LibraryProjectSortOrder.self, forKey: .sortOrder) ?? .dateModified
+        unlinkedNoteRelativePaths = (try c.decodeIfPresent([String].self, forKey: .unlinkedNoteRelativePaths) ?? [])
+            .map(NoteTextUtilities.normalizeNFCPath)
     }
 }
 

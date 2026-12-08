@@ -259,12 +259,15 @@ actor GitHubClient {
             useETag: true,
             overrideETag: knownETag
         )
+        let newETag = http.value(forHTTPHeaderField: "ETag") ?? knownETag
+        if notModified && data.isEmpty {
+            return ("", newETag, true)
+        }
         struct RefPayload: Decodable {
             struct ObjectRef: Decodable { let sha: String }
             let object: ObjectRef
         }
         let ref = try decodeJSON(RefPayload.self, from: data, status: http.statusCode)
-        let newETag = http.value(forHTTPHeaderField: "ETag") ?? knownETag
         return (ref.object.sha, newETag, notModified)
     }
 
@@ -937,6 +940,7 @@ actor GitHubClient {
         let maxRetries = 2
         for attempt in 0...maxRetries {
             var request = URLRequest(url: url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
             request.httpMethod = method
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             request.setValue(SharedSpacesConstants.githubAPIVersion, forHTTPHeaderField: "X-GitHub-Api-Version")
@@ -967,7 +971,7 @@ actor GitHubClient {
             updateRateLimit(from: http)
 
             if http.statusCode == 304 {
-                if let cached = etagCache[fullURLString] {
+                if let cached = etagCache[fullURLString], !cached.data.isEmpty {
                     return (cached.data, http, true)
                 }
                 return (Data(), http, true)
@@ -1071,7 +1075,10 @@ actor GitHubClient {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw SharedSpaceError.unexpectedResponse(status, "Could not decode GitHub API response.")
+            throw SharedSpaceError.unexpectedResponse(
+                status,
+                "Could not decode GitHub API response (\(String(describing: type)), HTTP \(status))."
+            )
         }
     }
 

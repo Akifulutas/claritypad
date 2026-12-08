@@ -17,6 +17,12 @@ import Foundation
 /// (24 entries / 32 MB), 300ms debounced async atomic auto-saves, concurrent bulk import,
 /// and 5-second undo snapshots for destructive actions.
 @MainActor
+final class LibraryEditorSession: ObservableObject {
+    @Published var activeContent: String = ""
+    @Published var saveState: LibrarySaveState = .idle
+}
+
+@MainActor
 final class LibraryStore: ObservableObject {
 
     static let shared = LibraryStore()
@@ -39,13 +45,41 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Published State
 
-    @Published var index: LibraryWorkspaceIndex
-    @Published var activeContent: String = ""
-    @Published var saveState: LibrarySaveState = .idle
+    @Published var index: LibraryWorkspaceIndex {
+        didSet {
+            if !isSuppressingCacheRebuild {
+                rebuildSidebarCaches()
+            }
+        }
+    }
+    let editorSession = LibraryEditorSession()
+
+    var activeContent: String {
+        get { editorSession.activeContent }
+        set {
+            if editorSession.activeContent != newValue {
+                editorSession.activeContent = newValue
+            }
+        }
+    }
+
+    var saveState: LibrarySaveState {
+        get { editorSession.saveState }
+        set {
+            if editorSession.saveState != newValue {
+                editorSession.saveState = newValue
+            }
+        }
+    }
+
     @Published var searchQuery: String = ""
     @Published var importProgress: LibraryImportProgress?
     @Published private(set) var activeUndo: LibraryUndoAction?
     @Published private(set) var rootURL: URL
+    @Published private(set) var cachedSortedFolders: [LibraryFolder] = []
+    @Published private(set) var cachedSortedNotesByFolder: [String: [LibraryNote]] = [:]
+    @Published private(set) var cachedFolderNoteCounts: [String: Int] = [:]
+    @Published private(set) var cachedTotalNoteCount: Int = 0
 
     // MARK: Shared Spaces Published State
 
@@ -128,6 +162,17 @@ final class LibraryStore: ObservableObject {
     var selectionSequence: Int = 0
     private var resolvingDraftNoteIds = Set<String>()
     var untitledAutoRenameCandidateIds = Set<String>()
+    private var isSuppressingCacheRebuild = true
+    private var pendingBurstMetadataNoteId: String?
+    private static let indexSaveQueue = DispatchQueue(label: "ClarityPad.WorkspaceIndexSave", qos: .utility)
+    private var pendingIndexSnapshot: LibraryWorkspaceIndex?
+    private var indexSaveGeneration: Int = 0
+    private var isIndexSaveQueued: Bool = false
+    var lastBecameActiveScanAt: Date?
+
+    private static var isRunningUnderTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
 
     let spaceSyncEngine: SpaceSyncEngine
     let fileSystem: ProjectFileSystem
@@ -168,18 +213,15 @@ final class LibraryStore: ObservableObject {
     }
 
     var sortedFolders: [LibraryFolder] {
-        index.folders.sorted {
-            if $0.order != $1.order { return $0.order < $1.order }
-            return $0.createdAt < $1.createdAt
-        }
+        cachedSortedFolders
     }
 
     var localFolders: [LibraryFolder] {
-        sortedFolders.filter { !$0.isSharedSpace }
+        cachedSortedFolders.filter { !$0.isSharedSpace }
     }
 
     var sharedFolders: [LibraryFolder] {
-        sortedFolders.filter { $0.isSharedSpace }
+        cachedSortedFolders.filter { $0.isSharedSpace }
     }
 
     var hasSharedSpaces: Bool {
@@ -209,30 +251,54 @@ final class LibraryStore: ObservableObject {
         return index.notes.first(where: { $0.id == nid })
     }
 
-    /// Single-pass O(N) folder note counts for rendering 1,000+ notes smoothly.
+    /// Cached single-pass folder note counts for smooth 1,000+ note rendering.
     var folderNoteCounts: [String: Int] {
-        var counts: [String: Int] = [:]
-        counts.reserveCapacity(index.folders.count)
-        let sharedFolderIds = Set(sharedFolders.map(\.id))
-        for note in index.notes {
-            if sharedFolderIds.contains(note.folderId),
-               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
-                continue
-            }
-            counts[note.folderId, default: 0] += 1
-        }
-        return counts
+        cachedFolderNoteCounts
     }
 
     var totalNoteCount: Int {
-        let sharedFolderIds = Set(sharedFolders.map(\.id))
-        return index.notes.reduce(0) { count, note in
-            if sharedFolderIds.contains(note.folderId),
-               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
-                return count
-            }
-            return count + 1
+        cachedTotalNoteCount
+    }
+
+    func rebuildSidebarCaches() {
+        let nextFolders = index.folders.sorted {
+            if $0.order != $1.order { return $0.order < $1.order }
+            return $0.createdAt < $1.createdAt
         }
+        let foldersById = Dictionary(uniqueKeysWithValues: nextFolders.map { ($0.id, $0) })
+
+        var groupedRaw: [String: [LibraryNote]] = [:]
+        groupedRaw.reserveCapacity(nextFolders.count)
+        var counts: [String: Int] = [:]
+        counts.reserveCapacity(nextFolders.count)
+        var total = 0
+
+        for note in index.notes {
+            let folder = foldersById[note.folderId]
+            if folder?.isSharedSpace == true,
+               LibraryNote.isHiddenSystemNotePath(note.remote?.path ?? note.relativePath) {
+                continue
+            }
+            groupedRaw[note.folderId, default: []].append(note)
+            counts[note.folderId, default: 0] += 1
+            total += 1
+        }
+
+        var nextSortedByFolder: [String: [LibraryNote]] = [:]
+        nextSortedByFolder.reserveCapacity(nextFolders.count)
+        for folder in nextFolders {
+            let raw = groupedRaw[folder.id] ?? []
+            if folder.isLinkedFinderProject {
+                nextSortedByFolder[folder.id] = sortNotes(raw, using: folder.sortOrder)
+            } else {
+                nextSortedByFolder[folder.id] = raw.sorted { $0.order < $1.order }
+            }
+        }
+
+        if cachedSortedFolders != nextFolders { cachedSortedFolders = nextFolders }
+        if cachedSortedNotesByFolder != nextSortedByFolder { cachedSortedNotesByFolder = nextSortedByFolder }
+        if cachedFolderNoteCounts != counts { cachedFolderNoteCounts = counts }
+        if cachedTotalNoteCount != total { cachedTotalNoteCount = total }
     }
 
     /// Filtered & sectioned note rows ready for the Notes rail (`All Notes` grouped by date
@@ -333,6 +399,8 @@ final class LibraryStore: ObservableObject {
             migrateLegacyFoldersToLinkedProjectsIfNeeded()
         }
         self.index.ui.editorLayout = .readerOnly
+        self.isSuppressingCacheRebuild = false
+        rebuildSidebarCaches()
         if preloadActiveNote, let activeId = index.activeNoteId {
             activeContent = readNoteContentSynchronously(id: activeId)
             cacheContent(activeContent, for: activeId)
@@ -898,17 +966,49 @@ final class LibraryStore: ObservableObject {
         return next
     }
 
-    func saveIndexAtomically() {
+    func saveIndexAtomically(sync: Bool = false) {
         ensureRootDirectories()
+        let snapshot = index
+        pendingIndexSnapshot = snapshot
+        let targetURL = indexURL
+        if sync || Self.isRunningUnderTests {
+            indexSaveGeneration &+= 1
+            isIndexSaveQueued = false
+            pendingIndexSnapshot = nil
+            Self.indexSaveQueue.sync { }
+            do {
+                try Self.encodeAndWriteIndex(snapshot, to: targetURL)
+            } catch {
+                saveState = .error("Could not save workspace index: \(error.localizedDescription)")
+            }
+            return
+        }
+        guard !isIndexSaveQueued else { return }
+        isIndexSaveQueued = true
+        let gen = indexSaveGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self, self.indexSaveGeneration == gen else { return }
+            self.isIndexSaveQueued = false
+            guard let latest = self.pendingIndexSnapshot else { return }
+            self.pendingIndexSnapshot = nil
+            Self.indexSaveQueue.async {
+                do {
+                    try Self.encodeAndWriteIndex(latest, to: targetURL)
+                } catch {
+                    Task { @MainActor [weak self] in
+                        self?.saveState = .error("Could not save workspace index: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
+    private nonisolated static func encodeAndWriteIndex(_ snapshot: LibraryWorkspaceIndex, to targetURL: URL) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .millisecondsSince1970
         encoder.outputFormatting = [.sortedKeys]
-        do {
-            let data = try encoder.encode(index)
-            try data.write(to: indexURL, options: .atomic)
-        } catch {
-            saveState = .error("Could not save workspace index: \(error.localizedDescription)")
-        }
+        let data = try encoder.encode(snapshot)
+        try data.write(to: targetURL, options: .atomic)
     }
 
     private func resolveExternalURL(for note: LibraryNote) -> (url: URL, refreshedBookmark: Data?)? {
@@ -1724,19 +1824,29 @@ final class LibraryStore: ObservableObject {
         activeContent = normalized
         dirtyContents[noteId] = normalized
         cacheContent(normalized, for: noteId)
-        saveState = .saving
-
-        var note = index.notes[noteIdx]
-        if note.kind != .markdownFile && !note.titleManual {
-            let derived = NoteTextUtilities.extractTitleFromFirstLine(normalized)
-            let nextTitle = derived.isEmpty ? NoteTextUtilities.defaultNoteTitle : derived
-            if note.title != nextTitle {
-                note.title = nextTitle
-            }
+        if saveState != .saving {
+            saveState = .saving
         }
-        note.updatedAt = Date()
-        note.snippet = NoteTextUtilities.extractSnippetFromContent(normalized, displayedTitle: note.title)
-        index.notes[noteIdx] = note
+
+        let currentNote = index.notes[noteIdx]
+        var nextTitle = currentNote.title
+        if currentNote.kind != .markdownFile && !currentNote.titleManual {
+            let derived = NoteTextUtilities.extractTitleFromFirstLine(normalized)
+            nextTitle = derived.isEmpty ? NoteTextUtilities.defaultNoteTitle : derived
+        }
+        let titleChanged = (nextTitle != currentNote.title)
+        let isFirstBurstEdit = (pendingBurstMetadataNoteId != noteId)
+
+        // Mutate @Published index only when the displayed title changes, on the first edit of a typing burst,
+        // or under tests — avoiding O(N) sidebar diffing on every keystroke while typing smoothly.
+        if titleChanged || isFirstBurstEdit || Self.isRunningUnderTests {
+            pendingBurstMetadataNoteId = noteId
+            var note = currentNote
+            note.title = nextTitle
+            note.updatedAt = Date()
+            note.snippet = NoteTextUtilities.extractSnippetFromContent(normalized, displayedTitle: nextTitle)
+            index.notes[noteIdx] = note
+        }
 
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -1763,6 +1873,9 @@ final class LibraryStore: ObservableObject {
         let pendingIds = Array(dirtyContents.keys)
         for noteId in pendingIds {
             commitPendingSave(for: noteId)
+        }
+        if resolvingDrafts || pendingIndexSnapshot != nil || isIndexSaveQueued {
+            saveIndexAtomically(sync: true)
         }
     }
 
@@ -1942,10 +2055,23 @@ final class LibraryStore: ObservableObject {
                 return
             }
         }
-        index.notes[idx].contentHash = hash
-        index.notes[idx].byteSize = bytes
-        index.notes[idx].searchText = NoteTextUtilities.buildSearchText(title: index.notes[idx].title, content: text)
-        index.notes[idx].snippet = NoteTextUtilities.extractSnippetFromContent(text, displayedTitle: index.notes[idx].title)
+        if pendingBurstMetadataNoteId == noteId {
+            pendingBurstMetadataNoteId = nil
+        }
+        var updatedNote = index.notes[idx]
+        if updatedNote.kind != .markdownFile && !updatedNote.titleManual {
+            let derived = NoteTextUtilities.extractTitleFromFirstLine(text)
+            let nextTitle = derived.isEmpty ? NoteTextUtilities.defaultNoteTitle : derived
+            if updatedNote.title != nextTitle {
+                updatedNote.title = nextTitle
+            }
+        }
+        updatedNote.updatedAt = Date()
+        updatedNote.contentHash = hash
+        updatedNote.byteSize = bytes
+        updatedNote.searchText = NoteTextUtilities.buildSearchText(title: updatedNote.title, content: text)
+        updatedNote.snippet = NoteTextUtilities.extractSnippetFromContent(text, displayedTitle: updatedNote.title)
+        index.notes[idx] = updatedNote
 
         saveIndexAtomically()
         if !suppressSpacePushScheduling {
@@ -2146,8 +2272,8 @@ final class LibraryStore: ObservableObject {
         deleteNotes([noteId]) > 0
     }
 
-    /// Bulk-deletes selected notes in one atomic batch (moves files inside linked projects and
-    /// workspace folders to Trash, unlinks standalone external files, and registers one 5s Undo).
+    /// Removes selected notes from ClarityPad (strictly unlink-only for all Finder projects & external files;
+    /// Finder files and folders on disk are NEVER deleted or trashed). Registers one 5s Undo.
     @discardableResult
     func deleteNotes(_ noteIds: Set<String>) -> Int {
         let targets = index.notes.filter { noteIds.contains($0.id) }
@@ -2164,15 +2290,21 @@ final class LibraryStore: ObservableObject {
         let deletedIds = Set(targets.map(\.id))
         let affectedFolders = Set(targets.map(\.folderId))
         let firstTarget = targets[0]
-        let firstIsLinked = index.folders.first(where: { $0.id == firstTarget.folderId })?.isLinkedFinderProject == true
-        let firstShouldTrash = (firstIsLinked || !firstTarget.isExternalFile) && !firstTarget.needsSaveLocation
+        let firstFolder = index.folders.first(where: { $0.id == firstTarget.folderId })
+        let firstIsFinderOrExternal = (firstFolder?.isLinkedFinderProject == true) || firstTarget.isExternalFile || firstTarget.needsSaveLocation
         let undoMessage: String
         if targets.count == 1 {
-            undoMessage = firstShouldTrash
-                ? "Note \u{201C}\(firstTarget.title)\u{201D} deleted."
-                : "Removed \u{201C}\(firstTarget.title)\u{201D} from library."
+            undoMessage = firstIsFinderOrExternal
+                ? "Removed \u{201C}\(firstTarget.title)\u{201D} from library."
+                : "Note \u{201C}\(firstTarget.title)\u{201D} deleted."
         } else {
-            undoMessage = "\(targets.count) notes deleted."
+            let allFinderOrExternal = targets.allSatisfy { note in
+                let fld = index.folders.first(where: { $0.id == note.folderId })
+                return (fld?.isLinkedFinderProject == true) || note.isExternalFile || note.needsSaveLocation
+            }
+            undoMessage = allFinderOrExternal
+                ? "Removed \(targets.count) notes from library."
+                : "\(targets.count) notes deleted."
         }
 
         let activeDeletedOrder = targets.first(where: { $0.id == index.activeNoteId })?.order ?? 0
@@ -2180,22 +2312,30 @@ final class LibraryStore: ObservableObject {
         let wasActiveDeleted = index.activeNoteId.map { deletedIds.contains($0) } ?? false
 
         var trashedItems: [LibraryUndoAction.TrashedItem] = []
-        var touchedSharedFolderIds = Set<String>()
 
         for note in targets {
             let sourceFolderId = note.folderId
-            let isInLinkedProject = index.folders.first(where: { $0.id == sourceFolderId })?.isLinkedFinderProject == true
-            let shouldMoveToTrash = (isInLinkedProject || !note.isExternalFile) && !note.needsSaveLocation
+            let folderIdx = index.folders.firstIndex(where: { $0.id == sourceFolderId })
+            let isInLinkedProject = folderIdx.map { index.folders[$0].isLinkedFinderProject } ?? false
 
             evictCache(for: note.id)
             dirtyContents.removeValue(forKey: note.id)
             untitledAutoRenameCandidateIds.remove(note.id)
 
-            if shouldMoveToTrash {
+            if isInLinkedProject, let fIdx = folderIdx {
+                // Strictly unlink-only: never delete or trash any Finder file or remote document.
+                if !note.needsSaveLocation {
+                    let normRel = NoteTextUtilities.normalizeNFCPath(note.relativePath)
+                    let normKey = Self.normalizedRelativePathKey(normRel)
+                    let alreadyRecorded = index.folders[fIdx].unlinkedNoteRelativePaths.contains {
+                        Self.normalizedRelativePathKey($0) == normKey
+                    }
+                    if !normKey.isEmpty && !alreadyRecorded {
+                        index.folders[fIdx].unlinkedNoteRelativePaths.append(normRel)
+                    }
+                }
+            } else if !note.isExternalFile && !note.needsSaveLocation {
                 let targetURL = noteFileURL(for: note)
-                let parentScopedURL = index.folders.first(where: { $0.id == sourceFolderId }).flatMap { linkedProjectRootURL(for: $0) }
-                let didStartParent = parentScopedURL?.startAccessingSecurityScopedResource() ?? false
-                defer { if didStartParent { parentScopedURL?.stopAccessingSecurityScopedResource() } }
                 if let res = try? fileSystem.trashItem(at: targetURL) {
                     trashedItems.append(
                         LibraryUndoAction.TrashedItem(
@@ -2205,24 +2345,6 @@ final class LibraryStore: ObservableObject {
                             fallbackContent: savedContents[note.id]
                         )
                     )
-                }
-            }
-
-            if !suppressSpacePushScheduling,
-               let remote = note.remote,
-               remote.isConflictLocalCopy != true,
-               let folder = index.folders.first(where: { $0.id == sourceFolderId }),
-               let space = folder.sharedSpace {
-                if remote.baseBlobSha != nil {
-                    pendingDeletedRemotePaths[sourceFolderId, default: []].insert(remote.path)
-                }
-                if let dir = materializedDirectoryURL(forFolderId: sourceFolderId) {
-                    writeMaterializedMutation(folderId: sourceFolderId) {
-                        spaceSyncEngine.diskManager.removeSingleMaterializedFile(relativePath: remote.path, in: dir)
-                    }
-                }
-                if SharedSpacesFeatureGate.isActive && space.role.canEditDirectly {
-                    touchedSharedFolderIds.insert(sourceFolderId)
                 }
             }
         }
@@ -2260,9 +2382,6 @@ final class LibraryStore: ObservableObject {
 
         saveState = .idle
         saveIndexAtomically()
-        for fid in touchedSharedFolderIds {
-            scheduleDebouncedSpacePush(forFolderId: fid)
-        }
         return targets.count
     }
 

@@ -5424,6 +5424,54 @@ final class SharedSpacesTests: XCTestCase {
         XCTAssertEqual(Set(store.displayedSections.flatMap(\.notes).map(\.id)), Set([trNote.id, deNote.id]))
     }
 
+    @MainActor
+    func testFetchBranchHeadSha304NotModifiedWithPersistedETagDoesNotThrowDecodeError() async throws {
+        let (_, engine, sessionID, _) = try makeMockStore(
+            subDirectory: "etag-304-empty-body",
+            token: "gho_test_token"
+        ) { req in
+            XCTAssertEqual(req.method, "GET")
+            XCTAssertEqual(req.url.path, "/repos/alice/bio/git/ref/heads/main")
+            return mockEmptyResponse(
+                url: req.url,
+                status: 304,
+                headers: ["ETag": "\"persisted_etag_v1\""]
+            )
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let head = try await engine.client.fetchBranchHeadSha(
+            owner: "alice",
+            repo: "bio",
+            branch: "main",
+            knownETag: "\"persisted_etag_v1\""
+        )
+        XCTAssertTrue(head.notModified)
+        XCTAssertEqual(head.etag, "\"persisted_etag_v1\"")
+
+        let cfg = SharedSpaceConfig(
+            owner: "alice",
+            repo: "bio",
+            branch: "main",
+            role: .owner,
+            visibility: .private,
+            lastSyncedCommitSha: "commit_123",
+            etag: "\"persisted_etag_v1\"",
+            status: .synced
+        )
+        let outcome = try await engine.pullSpace(
+            config: cfg,
+            localNotes: [],
+            readLocalContent: { _ in "" }
+        )
+        switch outcome {
+        case .upToDate(let etag):
+            XCTAssertEqual(etag, "\"persisted_etag_v1\"")
+        default:
+            XCTFail("Expected .upToDate on 304 Not Modified, got \(outcome)")
+        }
+    }
+
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
 
     @MainActor

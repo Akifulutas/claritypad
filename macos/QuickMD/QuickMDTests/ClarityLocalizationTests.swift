@@ -260,5 +260,15 @@ final class ClarityLocalizationTests: XCTestCase {
             "\u{201E}README\u{201C} aus Bibliothek entfernt"
         )
         XCTAssertEqual(l10n.removedFromLibrary("Notes"), "\u{201E}Notes\u{201C} aus Bibliothek entfernt")
+        XCTAssertEqual(l10n.localizedUndoMessage(kindRawValue: "deleteNote", rawMessage: "Removed 3 notes from library."), "3 Notizen aus Bibliothek entfernt.")
+        XCTAssertEqual(l10n[.unlinkNote], "Verknüpfung aufheben")
+
+        l10n.language = .english
+        XCTAssertEqual(l10n[.unlinkNote], "Unlink")
+        XCTAssertEqual(l10n.unlinkNotesCount(3), "Unlink 3 Notes")
+
+        l10n.language = .turkish
+        XCTAssertEqual(l10n[.unlinkNote], "Bağlantıyı Kopar")
+        XCTAssertEqual(l10n.localizedUndoMessage(kindRawValue: "deleteNote", rawMessage: "Removed 3 notes from library."), "3 not kitaplıktan kaldırıldı.")
     }
 }

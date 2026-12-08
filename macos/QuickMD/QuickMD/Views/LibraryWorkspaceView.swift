@@ -22,10 +22,6 @@ struct LibraryWorkspaceView: View {
     @State private var showSearch: Bool = false
     @State private var isFullScreen: Bool = false
     @State private var showCommandPalette: Bool = false
-    @State private var showNewFolderPrompt: Bool = false
-    @State private var showNewFolderMenuPopover: Bool = false
-    @State private var newFolderDraft: String = ""
-    @FocusState private var isNewFolderFieldFocused: Bool
     @State private var isGraphicPreviewActive: Bool = false
     @State private var toastMessage: String?
     @State private var toastDismissTask: Task<Void, Never>?
@@ -53,6 +49,8 @@ struct LibraryWorkspaceView: View {
         case folderSuggestions(folderId: String)
         case copyForAI(folderId: String, noteIds: [String]?)
         case promptTemplate(SpacePromptTemplate)
+        case pickDestinationForNewNote
+        case pickDestinationForImport([URL])
 
         var id: String {
             switch self {
@@ -65,6 +63,8 @@ struct LibraryWorkspaceView: View {
             case .folderSuggestions(let fid): return "suggestions-list:\(fid)"
             case .copyForAI(let fid, let nids): return "copyai:\(fid):\(nids?.joined(separator: ",") ?? "all")"
             case .promptTemplate(let prompt): return "prompt:\(prompt.id)"
+            case .pickDestinationForNewNote: return "pick-dest-new-note"
+            case .pickDestinationForImport(let urls): return "pick-dest-import:\(urls.map(\.path).joined(separator: ","))"
             }
         }
     }
@@ -73,14 +73,6 @@ struct LibraryWorkspaceView: View {
 
     private var isSidebarVisible: Bool {
         store.index.ui.sidebarMode != .collapsed
-    }
-
-    private var notesGroupedByFolder: [String: [LibraryNote]] {
-        var grouped: [String: [LibraryNote]] = [:]
-        for folder in store.index.folders {
-            grouped[folder.id] = store.sortedNotes(for: folder.id)
-        }
-        return grouped
     }
 
     private var allUnreadNoteIds: Set<String> {
@@ -129,8 +121,8 @@ struct LibraryWorkspaceView: View {
             store.setEditorLayout(next)
         })
         .focusedSceneValue(\.isReadingMode, store.index.ui.editorLayout == .readerOnly)
-        .focusedSceneValue(\.newLibraryNoteAction, { createNewNote() })
-        .focusedSceneValue(\.newLibraryFolderAction, { promptNewFolder() })
+        .focusedSceneValue(\.newLibraryNoteAction, { requestNewNoteFromPicker() })
+        .focusedSceneValue(\.newLibraryFolderAction, { runOpenFolderPanel() })
         .focusedSceneValue(\.importMarkdownFilesAction, { runImportPanel(chooseDirectories: false) })
         .focusedSceneValue(\.openCommandPaletteAction, { showCommandPalette.toggle() })
         .focusedSceneValue(\.exportLaTeXAction, { exportLaTeX() })
@@ -214,7 +206,6 @@ struct LibraryWorkspaceView: View {
 
     private var withDocumentCommands: some View {
         stageFrame
-        .focusedSceneValue(\.documentText, store.activeContent)
         .focusedSceneValue(\.exportName, store.activeNote?.title ?? l10n[.untitled])
         .focusedSceneValue(\.exportDocumentLocation, ExportDocumentLocation(url: activeNoteURL))
         .focusedSceneValue(\.searchAction, {
@@ -348,6 +339,50 @@ struct LibraryWorkspaceView: View {
                 CopyForAISheet(folderId: folderId, noteIds: noteIds, onShowToast: { showToast($0) })
             case .promptTemplate(let prompt):
                 PromptTemplateSheet(prompt: prompt, onShowToast: { showToast($0) })
+            case .pickDestinationForNewNote:
+                ProjectDestinationPickerSheet(
+                    title: l10n[.chooseTargetFolderForNote],
+                    actionTitle: l10n[.create],
+                    allowsNoteTitle: true,
+                    folders: store.cachedSortedFolders,
+                    subdirectoriesByFolderId: store.linkedProjectSubdirectories,
+                    palette: palette,
+                    l10n: l10n,
+                    onConfirm: { folderId, subdir, noteTitle in
+                        activeSpaceSheet = nil
+                        createNewNote(in: folderId, subfolderRelativePath: subdir, title: noteTitle)
+                    },
+                    onChooseInFinder: { noteTitle in
+                        activeSpaceSheet = nil
+                        runSaveNewNoteInFinderPanel(initialName: noteTitle)
+                    },
+                    onCancel: {
+                        activeSpaceSheet = nil
+                    }
+                )
+            case .pickDestinationForImport(let urls):
+                ProjectDestinationPickerSheet(
+                    title: l10n[.chooseTargetFolderForImport],
+                    actionTitle: l10n[.importPrompt],
+                    allowsNoteTitle: false,
+                    folders: store.cachedSortedFolders,
+                    subdirectoriesByFolderId: store.linkedProjectSubdirectories,
+                    palette: palette,
+                    l10n: l10n,
+                    onConfirm: { folderId, subdir, _ in
+                        activeSpaceSheet = nil
+                        performImport(urls: urls, intoFolderId: folderId, subfolderRelativePath: subdir)
+                    },
+                    onChooseInFinder: { _ in
+                        activeSpaceSheet = nil
+                        runOpenFolderPanel { pickedFolder in
+                            performImport(urls: urls, intoFolderId: pickedFolder.id, subfolderRelativePath: "")
+                        }
+                    },
+                    onCancel: {
+                        activeSpaceSheet = nil
+                    }
+                )
             }
         }
         .sheet(isPresented: $store.isSignInSheetPresented) {
@@ -449,11 +484,6 @@ struct LibraryWorkspaceView: View {
             .opacity(0)
             .accessibilityHidden(true)
         }
-        .onChange(of: store.showsFoldersColumn) { showsFolders in
-            if !showsFolders && showNewFolderPrompt {
-                showNewFolderPrompt = false
-            }
-        }
         .onChange(of: defaultZoomSetting) { newValue in
             let normalized = DefaultZoom.normalized(newValue)
             if fontScale == appliedDefaultZoom {
@@ -482,7 +512,7 @@ struct LibraryWorkspaceView: View {
                             onRenameFolder: { id, name in _ = store.renameFolder(id, to: name) },
                             onDeleteFolder: { id in _ = store.deleteFolder(id) },
                             onMoveNoteToFolder: { noteId, folderId in _ = store.moveNote(noteId, toFolder: folderId) },
-                            notesByFolderId: notesGroupedByFolder,
+                            notesByFolderId: store.cachedSortedNotesByFolder,
                             activeNoteId: store.index.activeNoteId,
                             searchQuery: $store.searchQuery,
                             focusSearchTrigger: focusNotesSearchTrigger,
@@ -629,13 +659,6 @@ struct LibraryWorkspaceView: View {
                             onCreateNoteInSubfolder: { folderId, subdir in
                                 createNewNote(in: folderId, subfolderRelativePath: subdir)
                             },
-                            onCreateSubfolder: { folderId, parentSubdir, folderName in
-                                _ = store.createSubfolder(
-                                    named: folderName,
-                                    inFolderId: folderId,
-                                    parentRelativePath: parentSubdir
-                                )
-                            },
                             onMoveNoteToSubfolder: { noteId, targetFolderId, subdir in
                                 _ = store.moveNoteToLinkedDestination(
                                     noteId,
@@ -643,17 +666,39 @@ struct LibraryWorkspaceView: View {
                                     subfolderRelativePath: subdir
                                 )
                             },
-                            canTrashLinkedProject: { folderId in
-                                guard let folder = store.index.folders.first(where: { $0.id == folderId }) else {
-                                    return false
-                                }
-                                return store.isProjectInsideClarityPadHome(folder)
+                            onAddProjectFromFinder: {
+                                runOpenFolderPanel()
                             },
-                            onTrashLinkedHomeProject: { folderId in
-                                _ = store.moveHomeProjectToTrash(folderId)
+                            onCopyNoteContent: { note in
+                                let text = store.contentForNote(id: note.id)
+                                _ = DocumentClipboard.write(plain: text, rtf: nil)
+                                showToast(l10n.copiedSummary(for: text))
+                            },
+                            onCopyNotePath: { note in
+                                let path = store.noteFileURL(for: note).path
+                                _ = DocumentClipboard.write(plain: path, rtf: nil)
+                                showToast(l10n[.folderPathCopied])
+                            },
+                            onCopySubfolderPath: { folderId, subdir in
+                                if let folder = store.index.folders.first(where: { $0.id == folderId }),
+                                   let rootURL = store.linkedProjectRootURL(for: folder) {
+                                    let subURL = rootURL.appendingPathComponent(subdir, isDirectory: true)
+                                    _ = DocumentClipboard.write(plain: subURL.path, rtf: nil)
+                                    showToast(l10n[.folderPathCopied])
+                                }
+                            },
+                            onShowSubfolderInFinder: { folderId, subdir in
+                                if let folder = store.index.folders.first(where: { $0.id == folderId }),
+                                   let rootURL = store.linkedProjectRootURL(for: folder) {
+                                    let subURL = rootURL.appendingPathComponent(subdir, isDirectory: true)
+                                    NSWorkspace.shared.activateFileViewerSelecting([subURL])
+                                }
+                            },
+                            onRelinkAllNotes: { folderId in
+                                _ = store.relinkAllNotes(inFolderId: folderId)
                             },
                             selectedNoteIds: $selectedNoteIds,
-                            suppressKeyboardShortcuts: activeSpaceSheet != nil || showCommandPalette || showNewFolderPrompt || attentionAlertFolder != nil || store.shouldOfferMoveNotesToFinderPrompt,
+                            suppressKeyboardShortcuts: activeSpaceSheet != nil || showCommandPalette || attentionAlertFolder != nil || store.shouldOfferMoveNotesToFinderPrompt,
                             onDeleteNotes: { noteIds in
                                 _ = store.deleteNotes(noteIds)
                             },
@@ -675,9 +720,9 @@ struct LibraryWorkspaceView: View {
                             palette: palette,
                             rootDisplayPath: store.rootDisplayPath,
                             isImporting: store.importProgress != nil,
-                            onAddContent: { createNewNote() },
+                            onAddContent: { requestNewNoteFromPicker() },
                             onImportFiles: { runImportPanel(chooseDirectories: false) },
-                            onChooseFolder: { _ = store.chooseLocalRootFolder() },
+                            onChooseFolder: { runOpenFolderPanel() },
                             onDropURLs: { handleDroppedURLs($0) }
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -698,7 +743,7 @@ struct LibraryWorkspaceView: View {
                                   store.sharedSpace(forNoteId: activeNote.id) != nil else {
                                 return nil
                             }
-                            return SpaceFrontmatterDocument.parse(store.activeContent)
+                            return SpaceFrontmatterDocument.parse(store.editorSession.activeContent)
                         }()
                         let activeLastEditedCaption: String? = {
                             guard SharedSpacesFeatureGate.isActive,
@@ -726,9 +771,8 @@ struct LibraryWorkspaceView: View {
                         LibraryEditorStageView(
                             note: store.activeNote,
                             noteURL: activeNoteURL,
-                            rawText: store.activeContent,
+                            editorSession: store.editorSession,
                             layout: store.index.ui.editorLayout,
-                            saveState: store.saveState,
                             sidebarOpen: store.showsNotesColumn,
                             isFullScreen: isFullScreen,
                             strictMarkdownMode: store.index.ui.strictMarkdownMode,
@@ -743,7 +787,7 @@ struct LibraryWorkspaceView: View {
                             onTextEdited: { updatedText in
                                 store.updateActiveNoteContent(updatedText)
                             },
-                            onCreateNote: { createNewNote() },
+                            onCreateNote: { requestNewNoteFromPicker() },
                             onImportFiles: { runImportPanel(chooseDirectories: false) },
                             isImporting: store.importProgress != nil,
                             onSwitchToSplit: { store.setEditorLayout(.split) },
@@ -925,19 +969,50 @@ struct LibraryWorkspaceView: View {
         activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
     }
 
-    private func createNewNote(in folderId: String? = nil, subfolderRelativePath: String? = nil) {
+    private func requestNewNoteFromPicker() {
+        if store.cachedSortedFolders.isEmpty {
+            runSaveNewNoteInFinderPanel(initialName: nil)
+        } else {
+            activeSpaceSheet = .pickDestinationForNewNote
+        }
+    }
+
+    private func createNewNote(in folderId: String? = nil, subfolderRelativePath: String? = nil, title: String? = nil) {
         let targetFolderId = folderId ?? store.activeFolder?.id
-        if let subdir = subfolderRelativePath,
-           let targetFolderId,
+        if let targetFolderId,
            let folder = store.index.folders.first(where: { $0.id == targetFolderId }),
            folder.isLinkedFinderProject {
-            _ = store.createLinkedNote(inFolderId: targetFolderId, subfolderRelativePath: subdir, select: true)
+            _ = store.createLinkedNote(
+                inFolderId: targetFolderId,
+                subfolderRelativePath: subfolderRelativePath ?? "",
+                title: title,
+                select: true
+            )
         } else {
-            _ = store.createNote(in: folderId, content: "", promptForSaveOnLeave: true)
+            _ = store.createNote(in: folderId, title: title, content: "", promptForSaveOnLeave: true)
         }
         store.setEditorLayout(.split)
         DispatchQueue.main.async {
             editorHolder.controller.focus()
+        }
+    }
+
+    private func runSaveNewNoteInFinderPanel(initialName: String?) {
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        savePanel.canCreateDirectories = true
+        let trimmed = initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let stem = trimmed.isEmpty ? "Untitled" : NoteTextUtilities.sanitizeFileNameComponent(trimmed, fallback: "Untitled")
+        savePanel.nameFieldStringValue = "\(stem).md"
+        savePanel.prompt = l10n[.create]
+        savePanel.begin { response in
+            guard response == .OK, let url = savePanel.url else { return }
+            if store.createNoteInChosenFinderURL(url) != nil {
+                store.setEditorLayout(.split)
+                DispatchQueue.main.async {
+                    editorHolder.controller.focus()
+                }
+            }
         }
     }
 
@@ -975,7 +1050,6 @@ struct LibraryWorkspaceView: View {
                 if isSidebarVisible {
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
-                        newFolderToolbarButton
                         toggleSidebarToolbarButton(help: l10n[.hideSidebarHelp], label: l10n[.toggleSidebar])
                     }
                     .frame(width: 158, height: 36)
@@ -1057,71 +1131,6 @@ struct LibraryWorkspaceView: View {
         }
     }
 
-    @ViewBuilder
-    private var newFolderToolbarButton: some View {
-        Button {
-            showNewFolderMenuPopover.toggle()
-        } label: {
-            Image(systemName: "folder.badge.plus")
-        }
-        .buttonStyle(ClarityIconButtonStyle(palette: palette, isActive: showNewFolderMenuPopover, size: 36))
-        .help(l10n[.newFolderShortcutHelp])
-        .accessibilityLabel(l10n[.newFolder])
-        .accessibilityIdentifier("toolbar-new-folder-button")
-        .popover(isPresented: $showNewFolderMenuPopover, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    showNewFolderMenuPopover = false
-                    promptNewFolder()
-                } label: {
-                    Label(l10n[.newProjectMenu], systemImage: "folder.badge.plus")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    showNewFolderMenuPopover = false
-                    runOpenFolderPanel()
-                } label: {
-                    Label(l10n[.openFolderMenu], systemImage: "folder")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if SharedSpacesFeatureGate.isActive {
-                    Divider().overlay(palette.border)
-
-                    Button {
-                        showNewFolderMenuPopover = false
-                        activeSpaceSheet = .joinSpacePrompt
-                    } label: {
-                        Label(l10n[.joinSharedProjectMenu], systemImage: "link.badge.plus")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(8)
-            .frame(width: 224)
-            .background(palette.canvas)
-        }
-        .popover(isPresented: $showNewFolderPrompt, arrowEdge: .bottom) {
-            newFolderPopover
-        }
-    }
-
     private func toggleSidebarToolbarButton(help: String, label: String) -> some View {
         Button {
             runAccessibleAnimation(.easeInOut(duration: 0.18)) {
@@ -1148,7 +1157,7 @@ struct LibraryWorkspaceView: View {
 
     private var newNoteToolbarButton: some View {
         Button {
-            createNewNote()
+            requestNewNoteFromPicker()
         } label: {
             Image(systemName: "square.and.pencil")
         }
@@ -1315,103 +1324,11 @@ struct LibraryWorkspaceView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    @ViewBuilder
     private var toolbarSaveStatus: some View {
-        switch store.saveState {
-        case .saving:
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(Color.orange)
-                    .frame(width: 6, height: 6)
-                Text(l10n[.saving])
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, 6)
-        case .error(let msg):
-            Text(msg)
-                .font(.system(size: 11))
-                .foregroundStyle(palette.destructive)
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-        default:
-            EmptyView()
-        }
+        LibraryToolbarSaveStatusView(editorSession: store.editorSession, palette: palette, l10n: l10n)
     }
 
-    private var newFolderPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(l10n[.newFolder])
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(palette.textPrimary)
-
-            TextField(l10n[.folderNamePlaceholder], text: $newFolderDraft)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.border, lineWidth: 0.75)
-                }
-                .focused($isNewFolderFieldFocused)
-                .onAppear {
-                    DispatchQueue.main.async {
-                        isNewFolderFieldFocused = true
-                    }
-                }
-                .onSubmit {
-                    commitNewFolder()
-                }
-
-            HStack {
-                Button(l10n[.cancel]) {
-                    showNewFolderPrompt = false
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 26))
-
-                Spacer()
-
-                Button(l10n[.create]) {
-                    commitNewFolder()
-                }
-                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 26))
-                .disabled(newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(14)
-        .frame(width: 240)
-        .background(palette.canvas)
-    }
-
-    private func promptNewFolder() {
-        newFolderDraft = ""
-        if !store.showsFoldersColumn {
-            runAccessibleAnimation(.easeInOut(duration: 0.18)) {
-                store.setSidebarOpen(true)
-            }
-            DispatchQueue.main.async {
-                showNewFolderPrompt = true
-            }
-        } else {
-            showNewFolderPrompt = true
-        }
-    }
-
-    private func commitNewFolder() {
-        let trimmed = newFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        showNewFolderPrompt = false
-        if store.createNewProject(named: trimmed, createInitialNote: true, select: true) != nil {
-            store.setEditorLayout(.split)
-            DispatchQueue.main.async {
-                editorHolder.controller.focus()
-            }
-        }
-    }
-
-    private func runOpenFolderPanel() {
+    private func runOpenFolderPanel(onLinked: ((LibraryFolder) -> Void)? = nil) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
@@ -1422,7 +1339,8 @@ struct LibraryWorkspaceView: View {
             guard response == .OK, let folderURL = panel.url else { return }
             _ = SandboxAccessManager.shared.registerUserChosenFolder(folderURL)
             let bookmark = ProjectRootStore.createSecurityScopedBookmark(for: folderURL)
-            _ = store.openLinkedProject(at: folderURL, bookmarkData: bookmark, select: true)
+            let linked = store.openLinkedProject(at: folderURL, bookmarkData: bookmark, select: true)
+            onLinked?(linked)
         }
     }
 
@@ -1467,11 +1385,19 @@ struct LibraryWorkspaceView: View {
     }
 
     private func handleDroppedURLs(_ urls: [URL]) {
-        let targetId = store.activeTargetFolderId()
-        var remainingURLs = urls
+        guard !urls.isEmpty else { return }
+        if store.cachedSortedFolders.isEmpty {
+            runOpenFolderPanel { linkedFolder in
+                performImport(urls: urls, intoFolderId: linkedFolder.id, subfolderRelativePath: "")
+            }
+        } else {
+            activeSpaceSheet = .pickDestinationForImport(urls)
+        }
+    }
 
+    private func performImport(urls: [URL], intoFolderId targetId: String, subfolderRelativePath: String) {
+        var remainingURLs = urls
         if SharedSpacesFeatureGate.isActive,
-           let targetId,
            store.sharedSpace(forFolderId: targetId) != nil {
             var nonSuggestionURLs: [URL] = []
             var firstSuggestion: SpaceSuggestion?
@@ -1494,7 +1420,18 @@ struct LibraryWorkspaceView: View {
         }
 
         Task {
-            let summary = await store.importURLs(remainingURLs, intoFolderId: targetId, selectLastImported: true)
+            let folder = store.index.folders.first(where: { $0.id == targetId })
+            let summary: LibraryImportSummary
+            if folder?.isLinkedFinderProject == true {
+                summary = await store.importURLsIntoLinkedDestination(
+                    remainingURLs,
+                    intoFolderId: targetId,
+                    subfolderRelativePath: subfolderRelativePath,
+                    selectLastImported: true
+                )
+            } else {
+                summary = await store.importURLs(remainingURLs, intoFolderId: targetId, selectLastImported: true)
+            }
             if summary.wasCancelled {
                 showToast(l10n.importCancelled(importedCount: summary.importedCount))
             } else if summary.importedCount > 0 {
@@ -1586,12 +1523,12 @@ struct LibraryWorkspaceView: View {
             CommandPaletteItem(
                 id: "cmd-new-note", title: l10n[.newNote], subtitle: l10n[.cmdNewNoteSubtitle],
                 shortcut: "⌘N", icon: "square.and.pencil", section: .commands,
-                perform: { createNewNote() }
+                perform: { requestNewNoteFromPicker() }
             ),
             CommandPaletteItem(
-                id: "cmd-new-folder", title: l10n[.newFolder], subtitle: l10n[.cmdNewFolderSubtitle],
+                id: "cmd-new-folder", title: l10n[.openFolderMenu], subtitle: l10n[.addProjectHelp],
                 shortcut: "⇧⌘N", icon: "folder.badge.plus", section: .commands,
-                perform: { promptNewFolder() }
+                perform: { runOpenFolderPanel() }
             ),
             CommandPaletteItem(
                 id: "cmd-import", title: l10n[.cmdImportMarkdownTitle], subtitle: l10n[.cmdImportMarkdownSubtitle],
@@ -2636,5 +2573,193 @@ struct ClarityToolbarShareButtonStyle: ButtonStyle {
             return pressed ? Color(red: 0.090, green: 0.322, blue: 0.729) : Color(red: 0.114, green: 0.392, blue: 0.847)
         }
         return pressed ? palette.glassSurfaceRaised : palette.glassSurface
+    }
+}
+
+private struct LibraryToolbarSaveStatusView: View {
+    @ObservedObject var editorSession: LibraryEditorSession
+    let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
+
+    var body: some View {
+        switch editorSession.saveState {
+        case .saving:
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 6, height: 6)
+                Text(l10n[.saving])
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .padding(.horizontal, 6)
+        case .error(let msg):
+            Text(msg)
+                .font(.system(size: 11))
+                .foregroundStyle(palette.destructive)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+private struct ProjectDestinationPickerSheet: View {
+    let title: String
+    let actionTitle: String
+    let allowsNoteTitle: Bool
+    let folders: [LibraryFolder]
+    let subdirectoriesByFolderId: [String: [String]]
+    let palette: ClarityGlassPalette
+    let l10n: ClarityL10n
+    let onConfirm: (String, String, String?) -> Void
+    let onChooseInFinder: (String?) -> Void
+    let onCancel: () -> Void
+
+    @State private var selectedFolderId: String?
+    @State private var selectedSubdir: String = ""
+    @State private var noteTitleDraft: String = ""
+
+    private var availableFolders: [LibraryFolder] {
+        folders.sorted {
+            if $0.order != $1.order { return $0.order < $1.order }
+            return $0.createdAt < $1.createdAt
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(palette.textPrimary)
+
+            if allowsNoteTitle {
+                TextField(l10n[.noteTitlePlaceholder], text: $noteTitleDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(palette.glassInput, in: .rect(cornerRadius: 8, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(palette.border, lineWidth: 0.75)
+                    }
+            }
+
+            if availableFolders.isEmpty {
+                Text(l10n[.noLinkedProjectsPrompt])
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(palette.textSecondary)
+                    .padding(.vertical, 12)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(availableFolders) { folder in
+                            destinationRow(
+                                label: folder.name,
+                                systemImage: "folder.fill",
+                                iconColor: (SharedSpacesFeatureGate.isActive && folder.isSharedSpace) ? palette.folderBlue : palette.textSecondary,
+                                indent: 0,
+                                isSelected: selectedFolderId == folder.id && selectedSubdir.isEmpty
+                            ) {
+                                selectedFolderId = folder.id
+                                selectedSubdir = ""
+                            }
+
+                            if folder.isLinkedFinderProject {
+                                let subdirs = (subdirectoriesByFolderId[folder.id] ?? [])
+                                    .sorted { FolderListing.finderOrder($0, $1) }
+                                ForEach(subdirs, id: \.self) { subdir in
+                                    let depth = subdir.split(separator: "/").count
+                                    let name = NoteTextUtilities.normalizeNFCSegment((subdir as NSString).lastPathComponent)
+                                    destinationRow(
+                                        label: name,
+                                        systemImage: "folder",
+                                        iconColor: palette.textSecondary,
+                                        indent: CGFloat(depth * 18),
+                                        isSelected: selectedFolderId == folder.id && selectedSubdir == subdir
+                                    ) {
+                                        selectedFolderId = folder.id
+                                        selectedSubdir = subdir
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(maxHeight: 240)
+                .background(palette.glassSurface, in: .rect(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 0.6)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button(allowsNoteTitle ? l10n[.chooseFinderLocation] : l10n[.openFolderMenu]) {
+                    let cleanTitle = noteTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onChooseInFinder(cleanTitle.isEmpty ? nil : cleanTitle)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+
+                Spacer()
+
+                Button(l10n[.cancel], action: onCancel)
+                    .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, height: 28))
+                    .keyboardShortcut(.cancelAction)
+
+                Button(actionTitle) {
+                    guard let fid = selectedFolderId else { return }
+                    let cleanTitle = noteTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    onConfirm(fid, selectedSubdir, cleanTitle.isEmpty ? nil : cleanTitle)
+                }
+                .buttonStyle(ClarityCapsuleButtonStyle(palette: palette, isProminent: true, height: 28))
+                .disabled(selectedFolderId == nil)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 400)
+        .background(palette.canvas)
+    }
+
+    private func destinationRow(
+        label: String,
+        systemImage: String,
+        iconColor: Color,
+        indent: CGFloat,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 16)
+                Text(label)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                }
+            }
+            .padding(.leading, 8 + indent)
+            .padding(.trailing, 8)
+            .padding(.vertical, 6)
+            .background(
+                isSelected ? palette.accentSurface : .clear,
+                in: .rect(cornerRadius: 7, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
