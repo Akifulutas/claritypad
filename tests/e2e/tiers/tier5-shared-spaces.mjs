@@ -441,9 +441,11 @@ export function buildTier5Tests() {
             });
             assert.equal(initialShareBtn.shared, false, 'Share button must be outlined (not .shared) on local folder');
 
-            // Open unified Share dialog while signed out -> opens single dialog first with Private default & footnote
+            // Open Share while signed out -> requires GitHub Sign-In FIRST (Share modal stays closed until signed in), then auto-opens Share modal
             await openFolderMenuAction(app, 'Physiology I', 'share-space', { shared: false });
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share modal');
+            await app.requireHidden('#shareSpaceBackdrop', 'Share modal must not open before sign-in');
+            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share modal auto-opens after sign-in', 10000);
             await app.assertZeroSelects('#shareSpaceBackdrop');
 
             // Verify Private is default, first-share footnote visible, More options collapsed, no tabs
@@ -481,10 +483,9 @@ export function buildTier5Tests() {
             await waitForHidden(app, '#sharePublicConfirmBox', 'Public confirmation dismissed on Cancel');
             await assertNoGitJargon(page, ['#shareSpaceBackdrop'], 'Unified Share dialog (local)');
 
-            // Click Share while signed out -> prompts Two-Step Sign-In cleanly on top -> auto-shares silently & auto-copies link
+            // Click Share -> shares silently & auto-copies link
             await app.click('#sharePrimaryActionBtn', 'Share primary button');
-            await completeDeviceSignInModal(app, { expectedCode: 'ABCD-1234' });
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog remains open in Done state after sign-in', 10000);
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog remains open in Done state after sharing', 10000);
             await app.page.waitFor(() => {
               const b = document.getElementById('sharePrimaryActionBtn');
               return Boolean(b && /done/i.test((b.textContent || '').trim()));
@@ -1907,11 +1908,10 @@ export function buildTier5Tests() {
             await app.open('/');
             await app.waitForLibraries();
 
-            // 1. Trigger signed-out action: [📁+] -> New Shared Folder… -> opens Share dialog -> clicking Share triggers Step 1
+            // 1. Trigger signed-out action: [📁+] -> New Shared Folder… -> opens Sign-In modal directly (never Share modal first)
             await openPlusFolderMenuAction(app, 'new-shared-folder');
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Unified Share dialog opens on New Shared Folder…');
-            await app.click('#sharePrimaryActionBtn', 'Click Share while signed out');
-            await waitForVisible(app, '#githubAuthBackdrop', 'Two-step Sign-In modal stacked cleanly on top');
+            await app.requireHidden('#shareSpaceBackdrop', 'Share modal stays closed while signed out');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Two-step Sign-In modal opens directly when signed out');
             await waitForVisible(app, '#githubDeviceStartSection', 'Step 1 visible');
             await app.requireHidden('#githubWhyBody', 'Why GitHub collapsed initially');
             await app.requireHidden('#githubPatForm', 'Other sign-in options collapsed initially');
@@ -1950,13 +1950,14 @@ export function buildTier5Tests() {
             const successTxt = await page.evaluate(() => document.getElementById('githubAuthSuccessText')?.textContent?.trim() || '');
             assert.match(successTxt, /@alice/);
 
-            // Sheet closes & automatically resumes pending Share action -> Done state & link auto-copied!
+            // Sheet closes & automatically opens Share dialog -> click Share -> Done state!
             await waitForHidden(app, '#githubAuthBackdrop', 'Sign-In modal closes after success', 6000);
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Pending Share action automatically resumed', 6000);
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Pending Share dialog automatically opened after sign-in', 6000);
+            await app.click('#sharePrimaryActionBtn', 'Click Share inside resumed Share modal');
             await app.page.waitFor(() => {
               const btn = document.getElementById('sharePrimaryActionBtn');
               return Boolean(btn && /done/i.test((btn.textContent || '').trim()));
-            }, { timeoutMs: 6000, label: 'Share switched to Done after auth resume' });
+            }, { timeoutMs: 6000, label: 'Share switched to Done after sharing' });
             await app.click('#sharePrimaryActionBtn', 'Close Share modal via Done');
 
             // 4. Sign out via Column 1 account chip & verify access_denied returns to Step 1 with plain error
@@ -1995,11 +1996,10 @@ export function buildTier5Tests() {
             await app.createTextNote({ title: 'Renal Physiology', newFolderName: 'Renal Block', from: 'empty' });
             await app.typeInEditor('# Renal Physiology\n\nGFR notes.');
 
-            // Click Share Folder… while signed out with relayUrl === "" -> opens Share dialog -> click Share triggers Step 1
+            // Click Share Folder… while signed out with relayUrl === "" -> opens Sign-In modal directly
             await openFolderMenuAction(app, 'Renal Block', 'share-space', { shared: false });
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog for Renal Block');
-            await app.click('#sharePrimaryActionBtn', 'Share button while signed out');
-            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-In modal stacked above Share dialog');
+            await app.requireHidden('#shareSpaceBackdrop', 'Share modal stays closed before sign-in');
+            await waitForVisible(app, '#githubAuthBackdrop', 'Sign-In modal opens directly for signed-out Share');
             await assertNoGitJargon(page, ['#githubAuthBackdrop'], 'Guided fallback Step 1', { allowGitHubAccount: true });
 
             // Click Continue with GitHub -> opens 3-step guided panel (NOT an error banner mentioning "relay"!)
@@ -2012,11 +2012,12 @@ export function buildTier5Tests() {
             assert.equal(guidedHref, 'https://github.com/settings/tokens/new?scopes=repo&description=ClarityPad');
             assertNoGitHubNetwork(page, gh, 'guided 3-step screen before token submit');
 
-            // Paste Bob's fake token into Step 3 -> submits -> shows checkmark -> automatically shares Renal Block in Done state!
+            // Paste Bob's fake token into Step 3 -> submits -> shows checkmark -> automatically opens Share dialog for Renal Block -> click Share!
             await app.fillInput('#githubGuidedCodeInput', gh.getUser('bob').token, 'Guided token paste input');
             await app.click('#githubGuidedSubmitBtn', 'Guided Sign in button');
             await waitForHidden(app, '#githubAuthBackdrop', 'Sign-in closes after guided sign-in', 8000);
-            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog resumed for Renal Block', 6000);
+            await waitForVisible(app, '#shareSpaceBackdrop', 'Share dialog auto-opened for Renal Block', 6000);
+            await app.click('#sharePrimaryActionBtn', 'Click Share for Renal Block');
             await app.page.waitFor(() => {
               const title = document.getElementById('shareSpaceModalTitle')?.textContent || '';
               const btn = document.getElementById('sharePrimaryActionBtn')?.textContent || '';

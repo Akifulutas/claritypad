@@ -6898,6 +6898,431 @@ function runAllTests(htmlFilePath) {
       `cases=${nfcCases.length}`
     );
 
+    // Suite 26.19: macOS Parity — Project Row Hover Menu Only, Icons on Every Menu Item, Import .md, Sort by Submenu, & Liquid Glass Share Button
+    const parityVm = bootSpacesSandbox({
+      windowOverrides: { showDirectoryPicker: async () => ({}) }
+    });
+    for (let i = 0; i < 60 && !parityVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const origCreateEl = parityVm.sb.document.createElement;
+    parityVm.sb.document.createElement = (tag) => {
+      const el = origCreateEl(tag);
+      el._tag = String(tag || "").toLowerCase();
+      el._listeners = {};
+      el.addEventListener = (ev, fn) => {
+        if (!el._listeners[ev]) el._listeners[ev] = [];
+        el._listeners[ev].push(fn);
+      };
+      el.click = () => {
+        (el._listeners.click || []).forEach(fn => fn({ stopPropagation() {}, preventDefault() {}, target: el }));
+      };
+      return el;
+    };
+    const spParity = parityVm.sb.window.__claritySpaces;
+    const pFolderLocal = parityVm.sb.createFolder("Algorithms", { select: true });
+    const pFolderSecond = parityVm.sb.createFolder("Systems", { select: false });
+    const pNoteZ = parityVm.sb.createNote(pFolderLocal.id, { title: "Zebra Notes", content: "# Zebra Notes\n", select: false });
+    const pNoteA10 = parityVm.sb.createNote(pFolderLocal.id, { title: "Alpha 10", content: "# Alpha 10\n", select: false });
+    const pNoteA2 = parityVm.sb.createNote(pFolderLocal.id, { title: "Alpha 2", content: "# Alpha 2\n", select: false });
+    vm.runInContext(`
+      (() => {
+        const byId = Object.fromEntries(workspaceState.notes.map(n => [n.id, n]));
+        byId[${JSON.stringify(pNoteZ.id)}].updatedAt = 3000;
+        byId[${JSON.stringify(pNoteA10.id)}].updatedAt = 2000;
+        byId[${JSON.stringify(pNoteA2.id)}].updatedAt = 1000;
+      })();
+    `, parityVm.sb);
+
+    // 1. Project row has ONLY ⋯ (folder-menu) hover action, NO standalone new-note button
+    const rowEl = parityVm.sb.createFolderRowElement(pFolderLocal.id);
+    const collectNodes = (node, acc = []) => {
+      if (!node) return acc;
+      acc.push(node);
+      (node.children || []).forEach(c => collectNodes(c, acc));
+      return acc;
+    };
+    const rowActionBtns = collectNodes(rowEl).filter(el => el._tag === "button");
+    const rowActionNames = rowActionBtns.map(b => b.getAttribute("data-action"));
+    const folderRowOnlyEllipsisOk =
+      rowActionBtns.length === 1 &&
+      rowActionNames[0] === "folder-menu" &&
+      !rowActionNames.includes("new-note");
+
+    // Helper to inspect menu buttons, separators, and SVG icons
+    const inspectMenu = (menuEl) => {
+      const topSequence = (menuEl.children || []).map(ch => {
+        if (ch.className === "menu-separator") return "---";
+        if (ch.className === "row-menu-submenu") {
+          return {
+            submenu: (ch.children || []).map(sub => sub.getAttribute("data-action")),
+            hidden: ch.hidden,
+            el: ch
+          };
+        }
+        return ch.getAttribute("data-action") || ch.className;
+      });
+      const allButtons = collectNodes(menuEl).filter(el => el._tag === "button");
+      const allHaveSvg = allButtons.length > 0 && allButtons.every(b => typeof b.innerHTML === "string" && b.innerHTML.includes("<svg"));
+      const hasSelectAll = allButtons.some(b => /select-all/i.test(b.getAttribute("data-action") || "") || /select all/i.test(b.innerHTML || ""));
+      return { topSequence, allButtons, allHaveSvg, hasSelectAll };
+    };
+
+    const pMenuEl = parityVm.sb.document.getElementById("folderActionMenu");
+    const pAnchor = parityVm.sb.document.createElement("button");
+
+    // 2. Local project menu (shared spaces enabled): exact order, icons on EVERY item, Import .md targets THIS folder, Sort by submenu
+    spParity.openFolderActionMenu(pFolderLocal.id, pAnchor);
+    const localInfo = inspectMenu(pMenuEl);
+    const localTopActions = localInfo.topSequence.map(x => (typeof x === "string" ? x : "SUBMENU"));
+    const localOrderOk =
+      JSON.stringify(localTopActions) === JSON.stringify([
+        "new-note", "import-md", "---", "sort-by-toggle", "SUBMENU", "share-space", "rename", "---", "delete"
+      ]) &&
+      JSON.stringify(localInfo.topSequence[4].submenu) === JSON.stringify(["sort-date-modified", "sort-name"]) &&
+      localInfo.allHaveSvg &&
+      !localInfo.hasSelectAll;
+
+    // Sort by submenu toggles open & clicking sort-name sorts accurately + persists + updates active checkmark
+    const sortToggleBtn = localInfo.allButtons.find(b => b.getAttribute("data-action") === "sort-by-toggle");
+    const sortSubEl = localInfo.topSequence[4].el;
+    const sortClosedInitially = sortSubEl.hidden === true && sortToggleBtn.getAttribute("aria-expanded") === "false";
+    sortToggleBtn.click();
+    const sortOpenedOnClick = sortSubEl.hidden === false && sortToggleBtn.getAttribute("aria-expanded") === "true";
+    const sortDateBtnBefore = localInfo.allButtons.find(b => b.getAttribute("data-action") === "sort-date-modified");
+    const sortNameBtnBefore = localInfo.allButtons.find(b => b.getAttribute("data-action") === "sort-name");
+    const defaultSortCheckedOk =
+      sortDateBtnBefore.getAttribute("aria-checked") === "true" &&
+      sortDateBtnBefore.innerHTML.includes("row-menu-check") &&
+      sortNameBtnBefore.getAttribute("aria-checked") === "false";
+
+    // Click sort-name and verify note order (natural alphanumeric: Alpha 2, Alpha 10, Zebra Notes)
+    sortNameBtnBefore.click();
+    const titlesAfterNameSort = vm.runInContext(
+      `workspaceState.notes.filter(n => n.folderId === ${JSON.stringify(pFolderLocal.id)}).sort((a, b) => a.order - b.order).map(n => n.title)`,
+      parityVm.sb
+    );
+    const persistedSortNameOk = vm.runInContext(
+      `normalizeWorkspaceState(JSON.parse(JSON.stringify(workspaceState))).folders.find(f => f.id === ${JSON.stringify(pFolderLocal.id)}).sortOrder === "name"`,
+      parityVm.sb
+    );
+    spParity.openFolderActionMenu(pFolderLocal.id, pAnchor);
+    const localAfterNameSort = inspectMenu(pMenuEl);
+    const nameCheckedAfterSortOk =
+      localAfterNameSort.allButtons.find(b => b.getAttribute("data-action") === "sort-name")?.getAttribute("aria-checked") === "true" &&
+      localAfterNameSort.allButtons.find(b => b.getAttribute("data-action") === "sort-date-modified")?.getAttribute("aria-checked") === "false";
+
+    // Click sort-date-modified and verify newest-first order (Zebra 3000, Alpha 10 2000, Alpha 2 1000)
+    localAfterNameSort.allButtons.find(b => b.getAttribute("data-action") === "sort-date-modified").click();
+    const titlesAfterDateSort = vm.runInContext(
+      `workspaceState.notes.filter(n => n.folderId === ${JSON.stringify(pFolderLocal.id)}).sort((a, b) => a.order - b.order).map(n => n.title)`,
+      parityVm.sb
+    );
+    // Manual reorder still works without being clobbered
+    parityVm.sb.reorderNoteInFolder(pNoteA2.id, 0, false);
+    const titlesAfterManualDrag = vm.runInContext(
+      `workspaceState.notes.filter(n => n.folderId === ${JSON.stringify(pFolderLocal.id)}).sort((a, b) => a.order - b.order).map(n => n.title)`,
+      parityVm.sb
+    );
+    const invalidSortRejectedOk =
+      parityVm.sb.setFolderSortOrder(pFolderLocal.id, "invalid") === false &&
+      parityVm.sb.setFolderSortOrder("missing-id", "name") === false;
+
+    const sortSubmenuAndLogicOk =
+      sortClosedInitially &&
+      sortOpenedOnClick &&
+      defaultSortCheckedOk &&
+      JSON.stringify(titlesAfterNameSort) === JSON.stringify(["Alpha 2", "Alpha 10", "Zebra Notes"]) &&
+      persistedSortNameOk &&
+      nameCheckedAfterSortOk &&
+      JSON.stringify(titlesAfterDateSort) === JSON.stringify(["Zebra Notes", "Alpha 10", "Alpha 2"]) &&
+      titlesAfterManualDrag[0] === "Alpha 2" &&
+      invalidSortRejectedOk;
+
+    // Import .md inside project menu targets that exact folder
+    let importedTargetFolderId = null;
+    vm.runInContext(`
+      window.__origTriggerDirectFileImport = triggerDirectFileImport;
+      triggerDirectFileImport = (fid) => { window.__lastImportedFolderId = fid; };
+    `, parityVm.sb);
+    spParity.openFolderActionMenu(pFolderSecond.id, pAnchor);
+    inspectMenu(pMenuEl).allButtons.find(b => b.getAttribute("data-action") === "import-md").click();
+    importedTargetFolderId = parityVm.sb.window.__lastImportedFolderId;
+    const importMdDirectTargetOk = importedTargetFolderId === pFolderSecond.id;
+
+    // 3. Local project menu STILL works when isSharedSpacesEnabled() is false (omitting Share Folder…)
+    parityVm.sb.window.__CLARITYPAD_SPACES_TEST_CONFIG__ = { enabled: false };
+    spParity.openFolderActionMenu(pFolderLocal.id, pAnchor);
+    const disabledLocalInfo = inspectMenu(pMenuEl);
+    const disabledLocalActions = disabledLocalInfo.topSequence.map(x => (typeof x === "string" ? x : "SUBMENU"));
+    const localWorksWhenSpacesDisabledOk =
+      pMenuEl.hidden === false &&
+      JSON.stringify(disabledLocalActions) === JSON.stringify([
+        "new-note", "import-md", "---", "sort-by-toggle", "SUBMENU", "rename", "---", "delete"
+      ]) &&
+      disabledLocalInfo.allHaveSvg &&
+      !disabledLocalInfo.hasSelectAll;
+    parityVm.sb.window.__CLARITYPAD_SPACES_TEST_CONFIG__ = { enabled: true };
+
+    // 4. Shared project menus (owner with suggestions & showDirectoryPicker, and member)
+    const pSharedOwner = parityVm.sb.createFolder("Shared Owner", { select: false });
+    const pSharedMember = parityVm.sb.createFolder("Shared Member", { select: false });
+    vm.runInContext(`
+      (() => {
+        const own = workspaceState.folders.find(f => f.id === ${JSON.stringify(pSharedOwner.id)});
+        own.sharedSpace = { provider: "github", owner: "alice", repo: "shared-owner", branch: "main", role: "owner", visibility: "private", language: "en", status: "synced", openSuggestionsCount: 2, deletedRemotePaths: [], systemFiles: {}, prompts: {} };
+        const mem = workspaceState.folders.find(f => f.id === ${JSON.stringify(pSharedMember.id)});
+        mem.sharedSpace = { provider: "github", owner: "alice", repo: "shared-member", branch: "main", role: "editor", visibility: "private", language: "en", status: "synced", openSuggestionsCount: 0, deletedRemotePaths: [], systemFiles: {}, prompts: {} };
+      })();
+    `, parityVm.sb);
+    spParity.openFolderActionMenu(pSharedOwner.id, pAnchor);
+    const sharedOwnerInfo = inspectMenu(pMenuEl);
+    const sharedOwnerActions = sharedOwnerInfo.topSequence.map(x => (typeof x === "string" ? x : "SUBMENU"));
+    const sharedOwnerMenuOk =
+      JSON.stringify(sharedOwnerActions) === JSON.stringify([
+        "new-note", "import-md", "---",
+        "manage-space", "copy-link", "review-suggestions",
+        "sort-by-toggle", "SUBMENU",
+        "use-with-ai-toggle", "SUBMENU",
+        "sync-now", "rename",
+        "---", "link-local",
+        "---", "stop-sharing"
+      ]) &&
+      sharedOwnerInfo.allHaveSvg &&
+      !sharedOwnerInfo.hasSelectAll;
+
+    spParity.openFolderActionMenu(pSharedMember.id, pAnchor);
+    const sharedMemberInfo = inspectMenu(pMenuEl);
+    const sharedMemberActions = sharedMemberInfo.topSequence.map(x => (typeof x === "string" ? x : "SUBMENU"));
+    const sharedMemberMenuOk =
+      sharedMemberActions[0] === "new-note" &&
+      sharedMemberActions[1] === "import-md" &&
+      sharedMemberActions[sharedMemberActions.length - 1] === "leave-space" &&
+      sharedMemberActions[sharedMemberActions.length - 2] === "---" &&
+      sharedMemberActions.includes("sort-by-toggle") &&
+      !sharedMemberActions.includes("stop-sharing") &&
+      !sharedMemberActions.includes("delete") &&
+      sharedMemberInfo.allHaveSvg &&
+      !sharedMemberInfo.hasSelectAll;
+
+    // 5. Note menu (openRowActionMenu) also has SVG icons on EVERY item (local + shared)
+    const pNoteMenuEl = parityVm.sb.document.getElementById("rowActionMenu");
+    parityVm.sb.openRowActionMenu(pNoteZ.id, pAnchor);
+    const localNoteMenuInfo = inspectMenu(pNoteMenuEl);
+    const pSharedNote = parityVm.sb.createNote(pSharedOwner.id, { title: "Shared Doc", content: "# Shared Doc\n", select: false });
+    parityVm.sb.openRowActionMenu(pSharedNote.id, pAnchor);
+    const sharedNoteMenuInfo = inspectMenu(pNoteMenuEl);
+    const noteMenusHaveAllIconsOk =
+      localNoteMenuInfo.allHaveSvg && !localNoteMenuInfo.hasSelectAll &&
+      sharedNoteMenuInfo.allHaveSvg && !sharedNoteMenuInfo.hasSelectAll;
+
+    // 6. EN/TR/DE Sort i18n parity with macOS
+    const parityI18n = vm.runInContext("APP_I18N", parityVm.sb);
+    const sortI18nOk =
+      parityI18n.en.sortBy === "Sort by" && parityI18n.en.sortDateModified === "Date modified" && parityI18n.en.sortName === "Name" &&
+      parityI18n.tr.sortBy === "Sırala" && parityI18n.tr.sortDateModified === "Değiştirme tarihi" && parityI18n.tr.sortName === "Ad" &&
+      parityI18n.de.sortBy === "Sortieren nach" && parityI18n.de.sortDateModified === "Änderungsdatum" && parityI18n.de.sortName === "Name";
+
+    // 7. Top-right .stage-share-btn and .stage-share-btn.shared CSS parity with .tahoe-circle-btn Liquid Glass
+    const cssSrc = fs.readFileSync(path.join(repoDir, "src", "styles.css"), "utf8");
+    const extractRule = (selRe) => {
+      const m = cssSrc.match(selRe);
+      return m ? m[1] : "";
+    };
+    const shareBaseCss = extractRule(/(?:^|\n)\s*\.stage-share-btn\s*\{([^}]*)\}/);
+    const shareSharedCss = extractRule(/(?:^|\n)\s*\.stage-share-btn\.shared\s*\{([^}]*)\}/);
+    const shareSharedHoverCss = extractRule(/(?:^|\n)\s*\.stage-share-btn\.shared:hover\s*\{([^}]*)\}/);
+    const syncDotCss = extractRule(/(?:^|\n)\s*\.stage-share-status-dot\[data-status="syncing"\]\s*\{([^}]*)\}/);
+    const offlineDotCss = extractRule(/(?:^|\n)\s*\.stage-share-status-dot\[data-status="offline"\]\s*\{([^}]*)\}/);
+    const submenuToggleCss = extractRule(/(?:^|\n)\s*\.row-menu-submenu-toggle\s*\{([^}]*)\}/);
+    const shareGlassCssOk =
+      shareBaseCss.includes("height: 36px;") &&
+      shareBaseCss.includes("box-sizing: border-box;") &&
+      shareBaseCss.includes("background: var(--glass-surface);") &&
+      shareBaseCss.includes("backdrop-filter: blur(20px) saturate(180%);") &&
+      shareBaseCss.includes("-webkit-backdrop-filter: blur(20px) saturate(180%);") &&
+      shareBaseCss.includes("border: 0.75px solid color-mix(in srgb, var(--glass-border-strong) 65%, transparent);") &&
+      shareBaseCss.includes("box-shadow: inset 0 0.5px 0.5px 0 var(--glass-border-specular), 0 1px 4px rgba(0, 0, 0, 0.06);") &&
+      shareSharedCss.includes("background: var(--accent-surface);") &&
+      shareSharedCss.includes("border-color: var(--accent-border);") &&
+      shareSharedCss.includes("color: var(--accent-text);") &&
+      shareSharedCss.includes("backdrop-filter: blur(20px) saturate(180%);") &&
+      !shareSharedCss.includes("--accent-prominent") &&
+      shareSharedHoverCss.includes("color-mix(in srgb, var(--accent) 22%, var(--glass-surface-raised))") &&
+      syncDotCss.includes("var(--accent-text)") &&
+      !syncDotCss.includes("#ffffff") &&
+      offlineDotCss.includes("var(--text-tertiary)") &&
+      submenuToggleCss.includes("justify-content: flex-start;");
+
+    test("macOS Parity: Single ⋯ hover button on project rows, SVG icons on all menu items, top New Note + Import .md, Sort by submenu & Liquid Glass Share pill",
+      folderRowOnlyEllipsisOk && localOrderOk && sortSubmenuAndLogicOk && importMdDirectTargetOk && localWorksWhenSpacesDisabledOk && sharedOwnerMenuOk && sharedMemberMenuOk && noteMenusHaveAllIconsOk && sortI18nOk && shareGlassCssOk,
+      `row=${folderRowOnlyEllipsisOk}, localOrder=${localOrderOk}, sort=${sortSubmenuAndLogicOk}, importMd=${importMdDirectTargetOk}, disabledLocal=${localWorksWhenSpacesDisabledOk}, sharedOwner=${sharedOwnerMenuOk}, sharedMember=${sharedMemberMenuOk}, noteMenus=${noteMenusHaveAllIconsOk}, i18n=${sortI18nOk}, glassCss=${shareGlassCssOk}`
+    );
+
+    // Suite 26.20: Verifier Fixes + Create PDF + Tree Note Hover ⋯ + Instant Folder Toggle + Footer Settings Gear + Sign-In Before Share
+    const sepCss = extractRule(/(?:^|\n)[ \t]{4}\.row-menu \.menu-separator\s*\{([^}]*)\}/);
+    const footerCss = extractRule(/(?:^|\n)[ \t]{4}\.sidebar-account-footer\s*\{([^}]*)\}/);
+    const footerGearCss = extractRule(/(?:^|\n)[ \t]{4}\.sidebar-footer-settings-btn\s*\{([^}]*)\}/);
+    const bodyHtmlSrc = fs.readFileSync(path.join(repoDir, "src", "body.html"), "utf8");
+
+    // 1. Menu separator CSS exists & visible (height: 1px)
+    const menuSeparatorCssOk =
+      sepCss.includes("height: 1px;") &&
+      sepCss.includes("background: var(--glass-border-strong);");
+
+    // 2. #stageShareStatusDot & #stageShareBtnCaret survive applyAppLanguage() (data-i18n moved to #stageShareBtnLabel)
+    const shareI18nHtmlOk =
+      /<button[^>]*id="stageShareBtn"(?![^>]*data-i18n=)[^>]*>/.test(bodyHtmlSrc) &&
+      /<span[^>]*id="stageShareBtnLabel"[^>]*data-i18n="share"[^>]*>/.test(bodyHtmlSrc);
+    const shareDotSurvivesI18nOk = (() => {
+      const btn = parityVm.sb.document.getElementById("stageShareBtn");
+      const dot = parityVm.sb.document.getElementById("stageShareStatusDot");
+      const lbl = parityVm.sb.document.getElementById("stageShareBtnLabel");
+      const caret = parityVm.sb.document.getElementById("stageShareBtnCaret");
+      lbl.setAttribute("data-i18n", "share");
+      btn.children = [dot, lbl, caret];
+      const origQsa = parityVm.sb.document.querySelectorAll;
+      parityVm.sb.document.querySelectorAll = (sel) => (sel === "[data-i18n]" ? [lbl] : origQsa(sel));
+      parityVm.sb.setAppLanguage("tr", false);
+      parityVm.sb.setAppLanguage("en", false);
+      parityVm.sb.document.querySelectorAll = origQsa;
+      // Select shared note and sync chrome -> dot & caret remain visible
+      vm.runInContext(`workspaceState.activeFolderId = ${JSON.stringify(pSharedOwner.id)}; workspaceState.activeNoteId = ${JSON.stringify(pSharedNote.id)}; syncSharedSpacesChrome();`, parityVm.sb);
+      return (
+        btn.children.includes(dot) &&
+        btn.children.includes(caret) &&
+        dot.hidden === false &&
+        caret.hidden === false &&
+        lbl.textContent === "Share"
+      );
+    })();
+
+    // 3. openNewFolderPlusMenu & openSidebarAccountMenu have SVG icons on 100% of items
+    spParity.openNewFolderPlusMenu(pAnchor);
+    const plusMenuIconInfo = inspectMenu(pMenuEl);
+    const plusMenuAllIconsOk = plusMenuIconInfo.allButtons.length === 3 && plusMenuIconInfo.allHaveSvg;
+
+    await spParity.deviceFlowAuth.saveSession("gho_parity_acct", { login: "akif", name: "Akif", avatarUrl: "" });
+    spParity.openSidebarAccountMenu(pAnchor);
+    const acctMenuIconInfo = inspectMenu(pMenuEl);
+    const acctMenuAllIconsOk = acctMenuIconInfo.allButtons.length === 2 && acctMenuIconInfo.allHaveSvg;
+
+    // 4. Create PDF top-level item in BOTH local and shared openRowActionMenu + EN/TR/DE localization + invokes printNotePdfById
+    const createPdfI18nOk =
+      parityI18n.en.createPdf === "Create PDF" &&
+      parityI18n.tr.createPdf === "PDF Oluştur" &&
+      parityI18n.de.createPdf === "PDF erstellen";
+    parityVm.sb.openRowActionMenu(pNoteZ.id, pAnchor);
+    const localNoteTopActs = inspectMenu(pNoteMenuEl).topSequence;
+    const localCreatePdfBtn = inspectMenu(pNoteMenuEl).allButtons.find(b => b.getAttribute("data-action") === "create-pdf");
+    parityVm.sb.openRowActionMenu(pSharedNote.id, pAnchor);
+    const sharedNoteTopActs = inspectMenu(pNoteMenuEl).topSequence;
+    const sharedCreatePdfBtn = inspectMenu(pNoteMenuEl).allButtons.find(b => b.getAttribute("data-action") === "create-pdf");
+    let printedNoteId = null;
+    vm.runInContext(`printNotePdfById = async (nid) => { window.__lastPrintedPdfNoteId = nid; };`, parityVm.sb);
+    parityVm.sb.openRowActionMenu(pNoteZ.id, pAnchor);
+    inspectMenu(pNoteMenuEl).allButtons.find(b => b.getAttribute("data-action") === "create-pdf").click();
+    printedNoteId = parityVm.sb.window.__lastPrintedPdfNoteId;
+    const createPdfMenuOk =
+      createPdfI18nOk &&
+      localNoteTopActs.includes("create-pdf") &&
+      sharedNoteTopActs.includes("create-pdf") &&
+      Boolean(localCreatePdfBtn && localCreatePdfBtn.innerHTML.includes("<svg") && localCreatePdfBtn.innerHTML.includes("Create PDF")) &&
+      Boolean(sharedCreatePdfBtn && sharedCreatePdfBtn.innerHTML.includes("<svg") && sharedCreatePdfBtn.innerHTML.includes("Create PDF")) &&
+      printedNoteId === pNoteZ.id;
+
+    // 5. tree-note-row has non-nested div wrapper + hover ⋯ button (data-action="note-menu"), and BOTH ⋯ and right-click open openRowActionMenu
+    const folderListEl = parityVm.sb.document.getElementById("folderList");
+    parityVm.sb.renderLibrarySidebar();
+    const allFolderTreeNodes = collectNodes(folderListEl);
+    const treeNoteRowEl = allFolderTreeNodes.find(el =>
+      typeof el.className === "string" && el.className.split(/\s+/).includes("tree-note-row") && el.getAttribute("data-note-id") === pNoteZ.id
+    );
+    const treeNoteMoreBtn = treeNoteRowEl
+      ? collectNodes(treeNoteRowEl).find(el => el._tag === "button" && el.getAttribute("data-action") === "note-menu")
+      : null;
+    const treeNoteNonNestedOk = Boolean(
+      treeNoteRowEl &&
+      treeNoteRowEl._tag === "div" &&
+      treeNoteRowEl.tabIndex === 0 &&
+      treeNoteMoreBtn &&
+      treeNoteMoreBtn.textContent === "⋯"
+    );
+    parityVm.sb.closeRowActionMenu();
+    if (treeNoteMoreBtn) treeNoteMoreBtn.click();
+    const treeNoteEllipsisOpensOk =
+      pNoteMenuEl.hidden === false &&
+      inspectMenu(pNoteMenuEl).topSequence.includes("create-pdf");
+    parityVm.sb.closeRowActionMenu();
+    if (treeNoteRowEl && treeNoteRowEl._listeners && treeNoteRowEl._listeners.contextmenu) {
+      treeNoteRowEl._listeners.contextmenu.forEach(fn => fn({ preventDefault() {}, stopPropagation() {}, target: treeNoteRowEl }));
+    }
+    const treeNoteRightClickOpensOk =
+      pNoteMenuEl.hidden === false &&
+      inspectMenu(pNoteMenuEl).topSequence.includes("create-pdf");
+
+    // 6. Instant 0ms folder expand/collapse (clicking active folder toggles synchronously without selectFolder lag)
+    vm.runInContext(`
+      workspaceState.ui.sidebarView = "folder";
+      workspaceState.activeFolderId = ${JSON.stringify(pFolderLocal.id)};
+      workspaceState.activeNoteId = ${JSON.stringify(pNoteZ.id)};
+      collapsedProjectIds.delete(${JSON.stringify(pFolderLocal.id)});
+      window.__selectFolderCalls = 0;
+      const __origSelectFolder = selectFolder;
+      selectFolder = async (...a) => { window.__selectFolderCalls++; return __origSelectFolder(...a); };
+    `, parityVm.sb);
+    const activeFolderRow = parityVm.sb.createFolderRowElement(pFolderLocal.id);
+    activeFolderRow.click();
+    const collapsedSyncOk = vm.runInContext(`collapsedProjectIds.has(${JSON.stringify(pFolderLocal.id)})`, parityVm.sb) === true;
+    const noSelectLagOnCollapseOk = parityVm.sb.window.__selectFolderCalls === 0;
+    activeFolderRow.click();
+    const expandedSyncOk = vm.runInContext(`!collapsedProjectIds.has(${JSON.stringify(pFolderLocal.id)})`, parityVm.sb) === true;
+    const instantFolderToggleOk = collapsedSyncOk && noSelectLagOnCollapseOk && expandedSyncOk;
+
+    // 7. Bottom #sidebarAccountFooter has Settings gear (#sidebarSettingsBtn) at far right while preserving #settingsBtn
+    const footerSettingsOk =
+      bodyHtmlSrc.includes('id="sidebarSettingsBtn"') &&
+      bodyHtmlSrc.includes('onclick="openSettingsModal()"') &&
+      bodyHtmlSrc.includes('id="settingsBtn"') &&
+      footerCss.includes("display: flex;") &&
+      footerGearCss.includes("margin-left: auto;");
+
+    // 8. Signed-out Share gate: clicking Share while signed out opens #githubAuthBackdrop directly (NOT #shareSpaceBackdrop), then auto-opens #shareSpaceBackdrop after sign-in!
+    const authGateVm = bootSpacesSandbox({
+      testConfig: { enabled: true, clientId: "Ov23li6YBCBkquBUgdR1", apiBaseUrl: "http://127.0.0.1:9999", relayUrl: "", authSuccessDelayMs: 0 },
+      fetchFn: async (url) => {
+        if (String(url).endsWith("/user")) {
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            text: async () => JSON.stringify({ login: "akif", name: "Akif", avatar_url: "" }),
+            json: async () => ({ login: "akif", name: "Akif", avatar_url: "" })
+          };
+        }
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => "[]", json: async () => [] };
+      }
+    });
+    for (let i = 0; i < 60 && !authGateVm.sb.window.__clarityPadReady; i++) await new Promise(r => setTimeout(r, 5));
+    const spAuthGate = authGateVm.sb.window.__claritySpaces;
+    const gateFolder = authGateVm.sb.createFolder("Gate Project", { select: true });
+    authGateVm.sb.createNote(gateFolder.id, { title: "Gate Note", content: "# Gate Note\n", select: true });
+    const authBackdrop = authGateVm.sb.document.getElementById("githubAuthBackdrop");
+    const shareBackdrop = authGateVm.sb.document.getElementById("shareSpaceBackdrop");
+    spAuthGate.openShareDialogForActiveNote();
+    const signedOutOpensAuthOnlyOk =
+      authBackdrop.classList.contains("open") &&
+      !shareBackdrop.classList.contains("open");
+    authGateVm.sb.document.getElementById("githubGuidedCodeInput").value = "gho_signed_in_token";
+    await spAuthGate.submitGithubGuidedSignIn();
+    const afterSignInAutoOpensShareOk =
+      !authBackdrop.classList.contains("open") &&
+      shareBackdrop.classList.contains("open") &&
+      spAuthGate.runtime.shareDialogFolderId === gateFolder.id;
+
+    test("Web Polish & Parity: Visible menu dividers, Share dot/caret i18n preservation, + / Account menu icons, Create PDF, tree-note hover ⋯, instant folder toggle, footer Settings gear & sign-in-before-share gate",
+      menuSeparatorCssOk && shareI18nHtmlOk && shareDotSurvivesI18nOk && plusMenuAllIconsOk && acctMenuAllIconsOk && createPdfMenuOk && treeNoteNonNestedOk && treeNoteEllipsisOpensOk && treeNoteRightClickOpensOk && instantFolderToggleOk && footerSettingsOk && signedOutOpensAuthOnlyOk && afterSignInAutoOpensShareOk,
+      `sepCss=${menuSeparatorCssOk}, shareHtml=${shareI18nHtmlOk}, dotSurvives=${shareDotSurvivesI18nOk}, plusIcons=${plusMenuAllIconsOk}, acctIcons=${acctMenuAllIconsOk}, createPdf=${createPdfMenuOk}, treeRow=${treeNoteNonNestedOk}, treeEllipsis=${treeNoteEllipsisOpensOk}, treeCtx=${treeNoteRightClickOpensOk}, instantToggle=${instantFolderToggleOk}, footerGear=${footerSettingsOk}, authFirst=${signedOutOpensAuthOnlyOk}, autoShare=${afterSignInAutoOpensShareOk}`
+    );
+
     console.log(`\n======================================================`);
     console.log(`TEST SUMMARY: TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
     console.log(`======================================================\n`);

@@ -256,6 +256,9 @@
 		C1A7000001000009 /* ClarityGlassTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000009 /* ClarityGlassTheme.swift */; };
 		C1A700000100000A /* WorkspaceEmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A700000000000A /* WorkspaceEmptyStateView.swift */; };
 		C1A700000100000B /* LibraryFoldersColumnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A700000000000B /* LibraryFoldersColumnView.swift */; };
+		C1A7000001000025 /* SidebarContextMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000025 /* SidebarContextMenu.swift */; };
+		C1A7000002000025 /* SidebarContextMenu.swift in Sources (Tests) */ = {isa = PBXBuildFile; fileRef = C1A7000000000025 /* SidebarContextMenu.swift */; };
+		C1A7000002000026 /* SidebarContextMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A7000000000026 /* SidebarContextMenuTests.swift */; };
 		C1A700000100000C /* MoveNotePopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A700000000000C /* MoveNotePopoverView.swift */; };
 		C1A700000100000D /* LibraryNotesColumnView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A700000000000D /* LibraryNotesColumnView.swift */; };
 		C1A700000100000E /* CommandPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A700000000000E /* CommandPaletteView.swift */; };
@@ -526,6 +529,8 @@
 		C1A7000000000022 /* ProjectRootStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectRootStoreTests.swift; sourceTree = "<group>"; };
 		C1A7000000000023 /* FinderWritePathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderWritePathTests.swift; sourceTree = "<group>"; };
 		C1A7000000000024 /* FinderMigrationAndMultiSelectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderMigrationAndMultiSelectTests.swift; sourceTree = "<group>"; };
+		C1A7000000000025 /* SidebarContextMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarContextMenu.swift; sourceTree = "<group>"; };
+		C1A7000000000026 /* SidebarContextMenuTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarContextMenuTests.swift; sourceTree = "<group>"; };
 		E1A7000000000001 /* PreviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewViewController.swift; sourceTree = "<group>"; };
 		E1A7000000000002 /* QuickLookMarkdownHTML.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookMarkdownHTML.swift; sourceTree = "<group>"; };
 		E1A7000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -606,6 +611,7 @@
 				C1A7000000000022 /* ProjectRootStoreTests.swift */,
 				C1A7000000000023 /* FinderWritePathTests.swift */,
 				C1A7000000000024 /* FinderMigrationAndMultiSelectTests.swift */,
+				C1A7000000000026 /* SidebarContextMenuTests.swift */,
 				C1A7000000000016 /* ClarityPadUIFlowTests.swift */,
 				C1A7000000000013 /* ClarityLocalizationTests.swift */,
 				C1A7000000000008 /* MarkdownPreprocessorTests.swift */,
@@ -802,6 +808,7 @@
 				C1A700000000000D /* LibraryNotesColumnView.swift */,
 				C1A700000000000C /* MoveNotePopoverView.swift */,
 				C1A700000000000B /* LibraryFoldersColumnView.swift */,
+				C1A7000000000025 /* SidebarContextMenu.swift */,
 				C1A700000000000A /* WorkspaceEmptyStateView.swift */,
 				C1A7000000000006 /* ThinkCardView.swift */,
 				A1B2C3D4000001B1 /* TableTextView.swift */,
@@ -1046,6 +1053,7 @@
 				C1A700000100000D /* LibraryNotesColumnView.swift in Sources */,
 				C1A700000100000C /* MoveNotePopoverView.swift in Sources */,
 				C1A700000100000B /* LibraryFoldersColumnView.swift in Sources */,
+				C1A7000001000025 /* SidebarContextMenu.swift in Sources */,
 				C1A700000100000A /* WorkspaceEmptyStateView.swift in Sources */,
 				C1A7000001000009 /* ClarityGlassTheme.swift in Sources */,
 				C1A7000001000006 /* ThinkCardView.swift in Sources */,
@@ -1186,6 +1194,8 @@
 				C1A7000002000022 /* ProjectRootStoreTests.swift in Sources */,
 				C1A7000002000023 /* FinderWritePathTests.swift in Sources */,
 				C1A7000002000024 /* FinderMigrationAndMultiSelectTests.swift in Sources */,
+				C1A7000002000025 /* SidebarContextMenu.swift in Sources (Tests) */,
+				C1A7000002000026 /* SidebarContextMenuTests.swift in Sources */,
 				C1A7000002000017 /* ProjectFileSystem.swift in Sources (Tests) */,
 				C1A7000002000018 /* SelfWriteLedger.swift in Sources (Tests) */,
 				C1A7000002000020 /* ProjectRootStore.swift in Sources (Tests) */,

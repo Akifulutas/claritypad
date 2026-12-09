@@ -396,38 +396,46 @@ final class FinderWritePathTests: XCTestCase {
             contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"),
             encoding: .utf8
         )
+        let menuEngineSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("SidebarContextMenu.swift"),
+            encoding: .utf8
+        )
 
-        // Verify BOTH linked-project menu branches never offer Delete Folder, New Folder, or Move to Trash,
-        // and always wire New Note / Copy Path / Show in Finder / Remove from Sidebar + note hover ⋯ actions.
-        let menuFn = try XCTUnwrap(foldersViewSource.range(of: "private var folderMenuButtons: some View"))
-        let linkedCtxStart = try XCTUnwrap(foldersViewSource.range(of: "if folder.isLinkedFinderProject {", range: menuFn.upperBound..<foldersViewSource.endIndex))
-        let linkedCtxEnd = try XCTUnwrap(foldersViewSource.range(of: "\n            } else {", range: linkedCtxStart.upperBound..<foldersViewSource.endIndex))
-        let linkedCtxBlock = String(foldersViewSource[linkedCtxStart.upperBound..<linkedCtxEnd.lowerBound])
-        XCTAssertFalse(linkedCtxBlock.contains("l10n[.deleteFolder]"), "Linked Finder project context menu must NEVER expose Delete Folder")
-        XCTAssertFalse(linkedCtxBlock.contains("l10n[.newSubfolder]"), "Linked Finder project context menu must NEVER expose New Folder")
-        XCTAssertFalse(linkedCtxBlock.contains("l10n[.moveToTrash]"), "Linked Finder project context menu must NEVER expose Move to Trash")
-        XCTAssertTrue(linkedCtxBlock.contains("l10n[.removeFromSidebar]"))
-        XCTAssertTrue(linkedCtxBlock.contains("l10n[.newNote]"))
-        XCTAssertTrue(linkedCtxBlock.contains("l10n[.copyFolderPath]"))
-        XCTAssertTrue(linkedCtxBlock.contains("l10n[.showInFinder]"))
+        // Verify unified AppKit menu engine powers BOTH right-click AND `⋯` on FolderRowView, LinkedSubfolderRowView, and TreeNoteRowView
+        // with zero divergent popovers or SwiftUI .contextMenu calls, and zero standalone compose hover buttons.
+        XCTAssertFalse(foldersViewSource.contains(".contextMenu {"))
+        XCTAssertFalse(foldersViewSource.contains("folderActionsPopoverContent"))
+        XCTAssertFalse(foldersViewSource.contains("noteActionsPopoverContent"))
+        XCTAssertFalse(foldersViewSource.contains("subfolderActionsPopoverContent"))
+        XCTAssertFalse(foldersViewSource.contains("l10n[.selectAllInProject]"))
+        XCTAssertFalse(foldersViewSource.contains("Image(systemName: \"square.and.pencil\")"))
+        XCTAssertTrue(foldersViewSource.contains("SidebarMenuFactory.projectMenuItems("))
+        XCTAssertTrue(foldersViewSource.contains("SidebarMenuFactory.subfolderMenuItems("))
+        XCTAssertTrue(foldersViewSource.contains("SidebarMenuFactory.treeNoteMenuItems("))
+        XCTAssertTrue(foldersViewSource.contains("SidebarEllipsisMenuButton("))
+        XCTAssertTrue(foldersViewSource.contains(".sidebarContextMenu("))
 
-        let popoverFn = try XCTUnwrap(foldersViewSource.range(of: "private var folderActionsPopoverContent: some View"))
-        let linkedPopStart = try XCTUnwrap(foldersViewSource.range(of: "if folder.isLinkedFinderProject {", range: popoverFn.upperBound..<foldersViewSource.endIndex))
-        let linkedPopEnd = try XCTUnwrap(foldersViewSource.range(of: "\n                } else {", range: linkedPopStart.upperBound..<foldersViewSource.endIndex))
-        let linkedPopBlock = String(foldersViewSource[linkedPopStart.upperBound..<linkedPopEnd.lowerBound])
-        XCTAssertFalse(linkedPopBlock.contains("l10n[.deleteFolder]"), "Linked Finder project popover menu must NEVER expose Delete Folder")
-        XCTAssertFalse(linkedPopBlock.contains("l10n[.newSubfolder]"), "Linked Finder project popover menu must NEVER expose New Folder")
-        XCTAssertFalse(linkedPopBlock.contains("l10n[.moveToTrash]"), "Linked Finder project popover menu must NEVER expose Move to Trash")
-        XCTAssertTrue(linkedPopBlock.contains("l10n[.removeFromSidebar]"))
-        XCTAssertTrue(linkedPopBlock.contains("l10n[.newNote]"))
-        XCTAssertTrue(linkedPopBlock.contains("l10n[.copyFolderPath]"))
-        XCTAssertTrue(linkedPopBlock.contains("l10n[.showInFinder]"))
+        // Verify linked-project menu branch in SidebarContextMenu.swift never exposes Delete Folder, New Folder, Move to Trash, or Select All Notes,
+        // and exposes New Note / Import .md / Sort by / Copy Path / Show in Finder / Remove from Sidebar.
+        let projectFn = try XCTUnwrap(menuEngineSource.range(of: "static func projectMenuItems("))
+        let linkedStart = try XCTUnwrap(menuEngineSource.range(of: "} else if folder.isLinkedFinderProject {", range: projectFn.upperBound..<menuEngineSource.endIndex))
+        let linkedEnd = try XCTUnwrap(menuEngineSource.range(of: "\n        } else {", range: linkedStart.upperBound..<menuEngineSource.endIndex))
+        let linkedBlock = String(menuEngineSource[linkedStart.upperBound..<linkedEnd.lowerBound])
+        XCTAssertFalse(linkedBlock.contains("l10n[.deleteFolder]"), "Linked Finder project menu must NEVER expose Delete Folder")
+        XCTAssertFalse(linkedBlock.contains("l10n[.newSubfolder]"), "Linked Finder project menu must NEVER expose New Folder")
+        XCTAssertFalse(linkedBlock.contains("l10n[.moveToTrash]"), "Linked Finder project menu must NEVER expose Move to Trash")
+        XCTAssertFalse(linkedBlock.contains("l10n[.selectAllInProject]"), "Linked Finder project menu must NEVER expose Select All Notes")
+        XCTAssertTrue(linkedBlock.contains("l10n[.newNote]"))
+        XCTAssertTrue(linkedBlock.contains("l10n[.importMd]"))
+        XCTAssertTrue(linkedBlock.contains("sortBySubmenu("))
+        XCTAssertTrue(linkedBlock.contains("l10n[.copyFolderPath]"))
+        XCTAssertTrue(linkedBlock.contains("l10n[.showInFinder]"))
+        XCTAssertTrue(linkedBlock.contains("l10n[.removeFromSidebar]"))
 
-        // Verify TreeNoteRowView exposes hover `⋯` popover, direct Copy Content / Copy Path, and Unlink (no Send a Copy).
-        let treeNoteFn = try XCTUnwrap(foldersViewSource.range(of: "private struct TreeNoteRowView: View"))
-        let treeNoteBlock = String(foldersViewSource[treeNoteFn.lowerBound..<menuFn.lowerBound])
-        XCTAssertTrue(treeNoteBlock.contains("noteActionsPopoverContent"))
-        XCTAssertTrue(treeNoteBlock.contains("tree-note-more-"))
+        // Verify TreeNoteRowView & SidebarMenuFactory.treeNoteMenuItems expose `⋯` AppKit menu, direct Copy Content / Copy Path, and Unlink (no Send a Copy).
+        let treeNoteFn = try XCTUnwrap(menuEngineSource.range(of: "static func treeNoteMenuItems("))
+        let treeNoteBlock = String(menuEngineSource[treeNoteFn.lowerBound..<menuEngineSource.endIndex])
+        XCTAssertTrue(foldersViewSource.contains("tree-note-more-"))
         XCTAssertTrue(treeNoteBlock.contains("l10n[.copyForAI]"))
         XCTAssertTrue(treeNoteBlock.contains("l10n[.copyFolderPath]"))
         XCTAssertTrue(treeNoteBlock.contains("l10n[.unlinkNote]"))
@@ -436,5 +444,147 @@ final class FinderWritePathTests: XCTestCase {
         XCTAssertTrue(foldersViewSource.contains("LinkedSubfolderRowView"))
         XCTAssertTrue(foldersViewSource.contains("onMoveNoteToSubfolder"))
         XCTAssertTrue(foldersViewSource.contains("isInLinkedFinderProject"))
+    }
+
+    // MARK: - F2.7 Unlink Subfolders & Nested Notes Safely (Finder-First Unlink-Only)
+
+    @MainActor
+    func testUnlinkSubfolderLeavesDiskUntouchedRespectsPathBoundarySurvivesRescanAndRestoresViaUndoAndRelink() async throws {
+        let workspaceRoot = try makeScratchDir(prefix: "F27-Work")
+        let projectDir = try makeScratchDir(prefix: "F27-Proj")
+
+        let docAlpha = projectDir.appendingPathComponent("doc/alpha.md")
+        let docNestedBeta = projectDir.appendingPathComponent("doc/nested/beta.md")
+        let docsGamma = projectDir.appendingPathComponent("docs/gamma.md")
+        let rootNote = projectDir.appendingPathComponent("root.md")
+
+        try writeUTF8("# Alpha\nInside doc.", to: docAlpha)
+        try writeUTF8("# Beta\nInside doc/nested.", to: docNestedBeta)
+        try writeUTF8("# Gamma\nInside sibling docs.", to: docsGamma)
+        try writeUTF8("# Root\nTop level.", to: rootNote)
+
+        let alphaBytes = try Data(contentsOf: docAlpha)
+        let betaBytes = try Data(contentsOf: docNestedBeta)
+        let gammaBytes = try Data(contentsOf: docsGamma)
+
+        let store = LibraryStore(rootURL: workspaceRoot)
+        let folder = store.openLinkedProject(at: projectDir)
+        _ = await store.rescanLinkedProjectNow(folder.id)
+
+        // Verify initial scan discovered all subdirectories and notes.
+        let initialSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertTrue(initialSubdirs.contains("doc"))
+        XCTAssertTrue(initialSubdirs.contains("doc/nested"))
+        XCTAssertTrue(initialSubdirs.contains("docs"))
+        XCTAssertEqual(store.index.notes.filter { $0.folderId == folder.id }.count, 4)
+
+        // Make a note inside `doc` active so we verify active-note fallback on unlink.
+        let alphaNote = try XCTUnwrap(store.index.notes.first(where: { $0.folderId == folder.id && $0.relativePath == "doc/alpha.md" }))
+        store.selectNote(alphaNote.id)
+        XCTAssertEqual(store.index.activeNoteId, alphaNote.id)
+
+        // 1. Unlink subfolder "doc": hides "doc", "doc/nested", and their notes; keeps sibling "docs" untouched.
+        XCTAssertTrue(store.unlinkSubfolder(inFolderId: folder.id, subfolderRelativePath: "doc"))
+
+        // Disk MUST be 100% untouched.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docAlpha.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docNestedBeta.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docsGamma.path))
+        XCTAssertEqual(try Data(contentsOf: docAlpha), alphaBytes)
+        XCTAssertEqual(try Data(contentsOf: docNestedBeta), betaBytes)
+        XCTAssertEqual(try Data(contentsOf: docsGamma), gammaBytes)
+
+        let afterUnlinkFolder = try XCTUnwrap(store.index.folders.first(where: { $0.id == folder.id }))
+        XCTAssertEqual(afterUnlinkFolder.unlinkedSubfolderRelativePaths, ["doc"])
+        XCTAssertTrue(afterUnlinkFolder.hasUnlinkedItems)
+
+        let afterUnlinkSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertFalse(afterUnlinkSubdirs.contains("doc"))
+        XCTAssertFalse(afterUnlinkSubdirs.contains("doc/nested"))
+        XCTAssertTrue(afterUnlinkSubdirs.contains("docs"), "Unlinking 'doc' must NOT hide sibling prefix 'docs'")
+
+        let afterUnlinkRelPaths = Set(store.index.notes.filter { $0.folderId == folder.id }.map(\.relativePath))
+        XCTAssertEqual(afterUnlinkRelPaths, Set(["docs/gamma.md", "root.md"]))
+        XCTAssertNotEqual(store.index.activeNoteId, alphaNote.id)
+
+        // 2. Rescan must keep "doc" & descendants hidden and preserve sibling "docs".
+        _ = await store.rescanLinkedProjectNow(folder.id)
+        let afterRescanSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertFalse(afterRescanSubdirs.contains("doc"))
+        XCTAssertFalse(afterRescanSubdirs.contains("doc/nested"))
+        XCTAssertTrue(afterRescanSubdirs.contains("docs"))
+        XCTAssertEqual(
+            Set(store.index.notes.filter { $0.folderId == folder.id }.map(\.relativePath)),
+            Set(["docs/gamma.md", "root.md"])
+        )
+
+        // 3. Undo immediately restores "doc", "doc/nested", and their notes without touching disk.
+        XCTAssertNotNil(store.activeUndo)
+        XCTAssertTrue(store.undoLastDestructiveAction())
+        let afterUndoFolder = try XCTUnwrap(store.index.folders.first(where: { $0.id == folder.id }))
+        XCTAssertTrue(afterUndoFolder.unlinkedSubfolderRelativePaths.isEmpty)
+        XCTAssertFalse(afterUndoFolder.hasUnlinkedItems)
+        let afterUndoSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertTrue(afterUndoSubdirs.contains("doc"))
+        XCTAssertTrue(afterUndoSubdirs.contains("doc/nested"))
+        XCTAssertTrue(afterUndoSubdirs.contains("docs"))
+        XCTAssertEqual(
+            Set(store.index.notes.filter { $0.folderId == folder.id }.map(\.relativePath)),
+            Set(["doc/alpha.md", "doc/nested/beta.md", "docs/gamma.md", "root.md"])
+        )
+
+        // 4. After Undo expires, `relinkAllNotes` clears unlinked subfolders and rescans them back.
+        store.dismissUndo()
+        XCTAssertTrue(store.unlinkSubfolder(inFolderId: folder.id, subfolderRelativePath: "doc"))
+        XCTAssertTrue(store.relinkAllNotes(inFolderId: folder.id))
+        _ = await store.rescanLinkedProjectNow(folder.id)
+        let afterRelinkSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertTrue(afterRelinkSubdirs.contains("doc"))
+        XCTAssertTrue(afterRelinkSubdirs.contains("doc/nested"))
+        XCTAssertEqual(
+            Set(store.index.notes.filter { $0.folderId == folder.id }.map(\.relativePath)),
+            Set(["doc/alpha.md", "doc/nested/beta.md", "docs/gamma.md", "root.md"])
+        )
+
+        // 5. Creating a note explicitly inside an unlinked subfolder clears ancestor suppression and re-shows it.
+        XCTAssertTrue(store.unlinkSubfolder(inFolderId: folder.id, subfolderRelativePath: "doc"))
+        let createdInside = try XCTUnwrap(
+            store.createLinkedNote(inFolderId: folder.id, subfolderRelativePath: "doc/nested", title: "Fresh", content: "# Fresh")
+        )
+        XCTAssertEqual(createdInside.relativePath, "doc/nested/Fresh.md")
+        let afterCreateFolder = try XCTUnwrap(store.index.folders.first(where: { $0.id == folder.id }))
+        XCTAssertTrue(afterCreateFolder.unlinkedSubfolderRelativePaths.isEmpty)
+        let afterCreateSubdirs = Set(store.linkedProjectSubdirectories[folder.id] ?? [])
+        XCTAssertTrue(afterCreateSubdirs.contains("doc"))
+        XCTAssertTrue(afterCreateSubdirs.contains("doc/nested"))
+
+        // 6. Unlinking a single nested note (`docs/gamma.md`) leaves disk untouched and survives rescan.
+        let gammaNote = try XCTUnwrap(store.index.notes.first(where: { $0.folderId == folder.id && $0.relativePath == "docs/gamma.md" }))
+        XCTAssertTrue(store.deleteNote(gammaNote.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docsGamma.path))
+        XCTAssertEqual(try Data(contentsOf: docsGamma), gammaBytes)
+        _ = await store.rescanLinkedProjectNow(folder.id)
+        XCTAssertFalse(store.index.notes.contains(where: { $0.folderId == folder.id && $0.relativePath == "docs/gamma.md" }))
+        XCTAssertTrue(store.index.folders.first(where: { $0.id == folder.id })?.hasUnlinkedItems == true)
+        XCTAssertTrue(store.relinkAllNotes(inFolderId: folder.id))
+        _ = await store.rescanLinkedProjectNow(folder.id)
+        XCTAssertTrue(store.index.notes.contains(where: { $0.folderId == folder.id && $0.relativePath == "docs/gamma.md" }))
+
+        // 7. Backward-compatible JSON decoding when `unlinkedSubfolderRelativePaths` is absent.
+        let legacyJSON = """
+        {
+          "id": "fld_legacy",
+          "name": "Legacy",
+          "directoryName": "Legacy",
+          "order": 0,
+          "createdAt": 1700000000000,
+          "updatedAt": 1700000000000
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decodedLegacy = try decoder.decode(LibraryFolder.self, from: Data(legacyJSON.utf8))
+        XCTAssertTrue(decodedLegacy.unlinkedSubfolderRelativePaths.isEmpty)
+        XCTAssertFalse(decodedLegacy.hasUnlinkedItems)
     }
 }

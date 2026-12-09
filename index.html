@@ -331,7 +331,8 @@
     }
 
     .sidebar-col-header .tahoe-circle-btn,
-    .stage-floating-header .tahoe-circle-btn {
+    .stage-floating-header .tahoe-circle-btn,
+    .stage-floating-header .stage-share-btn {
       position: relative;
       z-index: 2;
       pointer-events: auto;
@@ -1391,12 +1392,17 @@
       gap: 1px;
     }
 
+    .tree-note-item {
+      list-style: none;
+    }
+
     .tree-note-row {
       display: flex;
       align-items: center;
       gap: 6px;
       width: 100%;
-      padding: 6px 10px 6px 32px;
+      min-height: 30px;
+      padding: 4px 8px 4px 32px;
       border: 0;
       border-radius: 8px;
       background: transparent;
@@ -1406,10 +1412,12 @@
       font-family: inherit;
       text-align: left;
       cursor: pointer;
+      user-select: none;
       transition: background 0.12s ease, opacity 0.12s ease;
     }
 
-    .tree-note-row:hover {
+    .tree-note-row:hover,
+    .tree-note-row:focus-within {
       background: color-mix(in srgb, var(--text-primary) 6%, transparent);
       opacity: 1;
     }
@@ -1922,7 +1930,10 @@
 
     .sidebar-row:hover .row-action-btn,
     .sidebar-row:focus-within .row-action-btn,
-    .sidebar-row.active .row-action-btn {
+    .sidebar-row.active .row-action-btn,
+    .tree-note-row:hover .row-action-btn,
+    .tree-note-row:focus-within .row-action-btn,
+    .tree-note-row.active .row-action-btn {
       opacity: 1;
     }
 
@@ -1975,6 +1986,8 @@
     .row-menu button,
     .move-note-popover .popover-folder-btn {
       width: 100%;
+      display: flex;
+      align-items: center;
       justify-content: flex-start;
       gap: 8px;
       border: 0;
@@ -1986,6 +1999,28 @@
       font-size: 13px;
       text-align: left;
       min-width: 0;
+    }
+
+    .row-menu-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .row-menu-check {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      color: var(--accent-text);
+    }
+
+    .row-menu-check .ui-icon {
+      width: 13px;
+      height: 13px;
+      stroke-width: 2.25;
     }
 
     .row-menu button:hover,
@@ -2001,6 +2036,14 @@
 
     .row-menu-danger {
       color: var(--status-error-ink) !important;
+    }
+
+    .row-menu .menu-separator {
+      height: 1px;
+      margin: 4px 8px;
+      background: var(--glass-border-strong);
+      opacity: 0.7;
+      flex-shrink: 0;
     }
 
     .move-note-popover {
@@ -3118,9 +3161,13 @@
     @media(hover: none), (pointer: coarse), (max-width: 820px) {
       .sidebar-row .row-actions,
       .sidebar-row.note-item .row-actions,
-      .sidebar-row.folder-item .row-actions {
+      .sidebar-row.folder-item .row-actions,
+      .tree-note-row .row-actions {
         opacity: 1 !important;
         pointer-events: auto !important;
+      }
+      .tree-note-row .row-action-btn {
+        opacity: 1;
       }
     }
 
@@ -3195,6 +3242,7 @@
       .auth-primary-btn,
       .auth-disclosure-btn,
       .sidebar-row,
+      .tree-note-row,
       .row-menu button,
       .space-join-note-btn {
         min-height: 44px;
@@ -3202,7 +3250,9 @@
       .tahoe-circle-btn,
       #mobileStageMoreBtn,
       #stageSidebarToggleBtn,
-      .sidebar-row .row-action-btn {
+      .sidebar-row .row-action-btn,
+      .tree-note-row .row-action-btn,
+      .sidebar-footer-settings-btn {
         min-width: 44px;
         min-height: 44px;
       }
@@ -3529,8 +3579,14 @@
     .row-menu-submenu-toggle {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-start;
       width: 100%;
+    }
+    .row-menu-submenu-caret {
+      margin-left: auto;
+      flex-shrink: 0;
+      color: var(--text-tertiary);
+      padding-left: 8px;
     }
     .row-menu-submenu {
       display: flex;
@@ -3551,12 +3607,16 @@
     }
     .sidebar-account-footer {
       flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
       padding: 8px 10px;
-      border-top: 1px solid var(--glass-border-subtle);
+      border-top: 1px solid var(--glass-border-subtle, var(--glass-border));
       background: transparent;
     }
     .sidebar-account-signin-btn {
-      width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -3564,6 +3624,7 @@
       border: 0;
       border-radius: 10px;
       background: transparent;
+      box-shadow: none;
       color: var(--text-secondary);
       font-size: 12.5px;
       font-weight: 500;
@@ -3572,11 +3633,13 @@
       transition: background 0.14s ease, color 0.14s ease;
     }
     .sidebar-account-signin-btn:hover {
-      background: var(--glass-btn-hover);
+      background: var(--sidebar-hover-bg);
       color: var(--text-primary);
+      box-shadow: none;
     }
     .sidebar-account-chip {
-      width: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -3584,6 +3647,7 @@
       border: 0;
       border-radius: 10px;
       background: transparent;
+      box-shadow: none;
       color: var(--text-primary);
       font-size: 12.5px;
       font-weight: 500;
@@ -3592,7 +3656,34 @@
       transition: background 0.14s ease;
     }
     .sidebar-account-chip:hover {
-      background: var(--glass-btn-hover);
+      background: var(--sidebar-hover-bg);
+      box-shadow: none;
+    }
+    .sidebar-footer-settings-btn {
+      flex: 0 0 auto;
+      margin-left: auto;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      box-shadow: none;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .sidebar-footer-settings-btn:hover {
+      background: var(--sidebar-hover-bg);
+      color: var(--text-primary);
+      box-shadow: none;
+    }
+    .sidebar-footer-settings-btn .ui-icon {
+      width: 15px;
+      height: 15px;
     }
     .sidebar-account-avatar {
       width: 24px;
@@ -3817,36 +3908,46 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    /* Stage Share Button (§0.2, §4.1 #5) */
+    /* Stage Share Button (§0.2, §4.1 #5 — 1:1 Liquid Glass parity with .tahoe-circle-btn) */
     .stage-share-btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 5px;
       height: 36px;
+      box-sizing: border-box;
       padding: 0 14px;
       border-radius: 9999px;
       font-size: 12.5px;
       font-weight: 600;
+      line-height: 1;
       cursor: pointer;
-      border: 1px solid var(--glass-border);
       background: var(--glass-surface);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 0.75px solid color-mix(in srgb, var(--glass-border-strong) 65%, transparent);
       color: var(--text-primary);
-      backdrop-filter: blur(14px) saturate(160%);
-      -webkit-backdrop-filter: blur(14px) saturate(160%);
-      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+      box-shadow: inset 0 0.5px 0.5px 0 var(--glass-border-specular), 0 1px 4px rgba(0, 0, 0, 0.06);
+      transition: transform 0.14s var(--spring), background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
       flex-shrink: 0;
     }
     .stage-share-btn:hover {
-      background: var(--glass-surface-hover, var(--accent-surface));
+      background: var(--glass-surface-raised);
+      color: var(--text-primary);
+      border-color: var(--glass-border-strong);
     }
     .stage-share-btn.shared {
-      background: var(--accent-prominent);
-      border-color: var(--accent-prominent);
-      color: #ffffff;
+      background: var(--accent-surface);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      box-shadow: inset 0 0.5px 0.5px 0 var(--glass-border-specular), 0 1px 4px rgba(0, 0, 0, 0.06);
     }
     .stage-share-btn.shared:hover {
-      background: var(--accent-prominent-hover);
-      border-color: var(--accent-prominent-hover);
+      background: color-mix(in srgb, var(--accent) 22%, var(--glass-surface-raised));
+      border-color: var(--accent-border);
+      color: var(--accent-text);
     }
     /* Sidebar Pending Invitations (§4.2) */
     .shared-invitation-row {
@@ -4634,17 +4735,17 @@
       border-radius: 50%;
       display: inline-block;
       flex-shrink: 0;
-      background: #22c55e;
+      background: var(--status-success);
     }
     .stage-share-status-dot[data-status="syncing"] {
-      background: #ffffff;
-      opacity: 0.9;
+      background: var(--accent-text);
+      opacity: 0.95;
     }
     .stage-share-status-dot[data-status="offline"] {
-      background: rgba(255, 255, 255, 0.65);
+      background: var(--text-tertiary);
     }
     .stage-share-status-dot[data-status="attention"] {
-      background: #f59e0b;
+      background: var(--status-warning);
     }
     .shared-hub-popover {
       position: fixed;
@@ -4973,6 +5074,9 @@
             <span class="sidebar-account-handle" id="sidebarAccountHandle"></span>
             <span class="sidebar-account-more" aria-hidden="true">⋯</span>
           </button>
+          <button type="button" class="sidebar-footer-settings-btn" id="sidebarSettingsBtn" onclick="openSettingsModal()" data-tooltip="Settings (Cmd+,)" aria-label="Settings">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
         </div>
       </section>
 
@@ -5032,7 +5136,7 @@
           <button type="button" class="tahoe-circle-btn" id="outlineBtn" onclick="toggleOutline()" data-tooltip="Toggle Contents (Cmd+Shift+O)" aria-label="Toggle Contents" aria-pressed="false">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.5" cy="6" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.25" fill="currentColor" stroke="none"/><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/></svg>
           </button>
-          <button type="button" class="stage-share-btn" id="stageShareBtn" data-i18n="share" onclick="event.stopPropagation(); handleStageShareButtonClick()" hidden><span class="stage-share-status-dot" id="stageShareStatusDot" data-status="synced" aria-hidden="true" hidden></span><span id="stageShareBtnLabel">Share</span><span id="stageShareBtnCaret" aria-hidden="true" hidden>▾</span></button>
+          <button type="button" class="stage-share-btn" id="stageShareBtn" aria-label="Share" onclick="event.stopPropagation(); handleStageShareButtonClick()" hidden><span class="stage-share-status-dot" id="stageShareStatusDot" data-status="synced" aria-hidden="true" hidden></span><span id="stageShareBtnLabel" data-i18n="share">Share</span><span id="stageShareBtnCaret" aria-hidden="true" hidden>▾</span></button>
           <button type="button" class="backup-pill primary mobile-nav-only" id="mobileEditDoneBtn" data-i18n="doneBtn" onclick="setEditorLayout('reader', { persist: true, syncButtons: true })" hidden>Done</button>
           <button type="button" class="tahoe-circle-btn mobile-nav-only" id="mobileStageMoreBtn" aria-label="Note actions" aria-haspopup="menu" aria-expanded="false" onclick="event.stopPropagation(); toggleMobileStageMoreMenu()">⋯</button>
         </div>
@@ -7230,7 +7334,11 @@
         filterConflicts: "Conflicts",
         openInClarityPadMacApp: "Open in ClarityPad Mac app",
         imageTooLarge5Mb: "Image is too large (max 5 MB).",
-        updatedByAuthor: "Updated by @{login}"
+        updatedByAuthor: "Updated by @{login}",
+        sortBy: "Sort by",
+        sortDateModified: "Date modified",
+        sortName: "Name",
+        createPdf: "Create PDF"
       },
       tr: {
         allNotes: "Tüm Notlar",
@@ -7534,7 +7642,11 @@
         filterConflicts: "Çakışmalar",
         openInClarityPadMacApp: "ClarityPad Mac uygulamasında aç",
         imageTooLarge5Mb: "Görsel çok büyük (en fazla 5 MB).",
-        updatedByAuthor: "@{login} tarafından güncellendi"
+        updatedByAuthor: "@{login} tarafından güncellendi",
+        sortBy: "Sırala",
+        sortDateModified: "Değiştirme tarihi",
+        sortName: "Ad",
+        createPdf: "PDF Oluştur"
       },
       de: {
         allNotes: "Alle Notizen",
@@ -7838,7 +7950,11 @@
         filterConflicts: "Konflikte",
         openInClarityPadMacApp: "In ClarityPad-Mac-App öffnen",
         imageTooLarge5Mb: "Bild ist zu groß (max. 5 MB).",
-        updatedByAuthor: "Aktualisiert von @{login}"
+        updatedByAuthor: "Aktualisiert von @{login}",
+        sortBy: "Sortieren nach",
+        sortDateModified: "Änderungsdatum",
+        sortName: "Name",
+        createPdf: "PDF erstellen"
       }
     };
 
@@ -7874,6 +7990,10 @@
       }
       const emptyNoteTitle = document.querySelector("#preview .empty-state-title");
       if (emptyNoteTitle) emptyNoteTitle.textContent = t("emptyNote");
+      const sidebarSettingsEl = document.getElementById("sidebarSettingsBtn");
+      if (sidebarSettingsEl && typeof sidebarSettingsEl.setAttribute === "function") {
+        sidebarSettingsEl.setAttribute("aria-label", t("settingsTitle"));
+      }
     }
 
     function setAppLanguage(lang, persist = true) {
@@ -11004,6 +11124,7 @@
               };
             }
           }
+          const sortOrder = (f.sortOrder === "name" || f.sortOrder === "dateModified") ? f.sortOrder : undefined;
           return {
             id,
             name: (typeof f.name === "string" && f.name.trim()) ? f.name.trim() : "Untitled Folder",
@@ -11011,6 +11132,7 @@
             parentId: rawParentId,
             createdAt,
             updatedAt,
+            sortOrder,
             sharedSpace,
             _idx: idx
           };
@@ -11025,6 +11147,7 @@
             createdAt: f.createdAt,
             updatedAt: f.updatedAt
           };
+          if (f.sortOrder) out.sortOrder = f.sortOrder;
           if (f.sharedSpace) out.sharedSpace = f.sharedSpace;
           return out;
         });
@@ -13450,6 +13573,42 @@
       return true;
     }
 
+    function setFolderSortOrder(folderId, sortOrder) {
+      if (sortOrder !== "dateModified" && sortOrder !== "name") return false;
+      const folder = workspaceState && Array.isArray(workspaceState.folders)
+        ? workspaceState.folders.find(f => f.id === folderId)
+        : null;
+      if (!folder) return false;
+
+      folder.sortOrder = sortOrder;
+      folder.updatedAt = Date.now();
+
+      const group = workspaceState.notes.filter(n => n.folderId === folder.id);
+      if (sortOrder === "name") {
+        group.sort((a, b) => {
+          const cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { numeric: true, sensitivity: "base" });
+          if (cmp !== 0) return cmp;
+          return (a.order - b.order) || String(a.id).localeCompare(String(b.id));
+        });
+      } else {
+        group.sort((a, b) => {
+          const diff = (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+          if (diff !== 0) return diff;
+          const cDiff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+          if (cDiff !== 0) return cDiff;
+          const cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { numeric: true, sensitivity: "base" });
+          if (cmp !== 0) return cmp;
+          return (a.order - b.order) || String(a.id).localeCompare(String(b.id));
+        });
+      }
+      group.forEach((item, idx) => {
+        item.order = idx;
+      });
+      saveWorkspaceIndex(group);
+      syncWorkspaceView();
+      return true;
+    }
+
     function reorderNoteInAllNotes(srcId, targetId, before = true) {
       const srcNote = workspaceState.notes.find(n => n.id === srcId);
       const targetNote = workspaceState.notes.find(n => n.id === targetId);
@@ -13710,7 +13869,7 @@
       toggle.setAttribute("aria-haspopup", "menu");
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("data-action", toggleAction);
-      toggle.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span>${escapeHtml(label)}</span><span class="row-menu-submenu-caret" aria-hidden="true">▸</span>`;
+      toggle.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span class="row-menu-label">${escapeHtml(label)}</span><span class="row-menu-submenu-caret" aria-hidden="true">▸</span>`;
 
       const sub = document.createElement("div");
       sub.className = "row-menu-submenu";
@@ -13785,7 +13944,7 @@
         if (extraClass) btn.className = extraClass;
         if (disabled) btn.setAttribute("aria-disabled", "true");
         const scHtml = shortcut ? `<span class="row-menu-shortcut">${escapeHtml(shortcut)}</span>` : "";
-        btn.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span>${escapeHtml(label)}</span>${scHtml}`;
+        btn.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span class="row-menu-label">${escapeHtml(label)}</span>${scHtml}`;
         return btn;
       };
 
@@ -13838,6 +13997,13 @@
         void printNotePdfById(note.id);
       });
 
+      const createPdfBtn = makeItem("create-pdf", t("createPdf"), '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>');
+      createPdfBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        closeRowActionMenu();
+        void printNotePdfById(note.id);
+      });
+
       const deleteBtn = makeItem("delete", t("delete"), '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>', false, "row-menu-danger");
       deleteBtn.addEventListener("click", e => {
         e.stopPropagation();
@@ -13846,13 +14012,14 @@
       });
 
       if (sharedFolder && typeof appendSharedNoteMenuItems === "function") {
-        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Move · ─ · Delete
+        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Move · Create PDF · ─ · Delete
         appendSharedNoteMenuItems(menu, note, makeItem, [sendCopyMdBtn, sendCopyPdfBtn]);
         menu.appendChild(makeSep());
         menu.appendChild(renameBtn);
         menu.appendChild(moveUpBtn);
         menu.appendChild(moveDownBtn);
         menu.appendChild(moveToBtn);
+        menu.appendChild(createPdfBtn);
         menu.appendChild(makeSep());
         menu.appendChild(deleteBtn);
       } else {
@@ -13866,6 +14033,7 @@
           iconMarkup: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>',
           items: [sendCopyMdBtn, sendCopyPdfBtn]
         });
+        menu.appendChild(createPdfBtn);
         menu.appendChild(makeSep());
         menu.appendChild(deleteBtn);
       }
@@ -14194,22 +14362,7 @@
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, spaceMenuBtn);
       });
 
-      const newNoteBtn = document.createElement("button");
-      newNoteBtn.type = "button";
-      newNoteBtn.className = "row-action-btn";
-      newNoteBtn.setAttribute("data-action", "new-note");
-      newNoteBtn.setAttribute("aria-label", "New note in project");
-      newNoteBtn.title = "New note";
-      newNoteBtn.innerHTML = createSvgIconMarkup('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
-      newNoteBtn.addEventListener("click", e => {
-        e.stopPropagation();
-        collapsedProjectIds.delete(folderId);
-        workspaceState.activeFolderId = folderId;
-        createNewNoteDirectly();
-      });
-
       actions.appendChild(spaceMenuBtn);
-      actions.appendChild(newNoteBtn);
 
       li.appendChild(iconWrap);
       li.appendChild(nameSpan);
@@ -14225,16 +14378,31 @@
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, li);
       });
 
+      let preClickCollapsed = null;
       li.addEventListener("click", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         if (e.detail >= 2) return;
-        if (collapsedProjectIds.has(folderId)) collapsedProjectIds.delete(folderId);
+        const wasCollapsed = collapsedProjectIds.has(folderId);
+        preClickCollapsed = wasCollapsed;
+        if (wasCollapsed) collapsedProjectIds.delete(folderId);
         else collapsedProjectIds.add(folderId);
-        selectFolder(folderId, { fromUserAction: true });
+        renderLibrarySidebar();
+        const isAllView = Boolean(workspaceState.ui && workspaceState.ui.sidebarView === "all");
+        const isMobileFolders = isMobileViewport() && mobileNavScreen === "folders";
+        const sameActiveFolder = !isAllView && workspaceState.activeFolderId === folderId;
+        if (isMobileFolders || !sameActiveFolder || (wasCollapsed && !workspaceState.activeNoteId)) {
+          selectFolder(folderId, { fromUserAction: true });
+        }
       });
       li.addEventListener("dblclick", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         e.stopPropagation();
+        if (preClickCollapsed !== null) {
+          if (preClickCollapsed) collapsedProjectIds.add(folderId);
+          else collapsedProjectIds.delete(folderId);
+          preClickCollapsed = null;
+          renderLibrarySidebar();
+        }
         startInlineRename("folder", folderId);
       });
       li.addEventListener("keydown", e => {
@@ -14945,27 +15113,62 @@
           subList.setAttribute("role", "list");
           filteredFolderNotes.forEach(note => {
             const nLi = document.createElement("li");
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "tree-note-row" + (note.id === workspaceState.activeNoteId ? " active" : "");
-            btn.setAttribute("data-note-id", note.id);
+            nLi.className = "tree-note-item";
+            const rowDiv = document.createElement("div");
+            rowDiv.className = "tree-note-row" + (note.id === workspaceState.activeNoteId ? " active" : "");
+            rowDiv.setAttribute("data-note-id", note.id);
+            rowDiv.tabIndex = 0;
+
             const titleSpan = document.createElement("span");
             titleSpan.className = "tree-note-title";
             titleSpan.textContent = note.title || "Untitled Note";
             titleSpan.title = note.title || "Untitled Note";
-            btn.appendChild(titleSpan);
+            rowDiv.appendChild(titleSpan);
+
             if (spacesActive && !note.isConflictLocalCopy && typeof isSharedNoteUnread === "function" && isSharedNoteUnread(note)) {
               const dot = document.createElement("span");
               dot.className = "sidebar-unread-dot";
-              btn.appendChild(dot);
+              rowDiv.appendChild(dot);
             }
-            btn.addEventListener("click", () => { void selectNote(note.id); });
-            btn.addEventListener("contextmenu", e => {
+
+            const noteActions = document.createElement("div");
+            noteActions.className = "row-actions";
+            const noteMoreBtn = document.createElement("button");
+            noteMoreBtn.type = "button";
+            noteMoreBtn.className = "row-action-btn";
+            noteMoreBtn.setAttribute("data-action", "note-menu");
+            noteMoreBtn.setAttribute("aria-label", t("noteActionsLabel"));
+            noteMoreBtn.title = "More actions";
+            noteMoreBtn.textContent = "⋯";
+            noteMoreBtn.addEventListener("click", e => {
+              e.stopPropagation();
+              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, noteMoreBtn);
+            });
+            noteActions.appendChild(noteMoreBtn);
+            rowDiv.appendChild(noteActions);
+
+            rowDiv.addEventListener("click", e => {
+              if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
+              void selectNote(note.id);
+            });
+            rowDiv.addEventListener("keydown", e => {
+              if (e.target !== rowDiv) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                void selectNote(note.id);
+              } else if (e.key === "F2") {
+                e.preventDefault();
+                e.stopPropagation();
+                startInlineRename("note", note.id);
+              }
+            });
+            rowDiv.addEventListener("contextmenu", e => {
+              if (e.target && typeof e.target.closest === "function" && e.target.closest("input")) return;
               e.preventDefault();
               e.stopPropagation();
-              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, btn);
+              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, rowDiv);
             });
-            nLi.appendChild(btn);
+            nLi.appendChild(rowDiv);
             subList.appendChild(nLi);
           });
           nodes.push(subList);
@@ -27748,7 +27951,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       manageBtn.type = "button";
       manageBtn.setAttribute("role", "menuitem");
       manageBtn.setAttribute("data-action", "account-manage");
-      manageBtn.textContent = t("revokeAccess");
+      manageBtn.innerHTML = `${createSvgIconMarkup('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>')}<span class="row-menu-label">${escapeHtml(t("revokeAccess"))}</span>`;
       manageBtn.addEventListener("click", e => {
         e.stopPropagation();
         closeFolderActionMenu();
@@ -27767,7 +27970,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       signOutBtn.className = "row-menu-danger";
       signOutBtn.setAttribute("role", "menuitem");
       signOutBtn.setAttribute("data-action", "account-sign-out");
-      signOutBtn.textContent = t("signOut");
+      signOutBtn.innerHTML = `${createSvgIconMarkup('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')}<span class="row-menu-label">${escapeHtml(t("signOut"))}</span>`;
       signOutBtn.addEventListener("click", e => {
         e.stopPropagation();
         closeFolderActionMenu();
@@ -28384,13 +28587,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       menu.innerHTML = "";
       menu.setAttribute("data-menu-owner", "new-folder-plus");
 
-      const addBtn = (action, label, shortcut, onClick) => {
+      const addBtn = (action, label, iconMarkup, shortcut, onClick) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.setAttribute("role", "menuitem");
         btn.setAttribute("data-action", action);
         const scHtml = shortcut ? `<span class="row-menu-shortcut">${escapeHtml(shortcut)}</span>` : "";
-        btn.innerHTML = `<span>${escapeHtml(label)}</span>${scHtml}`;
+        btn.innerHTML = `${createSvgIconMarkup(iconMarkup)}<span class="row-menu-label">${escapeHtml(label)}</span>${scHtml}`;
         btn.addEventListener("click", e => {
           e.stopPropagation();
           closeFolderActionMenu();
@@ -28398,31 +28601,64 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         menu.appendChild(btn);
       };
-      addBtn("new-folder", t("newFolder"), "⇧⌘N", () => openNewFolderInline());
-      addBtn("new-shared-folder", t("newSharedFolder"), "", () => createNewSharedFolderFlow());
-      addBtn("open-invite", t("openInvite"), "", () => openJoinSpaceModal());
+      addBtn("new-folder", t("newFolder"), '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>', "⇧⌘N", () => openNewFolderInline());
+      addBtn("new-shared-folder", t("newSharedFolder"), '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', "", () => createNewSharedFolderFlow());
+      addBtn("open-invite", t("openInvite"), '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', "", () => openJoinSpaceModal());
       menu.hidden = false;
       if (menu.style) menu.style.display = "flex";
       positionFloatingPanel(menu, anchorEl, 230);
     }
 
     function openFolderActionMenu(folderId, anchorEl) {
-      if (!isSharedSpacesEnabled()) return;
       const menu = document.getElementById("folderActionMenu");
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!menu || !folder) return;
+      const spacesEnabled = typeof isSharedSpacesEnabled === "function" && isSharedSpacesEnabled();
+      const isShared = Boolean(spacesEnabled && folder.sharedSpace);
       closeRowActionMenu();
       closeMoveNotePopover();
       menu.innerHTML = "";
       menu.setAttribute("data-menu-owner", `folder:${folderId}`);
 
-      const makeBtn = (action, label, onClick, extraClass = "") => {
+      const ICONS = {
+        newNote: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+        importMd: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        sortBy: '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+        calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+        sortName: '<path d="M4 19L9 5l5 14"/><line x1="5.7" y1="14.5" x2="12.3" y2="14.5"/><path d="M16 11h5l-5 8h5"/>',
+        check: '<polyline points="20 6 9 17 4 12"/>',
+        users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+        inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+        sparkles: '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+        clipboard: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+        sync: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+        pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+        trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+        xCircle: '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+        logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
+      };
+
+      const makeBtn = (action, label, iconMarkup, onClick, opts = {}) => {
+        const extraClass = typeof opts === "string" ? opts : (opts && opts.extraClass ? opts.extraClass : "");
+        const isRadio = Boolean(opts && typeof opts === "object" && typeof opts.checked === "boolean");
+        const isChecked = isRadio && opts.checked === true;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.setAttribute("role", "menuitem");
+        btn.setAttribute("role", isRadio ? "menuitemradio" : "menuitem");
         btn.setAttribute("data-action", action);
+        if (isRadio) {
+          btn.setAttribute("aria-checked", String(isChecked));
+          btn.setAttribute("data-checked", String(isChecked));
+        }
         if (extraClass) btn.className = extraClass;
-        btn.textContent = label;
+        const checkHtml = isChecked
+          ? `<span class="row-menu-check" aria-hidden="true">${createSvgIconMarkup(ICONS.check, "row-menu-check-icon")}</span>`
+          : "";
+        btn.innerHTML = `${createSvgIconMarkup(iconMarkup)}<span class="row-menu-label">${escapeHtml(label)}</span>${checkHtml}`;
         btn.addEventListener("click", e => {
           e.stopPropagation();
           closeFolderActionMenu();
@@ -28430,64 +28666,90 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         return btn;
       };
-      const addItem = (action, label, onClick, extraClass = "") => {
-        menu.appendChild(makeBtn(action, label, onClick, extraClass));
+      const addItem = (action, label, iconMarkup, onClick, opts = {}) => {
+        menu.appendChild(makeBtn(action, label, iconMarkup, onClick, opts));
       };
       const addSep = () => {
         const sep = document.createElement("div");
         sep.className = "menu-separator";
         menu.appendChild(sep);
       };
-
-      if (!folder.sharedSpace) {
-        // §4.5 Local folder: New Note · Share Folder… · ─ · Rename · ─ · Delete Folder
-        addItem("new-note", t("newNote"), () => {
-          selectFolder(folder.id);
-          createNote(folder.id, { select: true });
+      const appendSortSubmenu = () => {
+        const activeSort = folder.sortOrder === "name" ? "name" : "dateModified";
+        appendExpandableMenuSubmenu(menu, {
+          toggleAction: "sort-by-toggle",
+          label: t("sortBy"),
+          iconMarkup: ICONS.sortBy,
+          items: [
+            makeBtn("sort-date-modified", t("sortDateModified"), ICONS.calendar, () => {
+              if (typeof setFolderSortOrder === "function") setFolderSortOrder(folder.id, "dateModified");
+            }, { checked: activeSort === "dateModified" }),
+            makeBtn("sort-name", t("sortName"), ICONS.sortName, () => {
+              if (typeof setFolderSortOrder === "function") setFolderSortOrder(folder.id, "name");
+            }, { checked: activeSort === "name" })
+          ]
         });
-        addItem("share-space", t("shareFolder"), () => openShareSpaceModal(folder.id));
-        addSep();
-        addItem("rename", t("rename"), () => startInlineRename("folder", folder.id));
+      };
+
+      addItem("new-note", t("newNote"), ICONS.newNote, () => {
+        if (typeof collapsedProjectIds !== "undefined" && collapsedProjectIds && typeof collapsedProjectIds.delete === "function") {
+          collapsedProjectIds.delete(folder.id);
+        }
+        selectFolder(folder.id);
+        createNote(folder.id, { select: true });
+      });
+      addItem("import-md", t("importMd"), ICONS.importMd, () => {
+        if (typeof collapsedProjectIds !== "undefined" && collapsedProjectIds && typeof collapsedProjectIds.delete === "function") {
+          collapsedProjectIds.delete(folder.id);
+        }
+        if (typeof triggerDirectFileImport === "function") triggerDirectFileImport(folder.id);
+      });
+      addSep();
+
+      if (!isShared) {
+        // Local project: New Note · Import .md · ─ · Sort by ▸ · (Share Folder…) · Rename · ─ · Delete Folder
+        appendSortSubmenu();
+        if (spacesEnabled) {
+          addItem("share-space", t("shareFolder"), ICONS.users, () => openShareSpaceModal(folder.id));
+        }
+        addItem("rename", t("rename"), ICONS.pencil, () => startInlineRename("folder", folder.id));
         if (canDeleteFolder(folder)) {
           addSep();
-          addItem("delete", t("deleteFolder"), () => deleteFolder(folder.id), "row-menu-danger");
+          addItem("delete", t("deleteFolder"), ICONS.trash, () => deleteFolder(folder.id), "row-menu-danger");
         }
       } else {
-        // §4.5 Shared folder: New Note · Share… · Copy Link · Review Suggestions (N) · ─ · Use with AI ▸ · Link to computer · Sync Now · ─ · Rename on this device · ─ · Leave Folder… / Stop Sharing…
-        addItem("new-note", t("newNote"), () => {
-          selectFolder(folder.id);
-          createNote(folder.id, { select: true });
-        });
-        addItem("manage-space", t("shareEllipsis"), () => openShareSpaceModal(folder.id));
-        addItem("copy-link", t("copyLink"), () => copySpaceLink(folder.id));
-      const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
-        + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
-      if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
-        addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, () => {
-          openSuggestionsModal(folder.id);
-        });
-      }
-        addSep();
+        // Shared project: New Note · Import .md · ─ · Share… · Copy Link · (Review Suggestions) · Sort by ▸ · Use with AI ▸ · Sync Now · Rename on this device · (─ · Link to computer) · ─ · Stop Sharing… / Leave Folder…
+        addItem("manage-space", t("shareEllipsis"), ICONS.users, () => openShareSpaceModal(folder.id));
+        addItem("copy-link", t("copyLink"), ICONS.link, () => copySpaceLink(folder.id));
+        const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
+          + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
+        if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
+          addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, ICONS.inbox, () => {
+            openSuggestionsModal(folder.id);
+          });
+        }
+        appendSortSubmenu();
         appendExpandableMenuSubmenu(menu, {
           toggleAction: "use-with-ai-toggle",
           label: t("useWithAI"),
+          iconMarkup: ICONS.sparkles,
           items: [
-            makeBtn("copy-ai", t("copyForAI"), () => openCopyForAiModal(folder.id, null)),
-            makeBtn("prompts", t("promptTemplates"), () => openSpacePromptsModal(folder.id)),
-            makeBtn("paste-ai", t("pasteAIAnswer"), () => openPasteAiModal(folder.id))
+            makeBtn("copy-ai", t("copyForAI"), ICONS.copy, () => openCopyForAiModal(folder.id, null)),
+            makeBtn("prompts", t("promptTemplates"), ICONS.doc, () => openSpacePromptsModal(folder.id)),
+            makeBtn("paste-ai", t("pasteAIAnswer"), ICONS.clipboard, () => openPasteAiModal(folder.id))
           ]
         });
+        addItem("sync-now", t("syncNow"), ICONS.sync, () => void spaceSync.syncSpace(folder.id, { silent: false }).catch(() => {}));
+        addItem("rename", t("renameOnThisDevice"), ICONS.pencil, () => startInlineRename("folder", folder.id));
         if (typeof window !== "undefined" && typeof window.showDirectoryPicker === "function") {
-          addItem("link-local", t("linkLocalFolder"), () => void spaceSync.linkSpaceToLocalFolder(folder.id).catch(() => {}));
+          addSep();
+          addItem("link-local", t("linkLocalFolder"), ICONS.folder, () => void spaceSync.linkSpaceToLocalFolder(folder.id).catch(() => {}));
         }
-        addItem("sync-now", t("syncNow"), () => void spaceSync.syncSpace(folder.id, { silent: false }).catch(() => {}));
-        addSep();
-        addItem("rename", t("renameOnThisDevice"), () => startInlineRename("folder", folder.id));
         addSep();
         if (folder.sharedSpace.role === "owner") {
-          addItem("stop-sharing", t("stopSharing"), () => requestStopSharingFolderUi(folder.id), "row-menu-danger");
+          addItem("stop-sharing", t("stopSharing"), ICONS.xCircle, () => requestStopSharingFolderUi(folder.id), "row-menu-danger");
         } else {
-          addItem("leave-space", t("leaveFolder"), () => requestLeaveSharedFolderUi(folder.id), "row-menu-danger");
+          addItem("leave-space", t("leaveFolder"), ICONS.logOut, () => requestLeaveSharedFolderUi(folder.id), "row-menu-danger");
         }
       }
 
@@ -29376,6 +29638,12 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!folder) return;
       if (spaceRuntime.activeCoachMark) dismissCoachMark(true);
+      if (!deviceFlowAuth.isSignedIn()) {
+        requestSignInForAction({ type: "share", folderId: folder.id }, () => {
+          openShareSpaceModal(folder.id);
+        });
+        return;
+      }
       setSpacesBanner("shareSpaceBanner", "");
       setSpacesBanner("peopleErrorBanner", "");
       clearShareLookupCards();
@@ -31502,7 +31770,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       "versionHistory", "restoreVersion", "saved", "synced", "syncing", "offline", "needsAttention",
       "lastEdited", "changedSince", "showChanges", "bothKept", "keepMine", "keepTheirs", "keepBoth", "conflictCopyTitle",
       "leaveFolder", "stopSharing", "useWithAI", "copyForAI", "promptTemplates", "pasteAIAnswer", "copyFolderPath", "sendCopy",
-      "continueGitHub", "noAccount", "whyGitHub", "whyGitHubBody", "codeCopied", "waitingGitHub", "signedInAs", "otherSignIn"
+      "continueGitHub", "noAccount", "whyGitHub", "whyGitHubBody", "codeCopied", "waitingGitHub", "signedInAs", "otherSignIn",
+      "sortBy", "sortDateModified", "sortName", "createPdf"
     ];
 
     if (typeof window !== "undefined") {
@@ -31556,6 +31825,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         createNewSharedFolderFlow,
         openNewFolderPlusMenu,
         openFolderActionMenu,
+        setFolderSortOrder,
         stopSharingFolderUi,
         leaveSharedSpace,
         requestSignInForAction,

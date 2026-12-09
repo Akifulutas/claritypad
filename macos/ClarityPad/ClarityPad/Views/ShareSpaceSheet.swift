@@ -2756,8 +2756,8 @@ struct SpaceUnifiedShareHubButton: View {
     private var statusDotColor: Color {
         switch status {
         case .synced: return Color(hex: "#22C55E")
-        case .syncing: return Color.white
-        case .offline: return Color.white.opacity(0.65)
+        case .syncing: return palette.accentText
+        case .offline: return palette.textMuted
         case .attention: return Color(hex: "#F59E0B")
         }
     }
@@ -2778,7 +2778,7 @@ struct SpaceUnifiedShareHubButton: View {
                 if status == .syncing {
                     ProgressView()
                         .controlSize(.mini)
-                        .tint(.white)
+                        .tint(palette.accentText)
                 } else {
                     Circle()
                         .fill(statusDotColor)

@@ -221,6 +221,24 @@ extension View {
                 }
         }
     }
+
+    @ViewBuilder
+    func clarityTahoeCapsuleGlass(palette: ClarityGlassPalette, isActive: Bool = false, isPressed: Bool = false) -> some View {
+        if #available(macOS 26.0, *) {
+            self
+                .background(isActive ? palette.accentSurface.opacity(0.60) : Color.clear, in: Capsule())
+                .glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            self
+                .background(
+                    isActive ? palette.accentSurface : (isPressed ? palette.glassSurfaceRaised : palette.glassSurface),
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule().strokeBorder(isActive ? palette.accentBorder : palette.borderStrong.opacity(0.65), lineWidth: 0.75)
+                }
+        }
+    }
 }
 
 /// Invisible top-bar drag surface that moves or zooms the borderless window on click-drag / double-click

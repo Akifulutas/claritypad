@@ -29,6 +29,8 @@ struct LibraryWorkspaceView: View {
     @State private var isDropTargeted: Bool = false
     @State private var stageActions = LibraryStageActions()
     @State private var activeSpaceSheet: ActiveSpaceSheet?
+    @State private var isSignInSheetVisibleInUI: Bool = false
+    @State private var pendingSpaceSheetAfterSignInDismiss: ActiveSpaceSheet?
     @State private var contributorSuggestionMessage: String = ""
     @State private var isSendingSuggestion: Bool = false
     @State private var focusNotesSearchTrigger: Int = 0
@@ -385,8 +387,13 @@ struct LibraryWorkspaceView: View {
                 )
             }
         }
-        .sheet(isPresented: $store.isSignInSheetPresented) {
+        .sheet(isPresented: $store.isSignInSheetPresented, onDismiss: {
+            handleSignInSheetDismissed()
+        }) {
             GitHubSignInSheet()
+                .onAppear {
+                    isSignInSheetVisibleInUI = true
+                }
         }
         .alert(
             l10n[.syncStatusAttention],
@@ -551,6 +558,9 @@ struct LibraryWorkspaceView: View {
                             onCreateNoteInFolder: { folderId in
                                 createNewNote(in: folderId)
                             },
+                            onImportMarkdownInFolder: { folderId in
+                                runImportPanel(intoFolderId: folderId, subfolderRelativePath: "")
+                            },
                             onShareFolderAsSpace: { folderId in
                                 openShareDialog(for: folderId)
                             },
@@ -659,6 +669,9 @@ struct LibraryWorkspaceView: View {
                             onCreateNoteInSubfolder: { folderId, subdir in
                                 createNewNote(in: folderId, subfolderRelativePath: subdir)
                             },
+                            onImportMarkdownInSubfolder: { folderId, subdir in
+                                runImportPanel(intoFolderId: folderId, subfolderRelativePath: subdir)
+                            },
                             onMoveNoteToSubfolder: { noteId, targetFolderId, subdir in
                                 _ = store.moveNoteToLinkedDestination(
                                     noteId,
@@ -693,6 +706,9 @@ struct LibraryWorkspaceView: View {
                                     let subURL = rootURL.appendingPathComponent(subdir, isDirectory: true)
                                     NSWorkspace.shared.activateFileViewerSelecting([subURL])
                                 }
+                            },
+                            onUnlinkSubfolder: { folderId, subdir in
+                                _ = store.unlinkSubfolder(inFolderId: folderId, subfolderRelativePath: subdir)
                             },
                             onRelinkAllNotes: { folderId in
                                 _ = store.relinkAllNotes(inFolderId: folderId)
@@ -805,7 +821,7 @@ struct LibraryWorkspaceView: View {
                             onPasteAIOutput: { pasteAIOutputFromClipboard(inFolderId: store.activeFolder?.id) },
                             onInvitePeople: {
                                 if let fid = store.activeFolder?.id {
-                                    activeSpaceSheet = .shareSpace(folderId: fid, tab: .people)
+                                    openInviteDialog(for: fid)
                                 }
                             },
                             onOpenExamPrompt: { openExamPromptForActiveSharedFolder() },
@@ -941,14 +957,14 @@ struct LibraryWorkspaceView: View {
 
     private func wirePendingAuthActionHandler() {
         store.openShareDialogHandler = { folderId in
-            activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+            openShareDialog(for: folderId)
         }
         store.pendingAuthActionHandler = { action in
             switch action {
             case .share(let folderId):
-                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+                presentSpaceSheet(.shareSpace(folderId: folderId, tab: .link))
             case .invite(let folderId):
-                activeSpaceSheet = .shareSpace(folderId: folderId, tab: .people)
+                presentSpaceSheet(.shareSpace(folderId: folderId, tab: .people))
             case .join:
                 break
             case .suggest(let noteId):
@@ -960,13 +976,49 @@ struct LibraryWorkspaceView: View {
                 }
             case .newSharedFolder:
                 let created = store.createFolder(name: l10n[.space], select: true)
-                activeSpaceSheet = .shareSpace(folderId: created.id, tab: .link)
+                presentSpaceSheet(.shareSpace(folderId: created.id, tab: .link))
+            }
+        }
+    }
+
+    private func presentSpaceSheet(_ sheet: ActiveSpaceSheet) {
+        if isSignInSheetVisibleInUI || store.isSignInSheetPresented {
+            pendingSpaceSheetAfterSignInDismiss = sheet
+            return
+        }
+        activeSpaceSheet = sheet
+    }
+
+    private func handleSignInSheetDismissed() {
+        isSignInSheetVisibleInUI = false
+        if let queued = pendingSpaceSheetAfterSignInDismiss {
+            pendingSpaceSheetAfterSignInDismiss = nil
+            DispatchQueue.main.async {
+                activeSpaceSheet = queued
+            }
+            return
+        }
+        if store.isSignedInToGitHub && store.pendingAuthAction != nil {
+            Task { @MainActor in
+                _ = await store.resumePendingAuthAction()
             }
         }
     }
 
     private func openShareDialog(for folderId: String) {
-        activeSpaceSheet = .shareSpace(folderId: folderId, tab: .link)
+        guard store.isSignedInToGitHub else {
+            store.requestSignIn(for: .share(folderId: folderId))
+            return
+        }
+        presentSpaceSheet(.shareSpace(folderId: folderId, tab: .link))
+    }
+
+    private func openInviteDialog(for folderId: String) {
+        guard store.isSignedInToGitHub else {
+            store.requestSignIn(for: .invite(folderId: folderId))
+            return
+        }
+        presentSpaceSheet(.shareSpace(folderId: folderId, tab: .people))
     }
 
     private func requestNewNoteFromPicker() {
@@ -1022,7 +1074,7 @@ struct LibraryWorkspaceView: View {
             return
         }
         let created = store.createFolder(name: l10n[.space], select: true)
-        activeSpaceSheet = .shareSpace(folderId: created.id, tab: .link)
+        presentSpaceSheet(.shareSpace(folderId: created.id, tab: .link))
     }
 
     private func focusAllNotesSearch() {
@@ -1248,7 +1300,7 @@ struct LibraryWorkspaceView: View {
             }
         } else {
             Button {
-                activeSpaceSheet = .shareSpace(folderId: note.folderId, tab: .link)
+                openShareDialog(for: note.folderId)
             } label: {
                 Text(l10n[.createSpace])
                     .font(.system(size: 12.5, weight: .semibold))
@@ -1381,6 +1433,23 @@ struct LibraryWorkspaceView: View {
         panel.begin { response in
             guard response == .OK, !panel.urls.isEmpty else { return }
             handleDroppedURLs(panel.urls)
+        }
+    }
+
+    private func runImportPanel(intoFolderId folderId: String, subfolderRelativePath: String = "") {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [
+            .plainText,
+            UTType(filenameExtension: "md") ?? .plainText,
+            UTType(filenameExtension: "markdown") ?? .plainText,
+        ]
+        panel.prompt = l10n[.importPrompt]
+        panel.begin { response in
+            guard response == .OK, !panel.urls.isEmpty else { return }
+            performImport(urls: panel.urls, intoFolderId: folderId, subfolderRelativePath: subfolderRelativePath)
         }
     }
 
@@ -2230,15 +2299,22 @@ struct LibraryWorkspaceView: View {
         store.flushPendingSaves()
         let content = store.index.activeNoteId == note.id
             ? store.activeContent
-            : store.parsedFrontmatter(forNoteId: note.id).serializeLossless()
-        guard !content.isEmpty else { return }
+            : store.contentForNote(id: note.id)
+        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showToast(l10n[.emptyNote])
+            return
+        }
         let prepared = MarkdownPreprocessor.prepare(
             content,
             strictMarkdownMode: store.index.ui.strictMarkdownMode
         )
+        let documentText = prepared.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? content
+            : prepared.markdown
+        let safeStem = NoteTextUtilities.sanitizeFileNameComponent(note.title, fallback: "document")
         PDFExportManager.exportToPDF(
-            documentText: prepared.markdown,
-            suggestedName: note.title,
+            documentText: documentText,
+            suggestedName: safeStem,
             documentURL: store.noteFileURL(for: note)
         )
     }
@@ -2540,7 +2616,8 @@ private struct SpaceErrorPresentationBanner: View {
     }
 }
 
-/// §0.2 / §4.1 item 5 toolbar Share button style: filled cerulean on shared notes, outlined on local notes.
+/// Toolbar Share button style matching neighboring 36pt Tahoe Liquid Glass controls
+/// for both unshared and shared folders.
 struct ClarityToolbarShareButtonStyle: ButtonStyle {
     let palette: ClarityGlassPalette
     let isShared: Bool
@@ -2549,30 +2626,13 @@ struct ClarityToolbarShareButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(isShared ? Color.white : palette.textPrimary)
+            .foregroundStyle(isShared ? palette.accentText : palette.textPrimary)
             .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(backgroundColor(pressed: configuration.isPressed), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        isShared ? palette.accentBorder : palette.border,
-                        lineWidth: 0.75
-                    )
-            }
+            .frame(minHeight: 36, maxHeight: 36)
+            .clarityTahoeCapsuleGlass(palette: palette, isActive: isShared, isPressed: configuration.isPressed)
             .contentShape(Capsule())
-            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.97 : 1.0)
+            .scaleEffect((configuration.isPressed && !reduceMotion) ? 0.96 : 1.0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-
-    private func backgroundColor(pressed: Bool) -> Color {
-        if isShared {
-            if palette.isDark {
-                return pressed ? Color(red: 0.114, green: 0.306, blue: 0.847) : Color(red: 0.145, green: 0.388, blue: 0.922)
-            }
-            return pressed ? Color(red: 0.090, green: 0.322, blue: 0.729) : Color(red: 0.114, green: 0.392, blue: 0.847)
-        }
-        return pressed ? palette.glassSurfaceRaised : palette.glassSurface
     }
 }
 

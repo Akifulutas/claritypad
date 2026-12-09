@@ -5011,7 +5011,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       manageBtn.type = "button";
       manageBtn.setAttribute("role", "menuitem");
       manageBtn.setAttribute("data-action", "account-manage");
-      manageBtn.textContent = t("revokeAccess");
+      manageBtn.innerHTML = `${createSvgIconMarkup('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>')}<span class="row-menu-label">${escapeHtml(t("revokeAccess"))}</span>`;
       manageBtn.addEventListener("click", e => {
         e.stopPropagation();
         closeFolderActionMenu();
@@ -5030,7 +5030,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       signOutBtn.className = "row-menu-danger";
       signOutBtn.setAttribute("role", "menuitem");
       signOutBtn.setAttribute("data-action", "account-sign-out");
-      signOutBtn.textContent = t("signOut");
+      signOutBtn.innerHTML = `${createSvgIconMarkup('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')}<span class="row-menu-label">${escapeHtml(t("signOut"))}</span>`;
       signOutBtn.addEventListener("click", e => {
         e.stopPropagation();
         closeFolderActionMenu();
@@ -5647,13 +5647,13 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       menu.innerHTML = "";
       menu.setAttribute("data-menu-owner", "new-folder-plus");
 
-      const addBtn = (action, label, shortcut, onClick) => {
+      const addBtn = (action, label, iconMarkup, shortcut, onClick) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.setAttribute("role", "menuitem");
         btn.setAttribute("data-action", action);
         const scHtml = shortcut ? `<span class="row-menu-shortcut">${escapeHtml(shortcut)}</span>` : "";
-        btn.innerHTML = `<span>${escapeHtml(label)}</span>${scHtml}`;
+        btn.innerHTML = `${createSvgIconMarkup(iconMarkup)}<span class="row-menu-label">${escapeHtml(label)}</span>${scHtml}`;
         btn.addEventListener("click", e => {
           e.stopPropagation();
           closeFolderActionMenu();
@@ -5661,31 +5661,64 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         menu.appendChild(btn);
       };
-      addBtn("new-folder", t("newFolder"), "⇧⌘N", () => openNewFolderInline());
-      addBtn("new-shared-folder", t("newSharedFolder"), "", () => createNewSharedFolderFlow());
-      addBtn("open-invite", t("openInvite"), "", () => openJoinSpaceModal());
+      addBtn("new-folder", t("newFolder"), '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>', "⇧⌘N", () => openNewFolderInline());
+      addBtn("new-shared-folder", t("newSharedFolder"), '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', "", () => createNewSharedFolderFlow());
+      addBtn("open-invite", t("openInvite"), '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', "", () => openJoinSpaceModal());
       menu.hidden = false;
       if (menu.style) menu.style.display = "flex";
       positionFloatingPanel(menu, anchorEl, 230);
     }
 
     function openFolderActionMenu(folderId, anchorEl) {
-      if (!isSharedSpacesEnabled()) return;
       const menu = document.getElementById("folderActionMenu");
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!menu || !folder) return;
+      const spacesEnabled = typeof isSharedSpacesEnabled === "function" && isSharedSpacesEnabled();
+      const isShared = Boolean(spacesEnabled && folder.sharedSpace);
       closeRowActionMenu();
       closeMoveNotePopover();
       menu.innerHTML = "";
       menu.setAttribute("data-menu-owner", `folder:${folderId}`);
 
-      const makeBtn = (action, label, onClick, extraClass = "") => {
+      const ICONS = {
+        newNote: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+        importMd: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        sortBy: '<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>',
+        calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+        sortName: '<path d="M4 19L9 5l5 14"/><line x1="5.7" y1="14.5" x2="12.3" y2="14.5"/><path d="M16 11h5l-5 8h5"/>',
+        check: '<polyline points="20 6 9 17 4 12"/>',
+        users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+        link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+        inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+        sparkles: '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+        clipboard: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+        sync: '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+        pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+        trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+        xCircle: '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+        logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>'
+      };
+
+      const makeBtn = (action, label, iconMarkup, onClick, opts = {}) => {
+        const extraClass = typeof opts === "string" ? opts : (opts && opts.extraClass ? opts.extraClass : "");
+        const isRadio = Boolean(opts && typeof opts === "object" && typeof opts.checked === "boolean");
+        const isChecked = isRadio && opts.checked === true;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.setAttribute("role", "menuitem");
+        btn.setAttribute("role", isRadio ? "menuitemradio" : "menuitem");
         btn.setAttribute("data-action", action);
+        if (isRadio) {
+          btn.setAttribute("aria-checked", String(isChecked));
+          btn.setAttribute("data-checked", String(isChecked));
+        }
         if (extraClass) btn.className = extraClass;
-        btn.textContent = label;
+        const checkHtml = isChecked
+          ? `<span class="row-menu-check" aria-hidden="true">${createSvgIconMarkup(ICONS.check, "row-menu-check-icon")}</span>`
+          : "";
+        btn.innerHTML = `${createSvgIconMarkup(iconMarkup)}<span class="row-menu-label">${escapeHtml(label)}</span>${checkHtml}`;
         btn.addEventListener("click", e => {
           e.stopPropagation();
           closeFolderActionMenu();
@@ -5693,64 +5726,90 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         });
         return btn;
       };
-      const addItem = (action, label, onClick, extraClass = "") => {
-        menu.appendChild(makeBtn(action, label, onClick, extraClass));
+      const addItem = (action, label, iconMarkup, onClick, opts = {}) => {
+        menu.appendChild(makeBtn(action, label, iconMarkup, onClick, opts));
       };
       const addSep = () => {
         const sep = document.createElement("div");
         sep.className = "menu-separator";
         menu.appendChild(sep);
       };
-
-      if (!folder.sharedSpace) {
-        // §4.5 Local folder: New Note · Share Folder… · ─ · Rename · ─ · Delete Folder
-        addItem("new-note", t("newNote"), () => {
-          selectFolder(folder.id);
-          createNote(folder.id, { select: true });
+      const appendSortSubmenu = () => {
+        const activeSort = folder.sortOrder === "name" ? "name" : "dateModified";
+        appendExpandableMenuSubmenu(menu, {
+          toggleAction: "sort-by-toggle",
+          label: t("sortBy"),
+          iconMarkup: ICONS.sortBy,
+          items: [
+            makeBtn("sort-date-modified", t("sortDateModified"), ICONS.calendar, () => {
+              if (typeof setFolderSortOrder === "function") setFolderSortOrder(folder.id, "dateModified");
+            }, { checked: activeSort === "dateModified" }),
+            makeBtn("sort-name", t("sortName"), ICONS.sortName, () => {
+              if (typeof setFolderSortOrder === "function") setFolderSortOrder(folder.id, "name");
+            }, { checked: activeSort === "name" })
+          ]
         });
-        addItem("share-space", t("shareFolder"), () => openShareSpaceModal(folder.id));
-        addSep();
-        addItem("rename", t("rename"), () => startInlineRename("folder", folder.id));
+      };
+
+      addItem("new-note", t("newNote"), ICONS.newNote, () => {
+        if (typeof collapsedProjectIds !== "undefined" && collapsedProjectIds && typeof collapsedProjectIds.delete === "function") {
+          collapsedProjectIds.delete(folder.id);
+        }
+        selectFolder(folder.id);
+        createNote(folder.id, { select: true });
+      });
+      addItem("import-md", t("importMd"), ICONS.importMd, () => {
+        if (typeof collapsedProjectIds !== "undefined" && collapsedProjectIds && typeof collapsedProjectIds.delete === "function") {
+          collapsedProjectIds.delete(folder.id);
+        }
+        if (typeof triggerDirectFileImport === "function") triggerDirectFileImport(folder.id);
+      });
+      addSep();
+
+      if (!isShared) {
+        // Local project: New Note · Import .md · ─ · Sort by ▸ · (Share Folder…) · Rename · ─ · Delete Folder
+        appendSortSubmenu();
+        if (spacesEnabled) {
+          addItem("share-space", t("shareFolder"), ICONS.users, () => openShareSpaceModal(folder.id));
+        }
+        addItem("rename", t("rename"), ICONS.pencil, () => startInlineRename("folder", folder.id));
         if (canDeleteFolder(folder)) {
           addSep();
-          addItem("delete", t("deleteFolder"), () => deleteFolder(folder.id), "row-menu-danger");
+          addItem("delete", t("deleteFolder"), ICONS.trash, () => deleteFolder(folder.id), "row-menu-danger");
         }
       } else {
-        // §4.5 Shared folder: New Note · Share… · Copy Link · Review Suggestions (N) · ─ · Use with AI ▸ · Link to computer · Sync Now · ─ · Rename on this device · ─ · Leave Folder… / Stop Sharing…
-        addItem("new-note", t("newNote"), () => {
-          selectFolder(folder.id);
-          createNote(folder.id, { select: true });
-        });
-        addItem("manage-space", t("shareEllipsis"), () => openShareSpaceModal(folder.id));
-        addItem("copy-link", t("copyLink"), () => copySpaceLink(folder.id));
-      const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
-        + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
-      if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
-        addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, () => {
-          openSuggestionsModal(folder.id);
-        });
-      }
-        addSep();
+        // Shared project: New Note · Import .md · ─ · Share… · Copy Link · (Review Suggestions) · Sort by ▸ · Use with AI ▸ · Sync Now · Rename on this device · (─ · Link to computer) · ─ · Stop Sharing… / Leave Folder…
+        addItem("manage-space", t("shareEllipsis"), ICONS.users, () => openShareSpaceModal(folder.id));
+        addItem("copy-link", t("copyLink"), ICONS.link, () => copySpaceLink(folder.id));
+        const pendingSugCount = Number(folder.sharedSpace.openSuggestionsCount || 0)
+          + ((spaceRuntime.droppedSuggestionsByFolder.get(folder.id) || []).length);
+        if (pendingSugCount > 0 && canDirectEditRole(folder.sharedSpace.role)) {
+          addItem("review-suggestions", `${t("reviewSuggestions")} (${pendingSugCount})`, ICONS.inbox, () => {
+            openSuggestionsModal(folder.id);
+          });
+        }
+        appendSortSubmenu();
         appendExpandableMenuSubmenu(menu, {
           toggleAction: "use-with-ai-toggle",
           label: t("useWithAI"),
+          iconMarkup: ICONS.sparkles,
           items: [
-            makeBtn("copy-ai", t("copyForAI"), () => openCopyForAiModal(folder.id, null)),
-            makeBtn("prompts", t("promptTemplates"), () => openSpacePromptsModal(folder.id)),
-            makeBtn("paste-ai", t("pasteAIAnswer"), () => openPasteAiModal(folder.id))
+            makeBtn("copy-ai", t("copyForAI"), ICONS.copy, () => openCopyForAiModal(folder.id, null)),
+            makeBtn("prompts", t("promptTemplates"), ICONS.doc, () => openSpacePromptsModal(folder.id)),
+            makeBtn("paste-ai", t("pasteAIAnswer"), ICONS.clipboard, () => openPasteAiModal(folder.id))
           ]
         });
+        addItem("sync-now", t("syncNow"), ICONS.sync, () => void spaceSync.syncSpace(folder.id, { silent: false }).catch(() => {}));
+        addItem("rename", t("renameOnThisDevice"), ICONS.pencil, () => startInlineRename("folder", folder.id));
         if (typeof window !== "undefined" && typeof window.showDirectoryPicker === "function") {
-          addItem("link-local", t("linkLocalFolder"), () => void spaceSync.linkSpaceToLocalFolder(folder.id).catch(() => {}));
+          addSep();
+          addItem("link-local", t("linkLocalFolder"), ICONS.folder, () => void spaceSync.linkSpaceToLocalFolder(folder.id).catch(() => {}));
         }
-        addItem("sync-now", t("syncNow"), () => void spaceSync.syncSpace(folder.id, { silent: false }).catch(() => {}));
-        addSep();
-        addItem("rename", t("renameOnThisDevice"), () => startInlineRename("folder", folder.id));
         addSep();
         if (folder.sharedSpace.role === "owner") {
-          addItem("stop-sharing", t("stopSharing"), () => requestStopSharingFolderUi(folder.id), "row-menu-danger");
+          addItem("stop-sharing", t("stopSharing"), ICONS.xCircle, () => requestStopSharingFolderUi(folder.id), "row-menu-danger");
         } else {
-          addItem("leave-space", t("leaveFolder"), () => requestLeaveSharedFolderUi(folder.id), "row-menu-danger");
+          addItem("leave-space", t("leaveFolder"), ICONS.logOut, () => requestLeaveSharedFolderUi(folder.id), "row-menu-danger");
         }
       }
 
@@ -6639,6 +6698,12 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       const folder = workspaceState.folders.find(f => f.id === folderId);
       if (!folder) return;
       if (spaceRuntime.activeCoachMark) dismissCoachMark(true);
+      if (!deviceFlowAuth.isSignedIn()) {
+        requestSignInForAction({ type: "share", folderId: folder.id }, () => {
+          openShareSpaceModal(folder.id);
+        });
+        return;
+      }
       setSpacesBanner("shareSpaceBanner", "");
       setSpacesBanner("peopleErrorBanner", "");
       clearShareLookupCards();
@@ -8765,7 +8830,8 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
       "versionHistory", "restoreVersion", "saved", "synced", "syncing", "offline", "needsAttention",
       "lastEdited", "changedSince", "showChanges", "bothKept", "keepMine", "keepTheirs", "keepBoth", "conflictCopyTitle",
       "leaveFolder", "stopSharing", "useWithAI", "copyForAI", "promptTemplates", "pasteAIAnswer", "copyFolderPath", "sendCopy",
-      "continueGitHub", "noAccount", "whyGitHub", "whyGitHubBody", "codeCopied", "waitingGitHub", "signedInAs", "otherSignIn"
+      "continueGitHub", "noAccount", "whyGitHub", "whyGitHubBody", "codeCopied", "waitingGitHub", "signedInAs", "otherSignIn",
+      "sortBy", "sortDateModified", "sortName", "createPdf"
     ];
 
     if (typeof window !== "undefined") {
@@ -8819,6 +8885,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
         createNewSharedFolderFlow,
         openNewFolderPlusMenu,
         openFolderActionMenu,
+        setFolderSortOrder,
         stopSharingFolderUi,
         leaveSharedSpace,
         requestSignInForAction,

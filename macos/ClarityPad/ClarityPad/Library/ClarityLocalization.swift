@@ -589,6 +589,9 @@ final class ClarityL10n: ObservableObject {
         case chooseFinderLocation
         case noLinkedProjectsPrompt
         case restoreUnlinkedNotes
+        case createPDF
+        case settings
+        case settingsShortcutHelp
     }
 
     private struct Translations {
@@ -3024,6 +3027,12 @@ final class ClarityL10n: ObservableObject {
             )
         case .restoreUnlinkedNotes:
             return Translations(en: "Show Unlinked Files", tr: "Bağlantısı Koparılanları Göster", de: "Getrennte Dateien anzeigen")
+        case .createPDF:
+            return Translations(en: "Create PDF", tr: "PDF Oluştur", de: "PDF erstellen")
+        case .settings:
+            return Translations(en: "Settings", tr: "Ayarlar", de: "Einstellungen")
+        case .settingsShortcutHelp:
+            return Translations(en: "Settings (⌘,)", tr: "Ayarlar (⌘,)", de: "Einstellungen (⌘,)")
         }
     }
 }

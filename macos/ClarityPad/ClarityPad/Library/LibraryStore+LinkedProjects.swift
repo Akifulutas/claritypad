@@ -87,6 +87,10 @@ extension LibraryStore {
         if isUntitledCreation {
             untitledAutoRenameCandidateIds.insert(note.id)
         }
+        if !cleanSubdir.isEmpty {
+            clearUnlinkedSubfoldersCovering(cleanSubdir, inFolderIndex: folderIdx)
+            ensureSubfolderAncestorsVisible(cleanSubdir, inFolderId: folderId)
+        }
         clearUnlinkedRelativePath(relPath, inFolderIndex: folderIdx)
         cacheContent(normalizedContent, for: note.id)
         index.notes.append(note)
@@ -197,11 +201,11 @@ extension LibraryStore {
         }
 
         let relSubdir = cleanParent.isEmpty ? candidate : "\(cleanParent)/\(candidate)"
-        var existing = linkedProjectSubdirectories[folderId] ?? []
-        if !existing.contains(where: { $0.lowercased() == relSubdir.lowercased() }) {
-            existing.append(relSubdir)
-            linkedProjectSubdirectories[folderId] = existing
+        if let fIdx = index.folders.firstIndex(where: { $0.id == folderId }) {
+            clearUnlinkedSubfoldersCovering(relSubdir, inFolderIndex: fIdx)
+            saveIndexAtomically()
         }
+        ensureSubfolderAncestorsVisible(relSubdir, inFolderId: folderId)
         projectRootStore.triggerScan(folderId: folderId)
         return relSubdir
     }
@@ -281,6 +285,9 @@ extension LibraryStore {
             index.notes[noteIdx].relativePath = computedRel
             if let targetIdx = index.folders.firstIndex(where: { $0.id == targetFolderId }) {
                 clearUnlinkedRelativePath(computedRel, inFolderIndex: targetIdx)
+                if !cleanSubdir.isEmpty {
+                    ensureSubfolderAncestorsVisible(cleanSubdir, inFolderId: targetFolderId)
+                }
             }
         } else {
             index.notes[noteIdx].externalFilePath = nil
@@ -456,14 +463,28 @@ extension LibraryStore {
         return true
     }
 
-    /// Changes the display sort order (`dateModified` or `name`) for files inside a project.
+    /// Changes the display sort order (`dateModified` or `name`) for files inside any project
+    /// (linked Finder, shared, or local), updating note `order` and derived sidebar caches
+    /// without overriding manual drag-reorder when `setProjectSortOrder` is not called.
     func setProjectSortOrder(_ sortOrder: LibraryProjectSortOrder, for folderId: String) {
-        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
-              index.folders[idx].sortOrder != sortOrder else {
+        guard let idx = index.folders.firstIndex(where: { $0.id == folderId }) else {
+            return
+        }
+        let existingFolderNotes = index.notes.filter { $0.folderId == folderId }
+        let sorted = sortNotes(existingFolderNotes, using: sortOrder)
+        let orderChanged = sorted.enumerated().contains { order, note in
+            note.order != order
+        }
+        guard index.folders[idx].sortOrder != sortOrder || orderChanged else {
             return
         }
         index.folders[idx].sortOrder = sortOrder
-        reapplyProjectSortOrder(for: folderId)
+        for (order, note) in sorted.enumerated() {
+            if let noteIdx = index.notes.firstIndex(where: { $0.id == note.id }) {
+                index.notes[noteIdx].order = order
+            }
+        }
+        rebuildSidebarCaches()
         saveIndexAtomically()
     }
 
@@ -555,7 +576,12 @@ extension LibraryStore {
             return
         }
 
-        linkedProjectSubdirectories[snapshot.folderId] = snapshot.subDirectories
+        let unlinkedSubfolders = index.folders[folderIdx].unlinkedSubfolderRelativePaths
+        linkedProjectSubdirectories[snapshot.folderId] = snapshot.subDirectories.filter { dir in
+            !unlinkedSubfolders.contains { sub in
+                Self.isRelativePath(dir, equalOrInsideSubfolder: sub)
+            }
+        }
 
         // Map existing notes by normalized NFC file path so note IDs stay stable across edits & rescans.
         var existingByFileKey: [String: LibraryNote] = [:]
@@ -578,7 +604,8 @@ extension LibraryStore {
 
         for (idx, scanned) in snapshot.notes.enumerated() {
             let relKey = Self.normalizedRelativePathKey(scanned.relativePath)
-            if unlinkedKeys.contains(relKey) {
+            if unlinkedKeys.contains(relKey)
+                || unlinkedSubfolders.contains(where: { Self.isRelativePath(scanned.relativePath, equalOrInsideSubfolder: $0) }) {
                 continue
             }
             let stdPath = NoteTextUtilities.normalizeAbsoluteNFCPath(scanned.url.standardizedFileURL.path)
@@ -731,17 +758,118 @@ extension LibraryStore {
         return URL(fileURLWithPath: NoteTextUtilities.normalizeAbsoluteNFCPath(path), isDirectory: true)
     }
 
-    // MARK: - Private Helpers
+    // MARK: - Unlink Subfolders & Relink Helpers
 
-    /// Clears unlinked-note suppressions in a linked project and rescans so unlinked files reappear.
+    /// Boundary-safe NFC/case-insensitive relative path containment check (`"doc"` matches `"doc"` and `"doc/a.md"`,
+    /// NEVER `"docs"` or `"docs/a.md"`).
+    static func isRelativePath(_ relativePath: String, equalOrInsideSubfolder subfolderRelativePath: String) -> Bool {
+        let pathKey = normalizedRelativePathKey(relativePath)
+        let subKey = normalizedRelativePathKey(subfolderRelativePath)
+        guard !pathKey.isEmpty, !subKey.isEmpty else { return false }
+        return pathKey == subKey || pathKey.hasPrefix(subKey + "/")
+    }
+
+    /// Unlinks a subfolder (and all nested subfolders & notes under it) from ClarityPad's sidebar ONLY.
+    /// Finder-First safety: NEVER deletes, moves, or modifies anything on disk. Supports 5s Undo and `Show Unlinked Files`.
+    @discardableResult
+    func unlinkSubfolder(inFolderId folderId: String, subfolderRelativePath: String) -> Bool {
+        flushPendingSaves()
+        guard let folderIdx = index.folders.firstIndex(where: { $0.id == folderId }),
+              index.folders[folderIdx].isLinkedFinderProject else {
+            return false
+        }
+
+        let trimmedSub = subfolderRelativePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanSub = NoteTextUtilities.normalizeNFCPath(trimmedSub)
+        let subKey = Self.normalizedRelativePathKey(cleanSub)
+        guard !subKey.isEmpty else { return false }
+
+        let alreadyRecorded = index.folders[folderIdx].unlinkedSubfolderRelativePaths.contains {
+            Self.normalizedRelativePathKey($0) == subKey
+        }
+        let existingSubdirs = linkedProjectSubdirectories[folderId] ?? []
+        let hasMatchingSubdir = existingSubdirs.contains { Self.isRelativePath($0, equalOrInsideSubfolder: cleanSub) }
+        let matchingNotes = index.notes.filter {
+            $0.folderId == folderId && Self.isRelativePath($0.relativePath, equalOrInsideSubfolder: cleanSub)
+        }
+        guard !alreadyRecorded || hasMatchingSubdir || !matchingNotes.isEmpty else {
+            return false
+        }
+
+        let indexSnapshot = index
+        let subdirsSnapshot = linkedProjectSubdirectories
+        var savedContents: [String: String] = [:]
+        for note in matchingNotes {
+            savedContents[note.id] = (note.id == index.activeNoteId) ? activeContent : contentForNote(id: note.id)
+        }
+
+        let displayName = NoteTextUtilities.normalizeNFCSegment((cleanSub as NSString).lastPathComponent)
+        let undoMessage = "Removed \u{201C}\(displayName.isEmpty ? cleanSub : displayName)\u{201D} from library."
+
+        if !alreadyRecorded {
+            index.folders[folderIdx].unlinkedSubfolderRelativePaths.append(cleanSub)
+        }
+        if var subdirs = linkedProjectSubdirectories[folderId] {
+            subdirs.removeAll { Self.isRelativePath($0, equalOrInsideSubfolder: cleanSub) }
+            linkedProjectSubdirectories[folderId] = subdirs
+        }
+
+        let removedNoteIds = Set(matchingNotes.map(\.id))
+        let activeRemovedOrder = matchingNotes.first(where: { $0.id == index.activeNoteId })?.order ?? 0
+        let wasActiveRemoved = index.activeNoteId.map { removedNoteIds.contains($0) } ?? false
+
+        for note in matchingNotes {
+            evictCache(for: note.id)
+            dirtyContents.removeValue(forKey: note.id)
+            untitledAutoRenameCandidateIds.remove(note.id)
+        }
+
+        registerUndoAction(
+            kind: .deleteNote,
+            message: undoMessage,
+            indexSnapshot: indexSnapshot,
+            savedContents: savedContents,
+            trashedItems: [],
+            linkedSubdirectoriesSnapshot: subdirsSnapshot
+        )
+
+        if !removedNoteIds.isEmpty {
+            index.notes.removeAll { removedNoteIds.contains($0.id) }
+            reindexNotes(inFolder: folderId)
+        }
+
+        if wasActiveRemoved {
+            selectionSequence += 1
+            let remaining = sortedNotes(for: folderId)
+            if !remaining.isEmpty {
+                let nextNote = remaining[min(activeRemovedOrder, remaining.count - 1)]
+                index.activeNoteId = nextNote.id
+                let loaded = readNoteContentSynchronously(id: nextNote.id)
+                activeContent = loaded
+                cacheContent(loaded, for: nextNote.id)
+            } else {
+                selectMostRecentlyUpdatedNote(preservingSelectedFolder: index.ui.sidebarView == .folder)
+            }
+        } else {
+            ensureActiveNoteIfNotesExist(preservingSelectedFolder: index.ui.sidebarView == .folder)
+        }
+
+        rebuildSidebarCaches()
+        saveState = .idle
+        saveIndexAtomically()
+        return true
+    }
+
+    /// Clears unlinked note & subfolder suppressions in a linked project and rescans so unlinked items reappear.
     @discardableResult
     func relinkAllNotes(inFolderId folderId: String) -> Bool {
         guard let idx = index.folders.firstIndex(where: { $0.id == folderId }),
               index.folders[idx].isLinkedFinderProject,
-              !index.folders[idx].unlinkedNoteRelativePaths.isEmpty else {
+              index.folders[idx].hasUnlinkedItems else {
             return false
         }
         index.folders[idx].unlinkedNoteRelativePaths.removeAll()
+        index.folders[idx].unlinkedSubfolderRelativePaths.removeAll()
         saveIndexAtomically()
         projectRootStore.triggerScan(folderId: folderId)
         return true
@@ -752,6 +880,38 @@ extension LibraryStore {
         guard !targetKey.isEmpty else { return }
         index.folders[folderIdx].unlinkedNoteRelativePaths.removeAll {
             Self.normalizedRelativePathKey($0) == targetKey
+        }
+        clearUnlinkedSubfoldersCovering(relativePath, inFolderIndex: folderIdx)
+    }
+
+    private func clearUnlinkedSubfoldersCovering(_ relativePath: String, inFolderIndex folderIdx: Int) {
+        let targetKey = Self.normalizedRelativePathKey(relativePath)
+        guard !targetKey.isEmpty else { return }
+        index.folders[folderIdx].unlinkedSubfolderRelativePaths.removeAll { unlinkedSub in
+            Self.isRelativePath(relativePath, equalOrInsideSubfolder: unlinkedSub)
+        }
+    }
+
+    private func ensureSubfolderAncestorsVisible(_ subfolderRelativePath: String, inFolderId folderId: String) {
+        let clean = NoteTextUtilities.normalizeNFCPath(
+            subfolderRelativePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        )
+        guard !clean.isEmpty else { return }
+        let parts = clean.split(separator: "/").map(String.init)
+        var existing = linkedProjectSubdirectories[folderId] ?? []
+        var existingKeys = Set(existing.map { Self.normalizedRelativePathKey($0) })
+        var running = ""
+        var changed = false
+        for part in parts {
+            running = running.isEmpty ? part : "\(running)/\(part)"
+            let key = Self.normalizedRelativePathKey(running)
+            if existingKeys.insert(key).inserted {
+                existing.append(running)
+                changed = true
+            }
+        }
+        if changed {
+            linkedProjectSubdirectories[folderId] = existing
         }
     }
 
@@ -817,6 +977,10 @@ extension LibraryStore {
         }
 
         let cleanSubdir = NoteTextUtilities.normalizeNFCPath(subfolderRelativePath)
+        if !cleanSubdir.isEmpty {
+            clearUnlinkedSubfoldersCovering(cleanSubdir, inFolderIndex: folderIdx)
+            ensureSubfolderAncestorsVisible(cleanSubdir, inFolderId: folderId)
+        }
         let destDir = cleanSubdir.isEmpty ? rootURL : rootURL.appendingPathComponent(cleanSubdir, isDirectory: true)
 
         let scopedRoot = rootURL.startAccessingSecurityScopedResource()
@@ -826,7 +990,7 @@ extension LibraryStore {
 
         let collected = Self.collectSupportedImportURLs(from: urls)
         let fileURLs = collected.files
-        var skippedCount = collected.skippedCount
+        let skippedCount = collected.skippedCount
         var failedCount = 0
 
         guard !fileURLs.isEmpty else {

@@ -1043,7 +1043,11 @@
         filterConflicts: "Conflicts",
         openInClarityPadMacApp: "Open in ClarityPad Mac app",
         imageTooLarge5Mb: "Image is too large (max 5 MB).",
-        updatedByAuthor: "Updated by @{login}"
+        updatedByAuthor: "Updated by @{login}",
+        sortBy: "Sort by",
+        sortDateModified: "Date modified",
+        sortName: "Name",
+        createPdf: "Create PDF"
       },
       tr: {
         allNotes: "Tüm Notlar",
@@ -1347,7 +1351,11 @@
         filterConflicts: "Çakışmalar",
         openInClarityPadMacApp: "ClarityPad Mac uygulamasında aç",
         imageTooLarge5Mb: "Görsel çok büyük (en fazla 5 MB).",
-        updatedByAuthor: "@{login} tarafından güncellendi"
+        updatedByAuthor: "@{login} tarafından güncellendi",
+        sortBy: "Sırala",
+        sortDateModified: "Değiştirme tarihi",
+        sortName: "Ad",
+        createPdf: "PDF Oluştur"
       },
       de: {
         allNotes: "Alle Notizen",
@@ -1651,7 +1659,11 @@
         filterConflicts: "Konflikte",
         openInClarityPadMacApp: "In ClarityPad-Mac-App öffnen",
         imageTooLarge5Mb: "Bild ist zu groß (max. 5 MB).",
-        updatedByAuthor: "Aktualisiert von @{login}"
+        updatedByAuthor: "Aktualisiert von @{login}",
+        sortBy: "Sortieren nach",
+        sortDateModified: "Änderungsdatum",
+        sortName: "Name",
+        createPdf: "PDF erstellen"
       }
     };
 
@@ -1687,6 +1699,10 @@
       }
       const emptyNoteTitle = document.querySelector("#preview .empty-state-title");
       if (emptyNoteTitle) emptyNoteTitle.textContent = t("emptyNote");
+      const sidebarSettingsEl = document.getElementById("sidebarSettingsBtn");
+      if (sidebarSettingsEl && typeof sidebarSettingsEl.setAttribute === "function") {
+        sidebarSettingsEl.setAttribute("aria-label", t("settingsTitle"));
+      }
     }
 
     function setAppLanguage(lang, persist = true) {
@@ -4817,6 +4833,7 @@
               };
             }
           }
+          const sortOrder = (f.sortOrder === "name" || f.sortOrder === "dateModified") ? f.sortOrder : undefined;
           return {
             id,
             name: (typeof f.name === "string" && f.name.trim()) ? f.name.trim() : "Untitled Folder",
@@ -4824,6 +4841,7 @@
             parentId: rawParentId,
             createdAt,
             updatedAt,
+            sortOrder,
             sharedSpace,
             _idx: idx
           };
@@ -4838,6 +4856,7 @@
             createdAt: f.createdAt,
             updatedAt: f.updatedAt
           };
+          if (f.sortOrder) out.sortOrder = f.sortOrder;
           if (f.sharedSpace) out.sharedSpace = f.sharedSpace;
           return out;
         });
@@ -7263,6 +7282,42 @@
       return true;
     }
 
+    function setFolderSortOrder(folderId, sortOrder) {
+      if (sortOrder !== "dateModified" && sortOrder !== "name") return false;
+      const folder = workspaceState && Array.isArray(workspaceState.folders)
+        ? workspaceState.folders.find(f => f.id === folderId)
+        : null;
+      if (!folder) return false;
+
+      folder.sortOrder = sortOrder;
+      folder.updatedAt = Date.now();
+
+      const group = workspaceState.notes.filter(n => n.folderId === folder.id);
+      if (sortOrder === "name") {
+        group.sort((a, b) => {
+          const cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { numeric: true, sensitivity: "base" });
+          if (cmp !== 0) return cmp;
+          return (a.order - b.order) || String(a.id).localeCompare(String(b.id));
+        });
+      } else {
+        group.sort((a, b) => {
+          const diff = (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+          if (diff !== 0) return diff;
+          const cDiff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+          if (cDiff !== 0) return cDiff;
+          const cmp = String(a.title || "").localeCompare(String(b.title || ""), undefined, { numeric: true, sensitivity: "base" });
+          if (cmp !== 0) return cmp;
+          return (a.order - b.order) || String(a.id).localeCompare(String(b.id));
+        });
+      }
+      group.forEach((item, idx) => {
+        item.order = idx;
+      });
+      saveWorkspaceIndex(group);
+      syncWorkspaceView();
+      return true;
+    }
+
     function reorderNoteInAllNotes(srcId, targetId, before = true) {
       const srcNote = workspaceState.notes.find(n => n.id === srcId);
       const targetNote = workspaceState.notes.find(n => n.id === targetId);
@@ -7523,7 +7578,7 @@
       toggle.setAttribute("aria-haspopup", "menu");
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("data-action", toggleAction);
-      toggle.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span>${escapeHtml(label)}</span><span class="row-menu-submenu-caret" aria-hidden="true">▸</span>`;
+      toggle.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span class="row-menu-label">${escapeHtml(label)}</span><span class="row-menu-submenu-caret" aria-hidden="true">▸</span>`;
 
       const sub = document.createElement("div");
       sub.className = "row-menu-submenu";
@@ -7598,7 +7653,7 @@
         if (extraClass) btn.className = extraClass;
         if (disabled) btn.setAttribute("aria-disabled", "true");
         const scHtml = shortcut ? `<span class="row-menu-shortcut">${escapeHtml(shortcut)}</span>` : "";
-        btn.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span>${escapeHtml(label)}</span>${scHtml}`;
+        btn.innerHTML = `${iconMarkup ? createSvgIconMarkup(iconMarkup) : ""}<span class="row-menu-label">${escapeHtml(label)}</span>${scHtml}`;
         return btn;
       };
 
@@ -7651,6 +7706,13 @@
         void printNotePdfById(note.id);
       });
 
+      const createPdfBtn = makeItem("create-pdf", t("createPdf"), '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>');
+      createPdfBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        closeRowActionMenu();
+        void printNotePdfById(note.id);
+      });
+
       const deleteBtn = makeItem("delete", t("delete"), '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>', false, "row-menu-danger");
       deleteBtn.addEventListener("click", e => {
         e.stopPropagation();
@@ -7659,13 +7721,14 @@
       });
 
       if (sharedFolder && typeof appendSharedNoteMenuItems === "function") {
-        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Move · ─ · Delete
+        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Move · Create PDF · ─ · Delete
         appendSharedNoteMenuItems(menu, note, makeItem, [sendCopyMdBtn, sendCopyPdfBtn]);
         menu.appendChild(makeSep());
         menu.appendChild(renameBtn);
         menu.appendChild(moveUpBtn);
         menu.appendChild(moveDownBtn);
         menu.appendChild(moveToBtn);
+        menu.appendChild(createPdfBtn);
         menu.appendChild(makeSep());
         menu.appendChild(deleteBtn);
       } else {
@@ -7679,6 +7742,7 @@
           iconMarkup: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>',
           items: [sendCopyMdBtn, sendCopyPdfBtn]
         });
+        menu.appendChild(createPdfBtn);
         menu.appendChild(makeSep());
         menu.appendChild(deleteBtn);
       }
@@ -8007,22 +8071,7 @@
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, spaceMenuBtn);
       });
 
-      const newNoteBtn = document.createElement("button");
-      newNoteBtn.type = "button";
-      newNoteBtn.className = "row-action-btn";
-      newNoteBtn.setAttribute("data-action", "new-note");
-      newNoteBtn.setAttribute("aria-label", "New note in project");
-      newNoteBtn.title = "New note";
-      newNoteBtn.innerHTML = createSvgIconMarkup('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>');
-      newNoteBtn.addEventListener("click", e => {
-        e.stopPropagation();
-        collapsedProjectIds.delete(folderId);
-        workspaceState.activeFolderId = folderId;
-        createNewNoteDirectly();
-      });
-
       actions.appendChild(spaceMenuBtn);
-      actions.appendChild(newNoteBtn);
 
       li.appendChild(iconWrap);
       li.appendChild(nameSpan);
@@ -8038,16 +8087,31 @@
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, li);
       });
 
+      let preClickCollapsed = null;
       li.addEventListener("click", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         if (e.detail >= 2) return;
-        if (collapsedProjectIds.has(folderId)) collapsedProjectIds.delete(folderId);
+        const wasCollapsed = collapsedProjectIds.has(folderId);
+        preClickCollapsed = wasCollapsed;
+        if (wasCollapsed) collapsedProjectIds.delete(folderId);
         else collapsedProjectIds.add(folderId);
-        selectFolder(folderId, { fromUserAction: true });
+        renderLibrarySidebar();
+        const isAllView = Boolean(workspaceState.ui && workspaceState.ui.sidebarView === "all");
+        const isMobileFolders = isMobileViewport() && mobileNavScreen === "folders";
+        const sameActiveFolder = !isAllView && workspaceState.activeFolderId === folderId;
+        if (isMobileFolders || !sameActiveFolder || (wasCollapsed && !workspaceState.activeNoteId)) {
+          selectFolder(folderId, { fromUserAction: true });
+        }
       });
       li.addEventListener("dblclick", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
         e.stopPropagation();
+        if (preClickCollapsed !== null) {
+          if (preClickCollapsed) collapsedProjectIds.add(folderId);
+          else collapsedProjectIds.delete(folderId);
+          preClickCollapsed = null;
+          renderLibrarySidebar();
+        }
         startInlineRename("folder", folderId);
       });
       li.addEventListener("keydown", e => {
@@ -8758,27 +8822,62 @@
           subList.setAttribute("role", "list");
           filteredFolderNotes.forEach(note => {
             const nLi = document.createElement("li");
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "tree-note-row" + (note.id === workspaceState.activeNoteId ? " active" : "");
-            btn.setAttribute("data-note-id", note.id);
+            nLi.className = "tree-note-item";
+            const rowDiv = document.createElement("div");
+            rowDiv.className = "tree-note-row" + (note.id === workspaceState.activeNoteId ? " active" : "");
+            rowDiv.setAttribute("data-note-id", note.id);
+            rowDiv.tabIndex = 0;
+
             const titleSpan = document.createElement("span");
             titleSpan.className = "tree-note-title";
             titleSpan.textContent = note.title || "Untitled Note";
             titleSpan.title = note.title || "Untitled Note";
-            btn.appendChild(titleSpan);
+            rowDiv.appendChild(titleSpan);
+
             if (spacesActive && !note.isConflictLocalCopy && typeof isSharedNoteUnread === "function" && isSharedNoteUnread(note)) {
               const dot = document.createElement("span");
               dot.className = "sidebar-unread-dot";
-              btn.appendChild(dot);
+              rowDiv.appendChild(dot);
             }
-            btn.addEventListener("click", () => { void selectNote(note.id); });
-            btn.addEventListener("contextmenu", e => {
+
+            const noteActions = document.createElement("div");
+            noteActions.className = "row-actions";
+            const noteMoreBtn = document.createElement("button");
+            noteMoreBtn.type = "button";
+            noteMoreBtn.className = "row-action-btn";
+            noteMoreBtn.setAttribute("data-action", "note-menu");
+            noteMoreBtn.setAttribute("aria-label", t("noteActionsLabel"));
+            noteMoreBtn.title = "More actions";
+            noteMoreBtn.textContent = "⋯";
+            noteMoreBtn.addEventListener("click", e => {
+              e.stopPropagation();
+              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, noteMoreBtn);
+            });
+            noteActions.appendChild(noteMoreBtn);
+            rowDiv.appendChild(noteActions);
+
+            rowDiv.addEventListener("click", e => {
+              if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
+              void selectNote(note.id);
+            });
+            rowDiv.addEventListener("keydown", e => {
+              if (e.target !== rowDiv) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                void selectNote(note.id);
+              } else if (e.key === "F2") {
+                e.preventDefault();
+                e.stopPropagation();
+                startInlineRename("note", note.id);
+              }
+            });
+            rowDiv.addEventListener("contextmenu", e => {
+              if (e.target && typeof e.target.closest === "function" && e.target.closest("input")) return;
               e.preventDefault();
               e.stopPropagation();
-              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, btn);
+              if (typeof openRowActionMenu === "function") openRowActionMenu(note.id, rowDiv);
             });
-            nLi.appendChild(btn);
+            nLi.appendChild(rowDiv);
             subList.appendChild(nLi);
           });
           nodes.push(subList);

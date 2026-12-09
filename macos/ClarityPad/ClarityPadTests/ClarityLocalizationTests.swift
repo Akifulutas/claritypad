@@ -270,5 +270,16 @@ final class ClarityLocalizationTests: XCTestCase {
         l10n.language = .turkish
         XCTAssertEqual(l10n[.unlinkNote], "Bağlantıyı Kopar")
         XCTAssertEqual(l10n.localizedUndoMessage(kindRawValue: "deleteNote", rawMessage: "Removed 3 notes from library."), "3 not kitaplıktan kaldırıldı.")
+
+        // Create PDF & Settings localized labels across EN / TR / DE
+        XCTAssertEqual(ClarityL10n.string(for: .createPDF, language: .english), "Create PDF")
+        XCTAssertEqual(ClarityL10n.string(for: .createPDF, language: .turkish), "PDF Oluştur")
+        XCTAssertEqual(ClarityL10n.string(for: .createPDF, language: .german), "PDF erstellen")
+        XCTAssertEqual(ClarityL10n.string(for: .settings, language: .english), "Settings")
+        XCTAssertEqual(ClarityL10n.string(for: .settings, language: .turkish), "Ayarlar")
+        XCTAssertEqual(ClarityL10n.string(for: .settings, language: .german), "Einstellungen")
+        XCTAssertEqual(ClarityL10n.string(for: .settingsShortcutHelp, language: .english), "Settings (⌘,)")
+        XCTAssertEqual(ClarityL10n.string(for: .settingsShortcutHelp, language: .turkish), "Ayarlar (⌘,)")
+        XCTAssertEqual(ClarityL10n.string(for: .settingsShortcutHelp, language: .german), "Einstellungen (⌘,)")
     }
 }

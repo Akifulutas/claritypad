@@ -2437,7 +2437,8 @@ final class LibraryStore: ObservableObject {
         message: String,
         indexSnapshot: LibraryWorkspaceIndex,
         savedContents: [String: String],
-        trashedItems: [LibraryUndoAction.TrashedItem] = []
+        trashedItems: [LibraryUndoAction.TrashedItem] = [],
+        linkedSubdirectoriesSnapshot: [String: [String]]? = nil
     ) {
         undoDismissTask?.cancel()
         let action = LibraryUndoAction(
@@ -2447,6 +2448,7 @@ final class LibraryStore: ObservableObject {
             indexSnapshot: indexSnapshot,
             savedContents: savedContents,
             trashedItems: trashedItems,
+            linkedSubdirectoriesSnapshot: linkedSubdirectoriesSnapshot,
             expiresAt: Date().addingTimeInterval(Self.undoWindowSeconds)
         )
         activeUndo = action
@@ -2516,6 +2518,9 @@ final class LibraryStore: ObservableObject {
 
         selectionSequence += 1
         index = restored
+        if let restoredSubdirs = undo.linkedSubdirectoriesSnapshot {
+            linkedProjectSubdirectories = restoredSubdirs
+        }
         for note in restored.notes {
             if let remotePath = note.remote?.path {
                 pendingDeletedRemotePaths[note.folderId]?.remove(remotePath)

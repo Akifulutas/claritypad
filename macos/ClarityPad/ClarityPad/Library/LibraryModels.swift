@@ -87,10 +87,15 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
     var sortOrder: LibraryProjectSortOrder
     /// Relative NFC paths intentionally unlinked from ClarityPad's sidebar (never deleted on disk).
     var unlinkedNoteRelativePaths: [String]
+    /// Relative NFC subfolder paths intentionally unlinked from ClarityPad's sidebar (never deleted on disk).
+    var unlinkedSubfolderRelativePaths: [String]
 
     var isSharedSpace: Bool { sharedSpace != nil }
     var isLinkedFinderProject: Bool {
         linkedDirectoryPath != nil || linkedDirectoryBookmarkData != nil
+    }
+    var hasUnlinkedItems: Bool {
+        !unlinkedNoteRelativePaths.isEmpty || !unlinkedSubfolderRelativePaths.isEmpty
     }
 
     init(
@@ -104,7 +109,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         linkedDirectoryPath: String? = nil,
         linkedDirectoryBookmarkData: Data? = nil,
         sortOrder: LibraryProjectSortOrder = .dateModified,
-        unlinkedNoteRelativePaths: [String] = []
+        unlinkedNoteRelativePaths: [String] = [],
+        unlinkedSubfolderRelativePaths: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -117,6 +123,7 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         self.linkedDirectoryBookmarkData = linkedDirectoryBookmarkData
         self.sortOrder = sortOrder
         self.unlinkedNoteRelativePaths = unlinkedNoteRelativePaths.map(NoteTextUtilities.normalizeNFCPath)
+        self.unlinkedSubfolderRelativePaths = unlinkedSubfolderRelativePaths.map(NoteTextUtilities.normalizeNFCPath)
     }
 
     init(from decoder: Decoder) throws {
@@ -134,6 +141,8 @@ struct LibraryFolder: Identifiable, Codable, Equatable, Sendable {
         linkedDirectoryBookmarkData = try c.decodeIfPresent(Data.self, forKey: .linkedDirectoryBookmarkData)
         sortOrder = try c.decodeIfPresent(LibraryProjectSortOrder.self, forKey: .sortOrder) ?? .dateModified
         unlinkedNoteRelativePaths = (try c.decodeIfPresent([String].self, forKey: .unlinkedNoteRelativePaths) ?? [])
+            .map(NoteTextUtilities.normalizeNFCPath)
+        unlinkedSubfolderRelativePaths = (try c.decodeIfPresent([String].self, forKey: .unlinkedSubfolderRelativePaths) ?? [])
             .map(NoteTextUtilities.normalizeNFCPath)
     }
 }
@@ -416,6 +425,7 @@ struct LibraryUndoAction: Equatable, Sendable {
     let indexSnapshot: LibraryWorkspaceIndex
     let savedContents: [String: String]
     let trashedItems: [TrashedItem]
+    let linkedSubdirectoriesSnapshot: [String: [String]]?
     let expiresAt: Date
 
     init(
@@ -425,6 +435,7 @@ struct LibraryUndoAction: Equatable, Sendable {
         indexSnapshot: LibraryWorkspaceIndex,
         savedContents: [String: String],
         trashedItems: [TrashedItem] = [],
+        linkedSubdirectoriesSnapshot: [String: [String]]? = nil,
         expiresAt: Date
     ) {
         self.id = id
@@ -433,6 +444,7 @@ struct LibraryUndoAction: Equatable, Sendable {
         self.indexSnapshot = indexSnapshot
         self.savedContents = savedContents
         self.trashedItems = trashedItems
+        self.linkedSubdirectoriesSnapshot = linkedSubdirectoriesSnapshot
         self.expiresAt = expiresAt
     }
 }

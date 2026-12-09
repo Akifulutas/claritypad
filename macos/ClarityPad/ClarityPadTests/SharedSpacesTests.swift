@@ -2978,6 +2978,10 @@ final class SharedSpacesTests: XCTestCase {
             contentsOf: viewsDir.appendingPathComponent("LibraryFoldersColumnView.swift"),
             encoding: .utf8
         )
+        let menuEngineSource = try String(
+            contentsOf: viewsDir.appendingPathComponent("SidebarContextMenu.swift"),
+            encoding: .utf8
+        )
         XCTAssertTrue(
             foldersViewSource.contains("ProjectFolderOutlineIcon("),
             "Unified Projects tree must render custom open/closed folder outline icons"
@@ -2986,19 +2990,19 @@ final class SharedSpacesTests: XCTestCase {
             foldersViewSource.contains("return shared.role == .owner ? .stopSharing : .leaveFolder"),
             "LibraryFolderDestructiveAction must resolve shared folders strictly to .stopSharing (owner) or .leaveFolder (member)"
         )
-        if let ctxRange = foldersViewSource.range(of: "private var folderMenuButtons: some View {\n        if SharedSpacesFeatureGate.isActive && folder.isSharedSpace {"),
-           let elseRange = foldersViewSource.range(of: "} else {", range: ctxRange.upperBound..<foldersViewSource.endIndex) {
-            let sharedMenuBlock = String(foldersViewSource[ctxRange.upperBound..<elseRange.lowerBound])
+        if let ctxRange = menuEngineSource.range(of: "if isSharedSpacesEnabled && folder.isSharedSpace {"),
+           let elseRange = menuEngineSource.range(of: "} else if folder.isLinkedFinderProject {", range: ctxRange.upperBound..<menuEngineSource.endIndex) {
+            let sharedMenuBlock = String(menuEngineSource[ctxRange.upperBound..<elseRange.lowerBound])
             XCTAssertFalse(
                 sharedMenuBlock.contains("l10n[.deleteFolder]"),
                 "Shared folder context menu MUST NEVER render Delete Folder button"
             )
-            XCTAssertTrue(sharedMenuBlock.contains("case .stopSharing:"), "Owner shared folder menu must handle .stopSharing")
-            XCTAssertTrue(sharedMenuBlock.contains("case .leaveFolder:"), "Member shared folder menu must handle .leaveFolder")
-            XCTAssertTrue(sharedMenuBlock.contains("case .deleteFolder:\n                    EmptyView()"), "Shared folder menu must render EmptyView for .deleteFolder")
+            XCTAssertTrue(sharedMenuBlock.contains("l10n[.stopSharing]"), "Owner shared folder menu must handle stopSharing")
+            XCTAssertTrue(sharedMenuBlock.contains("l10n[.leaveFolder]"), "Member shared folder menu must handle leaveFolder")
             XCTAssertTrue(sharedMenuBlock.contains("l10n[.useWithAI]"), "Shared folder menu must group AI actions under Use with AI")
+            XCTAssertTrue(sharedMenuBlock.contains("sortBySubmenu("), "Shared folder menu must include Sort by submenu")
         } else {
-            XCTFail("Could not inspect shared folder contextMenu branch in LibraryFoldersColumnView.swift")
+            XCTFail("Could not inspect shared folder branch in SidebarContextMenu.swift")
         }
 
         let notesViewSource = try String(
@@ -3567,8 +3571,11 @@ final class SharedSpacesTests: XCTestCase {
         XCTAssertTrue(shareSheetSource.contains("l10n[.openGitHubPageAgain]"))
         XCTAssertTrue(shareSheetSource.contains("l10n[.getNewCode]"))
 
-        // 2. Column 1 Bottom Account Chip (§4.2) gated behind SharedSpacesFeatureGate.isActive
-        XCTAssertTrue(foldersViewSource.contains("if SharedSpacesFeatureGate.isActive {\n                SidebarAccountChipView("))
+        // 2. Column 1 Bottom Account Chip (§4.2) gated behind SharedSpacesFeatureGate.isActive + Settings gear button
+        XCTAssertTrue(foldersViewSource.contains("if SharedSpacesFeatureGate.isActive {"))
+        XCTAssertTrue(foldersViewSource.contains("SidebarAccountChipView("))
+        XCTAssertTrue(foldersViewSource.contains("SidebarSettingsButton("))
+        XCTAssertTrue(foldersViewSource.contains("accessibilityIdentifier(\"sidebar-settings-button\")"))
         XCTAssertTrue(foldersViewSource.contains("accessibilityIdentifier(\"library-account-chip\")"))
         XCTAssertTrue(foldersViewSource.contains("accessibilityIdentifier(\"library-account-sign-in\")"))
         XCTAssertTrue(foldersViewSource.contains("l10n[.manageOnGitHub]"))
@@ -4151,17 +4158,18 @@ final class SharedSpacesTests: XCTestCase {
         XCTAssertTrue(joinViewSource.contains("l10n[.declineInvitation]"))
 
         // 4. Sidebar Pending Invitations + Zero "Delete Folder" on shared folders
+        let menuEngineSource = try String(contentsOf: viewsDir.appendingPathComponent("SidebarContextMenu.swift"), encoding: .utf8)
         XCTAssertTrue(foldersViewSource.contains("ForEach(pendingInvitations) { invitation in"))
         XCTAssertTrue(foldersViewSource.contains("private struct PendingInvitationRowView: View"))
         XCTAssertTrue(foldersViewSource.contains("l10n.sidebarInvitationTitle(folderName: invitation.repo, owner: invitation.inviterLogin)"))
         XCTAssertTrue(foldersViewSource.contains("struct TreeNoteRowView: View"))
-        if let ctxStart = foldersViewSource.range(of: "private var folderMenuButtons: some View {"),
-           let ctxElse = foldersViewSource.range(of: "} else {", range: ctxStart.upperBound..<foldersViewSource.endIndex) {
-            let sharedMenuBlock = String(foldersViewSource[ctxStart.lowerBound..<ctxElse.lowerBound])
+        if let ctxStart = menuEngineSource.range(of: "if isSharedSpacesEnabled && folder.isSharedSpace {"),
+           let ctxElse = menuEngineSource.range(of: "} else if folder.isLinkedFinderProject {", range: ctxStart.upperBound..<menuEngineSource.endIndex) {
+            let sharedMenuBlock = String(menuEngineSource[ctxStart.lowerBound..<ctxElse.lowerBound])
             XCTAssertFalse(sharedMenuBlock.contains("l10n[.deleteFolder]"), "Shared folder context menu must never render Delete Folder")
-            XCTAssertFalse(sharedMenuBlock.contains("action: onDelete"), "Shared folder context menu must never wire Delete Folder action")
+            XCTAssertFalse(sharedMenuBlock.contains("onDeleteFolder"), "Shared folder context menu must never wire Delete Folder action")
         } else {
-            XCTFail("Expected split contextMenu for shared vs local folders in LibraryFoldersColumnView.swift")
+            XCTFail("Expected split shared vs linked folder branches in SidebarContextMenu.swift")
         }
 
         // 5. All UX-3 localization keys & helpers across EN / TR / DE (zero Git jargon, zero legacy nouns)
@@ -4558,7 +4566,7 @@ final class SharedSpacesTests: XCTestCase {
         let otherNote = store.createNote(in: otherFolder.id, title: "Other", content: "# Other", select: true)
         XCTAssertEqual(store.index.activeNoteId, otherNote.id)
 
-        try engine.baseCache.save(prevSeenText, forSha: prevSeenSha)
+        engine.baseCache.save(prevSeenText, forSha: prevSeenSha)
 
         store = try attachSharedSpaceMetadata(
             store: store,
@@ -5470,6 +5478,72 @@ final class SharedSpacesTests: XCTestCase {
         default:
             XCTFail("Expected .upToDate on 304 Not Modified, got \(outcome)")
         }
+    }
+
+    // MARK: - Sign-In Before Opening Share Sheet + Reliable Post-Dismiss Auto-Open
+
+    @MainActor
+    func testShareTriggersRequireSignInFirstAndAutoResumeShareDialogAfterSignIn() async throws {
+        let (store, _, sessionID, _) = try makeMockStore(
+            subDirectory: "share-requires-signin",
+            token: nil,
+            account: nil
+        ) { req in
+            switch (req.method, req.url.path) {
+            case ("GET", "/user"):
+                return mockJSONResponse(url: req.url, json: [
+                    "login": "akif",
+                    "name": "Akif",
+                ])
+            default:
+                return mockEmptyResponse(url: req.url, status: 404)
+            }
+        }
+        defer { MockSharedSpacesURLProtocol.unregister(sessionID) }
+
+        let folder = store.createFolder(name: "Biochemistry")
+        var openedShareTargets: [PendingAuthAction] = []
+        store.pendingAuthActionHandler = { action in
+            openedShareTargets.append(action)
+        }
+
+        // 1. Signed out -> requesting Share queues `.share(folderId:)` and presents sign-in sheet ONLY.
+        XCTAssertFalse(store.isSignedInToGitHub)
+        store.requestSignIn(for: .share(folderId: folder.id))
+        XCTAssertTrue(store.isSignInSheetPresented)
+        XCTAssertEqual(store.pendingAuthAction, .share(folderId: folder.id))
+        XCTAssertTrue(openedShareTargets.isEmpty, "Share sheet must NOT open before sign-in completes")
+
+        // 2. Completing sign-in dismisses sign-in sheet and resumes `.share(folderId:)` to auto-open Share.
+        _ = try await store.signInWithPersonalAccessToken("ghp_share_gate_test", autoResumePendingAction: true)
+        XCTAssertTrue(store.isSignedInToGitHub)
+        XCTAssertFalse(store.isSignInSheetPresented)
+        XCTAssertNil(store.pendingAuthAction)
+        XCTAssertEqual(openedShareTargets, [.share(folderId: folder.id)])
+
+        // 3. Verify LibraryWorkspaceView gates ALL Share/Invite triggers on sign-in and defers sheet across onDismiss.
+        let workspaceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("ClarityPad/Views/LibraryWorkspaceView.swift")
+        let workspaceSource = try String(contentsOf: workspaceURL, encoding: .utf8)
+
+        let openShareRange = try XCTUnwrap(workspaceSource.range(of: "private func openShareDialog(for folderId: String)"))
+        let openInviteRange = try XCTUnwrap(workspaceSource.range(of: "private func openInviteDialog(for folderId: String)", range: openShareRange.upperBound..<workspaceSource.endIndex))
+        let openShareBlock = String(workspaceSource[openShareRange.lowerBound..<openInviteRange.lowerBound])
+        XCTAssertTrue(openShareBlock.contains("guard store.isSignedInToGitHub else"))
+        XCTAssertTrue(openShareBlock.contains("store.requestSignIn(for: .share(folderId: folderId))"))
+
+        let toolbarRange = try XCTUnwrap(workspaceSource.range(of: "private func shareToolbarButton(for note: LibraryNote)"))
+        let toolbarEndRange = try XCTUnwrap(workspaceSource.range(of: "private var notesToolbarTitle", range: toolbarRange.upperBound..<workspaceSource.endIndex))
+        let toolbarBlock = String(workspaceSource[toolbarRange.lowerBound..<toolbarEndRange.lowerBound])
+        XCTAssertTrue(toolbarBlock.contains("openShareDialog(for: note.folderId)"))
+        XCTAssertFalse(toolbarBlock.contains("activeSpaceSheet = .shareSpace("), "Unshared top-right Share button must route through openShareDialog sign-in gate")
+
+        XCTAssertTrue(workspaceSource.contains("openInviteDialog(for: fid)"))
+        XCTAssertTrue(workspaceSource.contains(".sheet(isPresented: $store.isSignInSheetPresented, onDismiss:"))
+        XCTAssertTrue(workspaceSource.contains("handleSignInSheetDismissed()"))
+        XCTAssertTrue(workspaceSource.contains("pendingSpaceSheetAfterSignInDismiss"))
     }
 
     // MARK: - Test Setup Helper (Persists Shared Space Metadata Cleanly Through Store Reload)
