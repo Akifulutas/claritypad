@@ -5,7 +5,7 @@ import WebKit
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-    .appendingPathComponent("QuickMD/QuickMD/Resources")
+    .appendingPathComponent("ClarityPad/ClarityPad/Resources")
 let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1400, height: 800))
 let window = NSWindow(contentRect: web.frame, styleMask: [.borderless], backing: .buffered, defer: false)
 window.contentView = web

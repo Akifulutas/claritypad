@@ -38,9 +38,9 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-PROJECT_PATH="$REPO_ROOT/QuickMD/QuickMD.xcodeproj"
-APP_ENTITLEMENTS="$REPO_ROOT/QuickMD/QuickMD/QuickMD.entitlements"
-QL_ENTITLEMENTS="$REPO_ROOT/QuickMD/ClarityPadQuickLook/ClarityPadQuickLook.entitlements"
+PROJECT_PATH="$REPO_ROOT/ClarityPad/ClarityPad.xcodeproj"
+APP_ENTITLEMENTS="$REPO_ROOT/ClarityPad/ClarityPad/ClarityPad.entitlements"
+QL_ENTITLEMENTS="$REPO_ROOT/ClarityPad/ClarityPadQuickLook/ClarityPadQuickLook.entitlements"
 
 CONFIGURATION="${CONFIGURATION:-Release}"
 OUTPUT_DIR="${OUTPUT_DIR:-$REPO_ROOT/dist}"
@@ -66,16 +66,16 @@ mkdir -p "$OUTPUT_DIR" "$WORK_DIR"
 rm -rf "$STAGING_DIR"
 mkdir -p "$STAGING_DIR"
 
-echo "==> Building $CONFIGURATION target (QuickMD)..."
+echo "==> Building $CONFIGURATION target (ClarityPad)..."
 xcodebuild \
     -project "$PROJECT_PATH" \
-    -scheme QuickMD \
+    -scheme ClarityPad \
     -configuration "$CONFIGURATION" \
     -derivedDataPath "$DERIVED_DATA_DIR" \
     CODE_SIGNING_ALLOWED=NO \
     clean build
 
-BUILT_APP="$DERIVED_DATA_DIR/Build/Products/$CONFIGURATION/QuickMD.app"
+BUILT_APP="$DERIVED_DATA_DIR/Build/Products/$CONFIGURATION/ClarityPad.app"
 if [[ ! -d "$BUILT_APP" ]]; then
     echo "Error: expected built bundle missing at $BUILT_APP" >&2
     exit 1

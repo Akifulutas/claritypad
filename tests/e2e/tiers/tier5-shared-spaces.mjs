@@ -3416,7 +3416,7 @@ export function buildTier5Tests() {
                 noteLabels: Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn')).map(b => b.textContent.trim()),
               };
             });
-            assert.equal(macLinkState.href, 'claritypad2://open?space=gh:alice/bio-notes');
+            assert.equal(macLinkState.href, 'claritypad://open?space=gh:alice/bio-notes');
             assert.match(macLinkState.text, /Open in ClarityPad Mac app/i);
             await app.page.waitFor(() => {
               const btns = Array.from(document.querySelectorAll('#joinPreviewNoteList .space-join-note-btn'));

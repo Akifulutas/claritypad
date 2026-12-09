@@ -4640,7 +4640,7 @@ function runAllTests(htmlFilePath) {
       spInert.parseSpaceJoinTarget("#space=gh:Akifulutas/physiology-1")?.owner === "Akifulutas" &&
       spInert.parseSpaceJoinTarget("#space=gh:Akifulutas/physiology-1/topics/cardiac-cycle.md")?.notePath === "topics/cardiac-cycle.md" &&
       spInert.parseSpaceJoinTarget("claritypad://space/gh/Akifulutas/physiology-1?note=topics/cardiac-cycle.md")?.notePath === "topics/cardiac-cycle.md" &&
-      spInert.parseSpaceJoinTarget("claritypad2://space/gh/Akifulutas/physiology-1")?.repo === "physiology-1" &&
+      spInert.parseSpaceJoinTarget("claritypad://space/gh/Akifulutas/physiology-1")?.repo === "physiology-1" &&
       spInert.parseSpaceJoinTarget("Akifulutas/physiology-1")?.repo === "physiology-1" &&
       spInert.parseSpaceJoinTarget("Akifulutas/../escape") === null;
 
@@ -6752,7 +6752,7 @@ function runAllTests(htmlFilePath) {
     // N3.2 Mac Join Button + Title Extraction Polish
     const macLinkOk =
       sp3.isMacDesktopBrowser() === true &&
-      sp3.buildMacAppOpenUrl({ owner: "bob", repo: "public-pack" }) === "claritypad2://open?space=gh:bob/public-pack" &&
+      sp3.buildMacAppOpenUrl({ owner: "bob", repo: "public-pack" }) === "claritypad://open?space=gh:bob/public-pack" &&
       sp3.extractSpaceMarkdownTitle("---\ntitle: YAML Title\n---\n\n# Fallback") === "YAML Title" &&
       sp3.extractSpaceMarkdownTitle("# Heading Only\n\nBody") === "Heading Only";
     await next3Vm.sb.openSpaceJoinPreview({ provider: "github", owner: "bob", repo: "public-pack", notePath: null, requesterLogin: null });
@@ -6762,7 +6762,7 @@ function runAllTests(htmlFilePath) {
     const firstJoinBtn = joinNotesDom[0] && joinNotesDom[0].children[0];
     const joinBridgeAndTitleOk =
       joinMacBtn.hidden === false &&
-      joinMacBtn.getAttribute("href") === "claritypad2://open?space=gh:bob/public-pack" &&
+      joinMacBtn.getAttribute("href") === "claritypad://open?space=gh:bob/public-pack" &&
       Boolean(firstJoinBtn && firstJoinBtn.textContent === "lectures/Week 2 Integrals");
     next3Vm.sb.closeJoinPreviewStage();
 

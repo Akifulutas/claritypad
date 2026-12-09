@@ -35,19 +35,19 @@ open index.html
 *(Or open `index.html` directly in Safari, Chrome, Arc, Firefox, or Edge.)*
 
 ### Option 2 — Native macOS App (`macos/`) & Finder Quick Look Extension
-The macOS project lives under [`macos/QuickMD/QuickMD.xcodeproj`](macos/QuickMD/QuickMD.xcodeproj) (deployment target: macOS 13.0–26 Tahoe, including `ClarityPadQuickLook.appex` for Finder Spacebar Markdown previews):
+The macOS project lives under [`macos/ClarityPad/ClarityPad.xcodeproj`](macos/ClarityPad/ClarityPad.xcodeproj) (deployment target: macOS 13.0–26 Tahoe, including `ClarityPadQuickLook.appex` for Finder Spacebar Markdown previews):
 
 1. Open in Xcode:
    ```bash
-   open macos/QuickMD/QuickMD.xcodeproj
+   open macos/ClarityPad/ClarityPad.xcodeproj
    ```
 2. Build & run tests from the terminal:
    ```bash
-   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
-   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+   xcodebuild -project macos/ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+   xcodebuild -project macos/ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
    ```
 
-*Attribution: The native macOS edition builds upon upstream [QuickMD (`b451c/quickmd`)](https://github.com/b451c/quickmd), distributed under the MIT License ([`macos/LICENSE`](macos/LICENSE)). See [`macos/PRIVACY.md`](macos/PRIVACY.md) for macOS privacy details.*
+*License: The native macOS edition is distributed under the MIT License ([`macos/LICENSE`](macos/LICENSE), copyright Bartosz Sroczyński (Falami.Studio)). See [`macos/PRIVACY.md`](macos/PRIVACY.md) for macOS privacy details.*
 
 ---
 
@@ -85,7 +85,7 @@ Open **Settings (`⚙` / `Cmd / Ctrl + ,`) → Backup & Restore…** (or `Cmd / 
 
 3. **Native macOS XCTest Suite (`macos/` — 1,360 Tests)**:
    ```bash
-   xcodebuild -project macos/QuickMD/QuickMD.xcodeproj -scheme QuickMD -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+   xcodebuild -project macos/ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
    ```
    Covers Markdown parsing, `LibraryStore` persistence, zero-copy external `.md` linking, draft save prompts, `All Notes` / folder relative drag-reorder, 3-stage sidebar cycle, `ClarityL10n` (`EN/TR/DE`), and native components (including `ClarityPadQuickLook.appex`).
 
@@ -103,8 +103,8 @@ Open **Settings (`⚙` / `Cmd / Ctrl + ,`) → Backup & Restore…** (or `Cmd / 
 ```
 claritypad/
 ├── macos/                             # Native SwiftUI/AppKit macOS App (macOS 13–26 Tahoe)
-│   ├── QuickMD/                       # Xcode project, sources, ClarityPadQuickLook, ClarityBrandIcon & XCTests
-│   ├── LICENSE                        # Upstream MIT License (QuickMD)
+│   ├── ClarityPad/                    # Xcode project, sources, ClarityPadQuickLook, ClarityBrandIcon & XCTests
+│   ├── LICENSE                        # MIT License
 │   └── PRIVACY.md                     # Native app privacy documentation
 ├── tests/
 │   ├── e2e/                           # 114-test zero-dependency CDP Chromium E2E suite

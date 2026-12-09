@@ -1,21 +1,21 @@
-# QuickMD
+# ClarityPad
 
 <div align="center">
 
-<img src="QuickMD/AppIcon/quickmd-icon.svg" width="128" height="128" alt="QuickMD app icon">
+<img src="ClarityPad/AppIcon/claritypad-icon.svg" width="128" height="128" alt="ClarityPad app icon">
 
 **Lightning-fast native macOS Markdown viewer**
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-lightgrey.svg)](https://www.apple.com/macos)
 [![Swift](https://img.shields.io/badge/Swift-5.9-orange.svg)](https://swift.org)
-[![Build & Test](https://github.com/b451c/quickmd/actions/workflows/build.yml/badge.svg)](https://github.com/b451c/quickmd/actions/workflows/build.yml)
+[![Build & Test](https://github.com/Akifulutas/claritypad/actions/workflows/ci.yml/badge.svg)](https://github.com/Akifulutas/claritypad/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 [Features](#features) • [Installation](#installation) • [Usage](#usage) • [Under the Hood](#under-the-hood) • [Support](#support)
 
 [![Donation goal](https://qmd.app/api/donation-goal.svg)](https://qmd.app/#support-goal)
 
-**QuickMD is free. Donations help renew the qmd.app domain - [Buy Me a Coffee or Ko-fi](#support-development).**
+**ClarityPad is free and open source.**
 
 </div>
 
@@ -23,7 +23,7 @@
 
 ## Overview
 
-**QuickMD** is a fast, elegant, fully native Markdown viewer for macOS. Double-click any `.md` file and instantly see beautifully rendered content. No Electron bloat, no loading screens—just pure native macOS performance.
+**ClarityPad** is a fast, elegant, fully native Markdown viewer for macOS. Double-click any `.md` file and instantly see beautifully rendered content. No Electron bloat, no loading screens—just pure native macOS performance.
 
 Perfect for developers, writers, students, and anyone who works with Markdown daily. Think of it as the **Preview.app equivalent for Markdown files**.
 
@@ -32,19 +32,19 @@ Perfect for developers, writers, students, and anyone who works with Markdown da
 ### Blazing Fast
 - Opens in milliseconds—no loading screens
 - Native SwiftUI + AppKit app—lightweight, zero dependencies
-- Huge documents (10,000+ lines) open and scroll smoothly, Table of Contents and search jumps land exactly, and QuickMD keeps your place through zoom, theme changes, resizes and auto-reload
+- Huge documents (10,000+ lines) open and scroll smoothly, Table of Contents and search jumps land exactly, and ClarityPad keeps your place through zoom, theme changes, resizes and auto-reload
 
 ### Fix It in Place
 - **Source Edit (`⌥⌘E`)** — switch the window to the raw Markdown at the line you are reading, fix it, `⌘S`, `Esc`, and you are back in the rendered view at the same place. Select a word first and it is already selected in the source
 - **Side by side (`⌥⇧⌘E`)** — the editor and the rendered document next to each other; the rendered side follows what you type, and only `⌘S` writes the file
 - **Byte-faithful saves** — the file keeps its encoding (UTF-8, UTF-8 with BOM, UTF-16, Latin-1), line endings, permissions, Finder tags and symlinks; only what you typed changes
-- **Nothing lost, nothing overwritten** — closing a tab, a window or the app with unsaved text always asks; if another app changes the file while you edit, QuickMD offers both versions instead of picking one
+- **Nothing lost, nothing overwritten** — closing a tab, a window or the app with unsaved text always asks; if another app changes the file while you edit, ClarityPad offers both versions instead of picking one
 - **A real text editor underneath** — undo, system find and replace, indentation that follows the line, a light syntax tint from the same parser that renders the document
 - Limits: files up to 2 MB are edited in place (larger ones open in your editor with `⌘E`), the syntax tint covers documents up to about 100 KB, read-only files are not edited, and a file with mixed line endings is saved with its dominant style
 - Still a viewer first: no WYSIWYG, no formatting toolbar
 
 ### Works with Your Editor
-- **Auto-reload** — the document refreshes the moment another app saves it. Turn on auto-save in VS Code, Cursor or Zed, or let an AI agent write the file, and QuickMD is a live preview
+- **Auto-reload** — the document refreshes the moment another app saves it. Turn on auto-save in VS Code, Cursor or Zed, or let an AI agent write the file, and ClarityPad is a live preview
 - **Reload (`⌘R`)** — re-read the file on demand, for the rare change auto-reload misses (network volumes, unusual save strategies)
 - **Open in External Editor (`⌘E`)** — for longer writing sessions: hands the file to your editor (auto-detected, configurable in Settings). VS Code, BBEdit, TextMate and Nova open at the line you are reading
 
@@ -76,7 +76,7 @@ Perfect for developers, writers, students, and anyone who works with Markdown da
 
 ### Custom Themes & Fonts
 - 7 built-in themes: Auto, Solarized Light/Dark, Dracula, GitHub, Gruvbox Dark, Nord
-- **User themes from disk** — drop a JSON file into `~/Library/Application Support/QuickMD/Themes/` (GitHub and Homebrew builds; the Mac App Store build keeps the same folder inside its container, `~/Library/Containers/pl.falami.studio.QuickMD/Data/`), or use the **Import Theme…** button in Settings. Live reload, no restart. See [docs/themes/](docs/themes/) for the schema and examples.
+- **User themes from disk** — drop a JSON file into `~/Library/Application Support/ClarityPad/Themes/` (GitHub and Homebrew builds; the Mac App Store build keeps the same folder inside its container, `~/Library/Containers/pl.falami.studio.ClarityPad/Data/`), or use the **Import Theme…** button in Settings. Live reload, no restart. See [docs/themes/](docs/themes/) for the schema and examples.
 - **Custom font families** — pick any installed font for body text and another for code in Settings → Fonts (JetBrains Mono for code, a serif for reading…). Applies to the document, print and PDF. Themes can set their own with `bodyFontFamily` / `codeFontFamily`.
 - Settings panel (`⌘,`) with color and font previews
 - Dark mode follows the system, or pick a fixed theme; theme and fonts persist across restarts
@@ -92,16 +92,16 @@ Perfect for developers, writers, students, and anyone who works with Markdown da
 <div align="center">
 <table>
 <tr>
-<td><img src="QuickMD/Screenshots/screenshot-1.png" width="400" alt="Light Mode (GitHub theme)"></td>
-<td><img src="QuickMD/Screenshots/screenshot-2.png" width="400" alt="Dark Mode (Dracula theme)"></td>
+<td><img src="ClarityPad/Screenshots/screenshot-1.png" width="400" alt="Light Mode (GitHub theme)"></td>
+<td><img src="ClarityPad/Screenshots/screenshot-2.png" width="400" alt="Dark Mode (Dracula theme)"></td>
 </tr>
 <tr>
 <td align="center"><em>Light Mode (GitHub theme)</em></td>
 <td align="center"><em>Dark Mode (Dracula theme)</em></td>
 </tr>
 <tr>
-<td><img src="QuickMD/Screenshots/screenshot-3.png" width="400" alt="GitHub-flavored alerts"></td>
-<td><img src="QuickMD/Screenshots/screenshot-4.png" width="400" alt="Mermaid diagrams"></td>
+<td><img src="ClarityPad/Screenshots/screenshot-3.png" width="400" alt="GitHub-flavored alerts"></td>
+<td><img src="ClarityPad/Screenshots/screenshot-4.png" width="400" alt="Mermaid diagrams"></td>
 </tr>
 <tr>
 <td align="center"><em>GitHub-flavored alerts</em></td>
@@ -116,16 +116,16 @@ Perfect for developers, writers, students, and anyone who works with Markdown da
 <div align="center">
 <table>
 <tr>
-<td align="center"><img src="QuickMD/Screenshots/screenshot-5.png" width="400" alt="Diagrams in Dark Mode (Gruvbox theme)"></td>
-<td align="center"><img src="QuickMD/Screenshots/screenshot-6.png" width="188" alt="Theme Picker"></td>
+<td align="center"><img src="ClarityPad/Screenshots/screenshot-5.png" width="400" alt="Diagrams in Dark Mode (Gruvbox theme)"></td>
+<td align="center"><img src="ClarityPad/Screenshots/screenshot-6.png" width="188" alt="Theme Picker"></td>
 </tr>
 <tr>
 <td align="center"><em>Diagrams in Dark Mode</em></td>
 <td align="center"><em>Theme Picker</em></td>
 </tr>
 <tr>
-<td align="center"><img src="QuickMD/Screenshots/screenshot-7.png" width="400" alt="Table of Contents and search"></td>
-<td align="center"><img src="QuickMD/Screenshots/screenshot-8.png" width="400" alt="Edit side by side"></td>
+<td align="center"><img src="ClarityPad/Screenshots/screenshot-7.png" width="400" alt="Table of Contents and search"></td>
+<td align="center"><img src="ClarityPad/Screenshots/screenshot-8.png" width="400" alt="Edit side by side"></td>
 </tr>
 <tr>
 <td align="center"><em>Table of Contents and search</em></td>
@@ -141,18 +141,18 @@ Perfect for developers, writers, students, and anyone who works with Markdown da
 ### Homebrew (Recommended)
 
 ```bash
-brew install --cask b451c/quickmd/quickmd
+brew install --cask Akifulutas/claritypad/claritypad
 ```
 
-Installed earlier with `brew tap` and `brew upgrade` now reports an "untrusted tap" (Homebrew 7)? Run `brew upgrade --cask b451c/quickmd/quickmd` once.
+Installed earlier with `brew tap` and `brew upgrade` now reports an "untrusted tap" (Homebrew 7)? Run `brew upgrade --cask Akifulutas/claritypad/claritypad` once.
 
 ### Direct Download
 
-Download the latest notarized `QuickMD-vX.Y.Z.zip` from [GitHub Releases](https://github.com/b451c/quickmd/releases/latest), unzip, and move QuickMD to Applications.
+Download the latest notarized `ClarityPad-vX.Y.Z.zip` from [GitHub Releases](https://github.com/Akifulutas/claritypad/releases/latest), unzip, and move ClarityPad to Applications.
 
 ### Mac App Store
 
-Get [QuickMD on the Mac App Store](https://apps.apple.com/app/quickmd/id6757681819). It is the same app as the GitHub and Homebrew versions; App Store updates arrive after Apple's review.
+Or build directly from source via Xcode / `xcodebuild`.
 
 ### Build from Source
 
@@ -164,10 +164,10 @@ Requires macOS 13.0 (Ventura) or later and Xcode 15+. See [Development](#develop
 
 1. Right-click any `.md` file in Finder
 2. Select **Get Info** (⌘I)
-3. Under **Open with**, select **QuickMD**
+3. Under **Open with**, select **ClarityPad**
 4. Click **Change All...**
 
-Now all your Markdown files will open instantly with QuickMD!
+Now all your Markdown files will open instantly with ClarityPad!
 
 ### Keyboard Shortcuts
 
@@ -209,8 +209,8 @@ Now all your Markdown files will open instantly with QuickMD!
 ### Where Things Live
 
 ```
-QuickMD/
-├── QuickMD/                    # App sources
+ClarityPad/
+├── ClarityPad/                    # App sources
 │   ├── MarkdownBlockParser, MarkdownRenderer, InlineSyntaxScanner   # parsing and inline rendering
 │   ├── MarkdownView, Views/VirtualBlockList                         # document window and the virtualized list
 │   ├── Views/                                                       # block views, sidebars, settings, hover buttons
@@ -219,7 +219,7 @@ QuickMD/
 │   ├── SwiftMath/                                                   # vendored math rendering
 │   └── Resources/                                                   # bundled Mermaid.js + template
 ├── AppIcon/                    # App icon sources (SVG)
-├── QuickMDTests/               # Unit tests
+├── ClarityPadTests/               # Unit tests
 ├── docs/themes/                # Custom theme schema + starter themes
 └── CHANGELOG.md                # Version history
 ```
@@ -227,8 +227,8 @@ QuickMD/
 ## Development
 
 ```bash
-git clone https://github.com/b451c/quickmd.git
-open quickmd/QuickMD/QuickMD.xcodeproj   # then ⌘R
+git clone https://github.com/Akifulutas/claritypad.git
+open claritypad/macos/ClarityPad/ClarityPad.xcodeproj   # then ⌘R
 ```
 
 ### Building for Release
@@ -236,7 +236,7 @@ open quickmd/QuickMD/QuickMD.xcodeproj   # then ⌘R
 **GitHub version** (default — donation links, no Tip Jar):
 
 ```bash
-xcodebuild -project QuickMD/QuickMD.xcodeproj -scheme QuickMD -configuration Release archive
+xcodebuild -project ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad -configuration Release archive
 ```
 
 Or simply build in Xcode with `⌘B`.
@@ -244,7 +244,7 @@ Or simply build in Xcode with `⌘B`.
 **App Store version** (Tip Jar IAP):
 
 ```bash
-xcodebuild -project QuickMD/QuickMD.xcodeproj -scheme QuickMD -configuration Release \
+xcodebuild -project ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad -configuration Release \
   OTHER_SWIFT_FLAGS="-DAPPSTORE" archive
 ```
 
@@ -253,7 +253,7 @@ The `APPSTORE` flag enables Tip Jar IAP and disables the GitHub-only update chec
 ### Running Tests
 
 ```bash
-xcodebuild -project QuickMD/QuickMD.xcodeproj -scheme QuickMD \
+xcodebuild -project ClarityPad/ClarityPad.xcodeproj -scheme ClarityPad \
   -destination 'platform=macOS' test
 ```
 
@@ -263,12 +263,12 @@ CI runs the test suite plus Release builds of both flavors on every push and pul
 
 ### Get Help
 
-- [Report a Bug](https://github.com/b451c/quickmd/issues)
-- [Request a Feature](https://github.com/b451c/quickmd/issues)
+- [Report a Bug](https://github.com/Akifulutas/claritypad/issues)
+- [Request a Feature](https://github.com/Akifulutas/claritypad/issues)
 
 ### Support Development
 
-QuickMD is **free and open source**. If you find it useful, consider supporting development.
+ClarityPad is **free and open source**. If you find it useful, consider supporting development.
 
 Donations help renew the qmd.app domain - [see the goal on qmd.app](https://qmd.app/#support-goal).
 
@@ -276,15 +276,14 @@ Donations help renew the qmd.app domain - [see the goal on qmd.app](https://qmd.
 
 
 <a href="https://buymeacoffee.com/bsroczynskh" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 40px !important;width: 145px !important;" ></a>
-<a href="https://ko-fi.com/quickmd" target="_blank"><img src="https://storage.ko-fi.com/cdn/kofi2.png?v=6" alt="Support on Ko-fi" style="height: 40px !important;width: 145px !important;" ></a>
 
 ## Roadmap
 
-What has shipped, release by release, is in the [CHANGELOG](QuickMD/CHANGELOG.md). What is planned for the next version is listed in [this issue](https://github.com/b451c/quickmd/issues/65): comment there, or open a new issue if something is missing for you.
+What has shipped, release by release, is in the [CHANGELOG](ClarityPad/CHANGELOG.md). What is planned for the next version is listed in [this issue](https://github.com/Akifulutas/claritypad/issues): comment there, or open a new issue if something is missing for you.
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request. Everyone who has contributed code or a report is credited in the [CHANGELOG](QuickMD/CHANGELOG.md).
+Contributions are welcome! Please feel free to submit a Pull Request. Everyone who has contributed code or a report is credited in the [CHANGELOG](ClarityPad/CHANGELOG.md).
 
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/amazing-feature`)
@@ -298,7 +297,7 @@ This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) 
 
 ## Privacy
 
-QuickMD respects your privacy. See our [Privacy Policy](PRIVACY.md) for details.
+ClarityPad respects your privacy. See our [Privacy Policy](PRIVACY.md) for details.
 
 **TL;DR:** No data collection, no analytics, no tracking. Everything runs locally on your device.
 
@@ -308,6 +307,6 @@ QuickMD respects your privacy. See our [Privacy Policy](PRIVACY.md) for details.
 
 **Built with Swift and SwiftUI. No dependencies, no compromises.**
 
-If QuickMD is useful to you, a star helps others find it.
+If ClarityPad is useful to you, a star helps others find it.
 
 </div>

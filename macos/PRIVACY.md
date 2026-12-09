@@ -1,16 +1,16 @@
-# Privacy Policy for QuickMD
+# Privacy Policy for ClarityPad
 
 **Last updated: November 17, 2026**
 
 ## Overview
 
-QuickMD is committed to protecting your privacy. This privacy policy explains how QuickMD handles your data and what information (if any) we collect.
+ClarityPad is committed to protecting your privacy. This privacy policy explains how ClarityPad handles your data and what information (if any) we collect.
 
 ## The Short Version
 
-**QuickMD collects ZERO personal data. None. Nada. Nothing.**
+**ClarityPad collects ZERO personal data. None. Nada. Nothing.**
 
-We believe your files and data are yours and yours alone. QuickMD is a simple Markdown viewer that runs entirely on your device, offline, with no internet connection required for core functionality.
+We believe your files and data are yours and yours alone. ClarityPad is a simple Markdown viewer that runs entirely on your device, offline, with no internet connection required for core functionality.
 
 ---
 
@@ -18,9 +18,9 @@ We believe your files and data are yours and yours alone. QuickMD is a simple Ma
 
 ### Data Collection
 
-**QuickMD does not collect, store, or transmit any personal information.**
+**ClarityPad does not collect, store, or transmit any personal information.**
 
-Specifically, QuickMD does NOT collect:
+Specifically, ClarityPad does NOT collect:
 - Your name, email, or contact information
 - File names or file contents
 - Usage statistics or analytics
@@ -30,7 +30,7 @@ Specifically, QuickMD does NOT collect:
 
 ### File Access
 
-QuickMD works with the files **you open**, and with what those files point to.
+ClarityPad works with the files **you open**, and with what those files point to.
 
 - It reads the Markdown file you open, the local images that file references, and another Markdown file when you click a link to it
 - If you use File > Open Folder, it reads the names of the files and folders inside the folder you choose to list its Markdown files in the sidebar, keeps that list current while the folder is open, and remembers the folder on your Mac until you close it. A file from the list is read only when you click it.
@@ -42,17 +42,17 @@ QuickMD works with the files **you open**, and with what those files point to.
 
 ### Network Access
 
-QuickMD requests **Outgoing Network Connections** permission for the following limited purposes:
+ClarityPad requests **Outgoing Network Connections** permission for the following limited purposes:
 
-1. **Remote Images:** If your Markdown file contains images hosted on the internet (e.g., `![Image](https://example.com/image.png)`), QuickMD will fetch those images to display them, using Apple's native `URLSession` API. Images embedded in the file itself (`data:` URLs) are decoded locally and need no network.
+1. **Remote Images:** If your Markdown file contains images hosted on the internet (e.g., `![Image](https://example.com/image.png)`), ClarityPad will fetch those images to display them, using Apple's native `URLSession` API. Images embedded in the file itself (`data:` URLs) are decoded locally and need no network.
 
-2. **Check for Updates (GitHub / Homebrew version only):** When you choose "Check for Updates...", QuickMD asks GitHub's public API (api.github.com) for the latest release number. Nothing about you or your files is sent. The Mac App Store version gets updates through the App Store instead.
+2. **Check for Updates (GitHub / Homebrew version only):** When you choose "Check for Updates...", ClarityPad asks GitHub's public API (api.github.com) for the latest release number. Nothing about you or your files is sent. The Mac App Store version gets updates through the App Store instead.
 
-3. **Support Links:** The app contains support buttons that open your browser to Buy Me a Coffee (buymeacoffee.com/bsroczynskh) or Ko-fi (ko-fi.com/quickmd). No data is transmitted - this simply opens a web page.
+3. **Support Links:** The app may contain optional support links that open your browser. No data is transmitted - this simply opens a web page.
 
-4. **Help Links:** The Help menu contains links to the QuickMD GitHub repository and qmd.app. Clicking these opens your browser; no data is transmitted by QuickMD.
+4. **Help Links:** The Help menu contains links to the ClarityPad GitHub repository. Clicking these opens your browser; no data is transmitted by ClarityPad.
 
-**QuickMD does NOT:**
+**ClarityPad does NOT:**
 - Track which images you view
 - Log network requests
 - Send any data to our servers (we don't have servers!)
@@ -61,16 +61,16 @@ QuickMD requests **Outgoing Network Connections** permission for the following l
 
 ### Third-Party Services
 
-QuickMD does not use any third-party services, analytics frameworks, or tracking code.
+ClarityPad does not use any third-party services, analytics frameworks, or tracking code.
 
 The only external interactions are:
-- **Buy Me a Coffee / Ko-fi** (optional support links) - if you click a support button, you'll be taken to buymeacoffee.com or ko-fi.com in your browser. Their privacy policies apply once you leave QuickMD.
+- **Optional Support Links** - if you click a support link, your browser opens the destination website under its own privacy policy.
 - **Tip Jar** (Mac App Store version only, optional) - tips are processed by Apple's in-app purchase system.
 - **Donation goal on qmd.app** - the website (not the app) shows a donation total. When Buy Me a Coffee or Ko-fi notify qmd.app about a donation, only the amount, currency, date and the platform's transaction ID are stored - never names, email addresses or messages.
 
-### What QuickMD Can Access
+### What ClarityPad Can Access
 
-QuickMD is distributed in two builds, and macOS limits them differently.
+ClarityPad is distributed in two builds, and macOS limits them differently.
 
 **Mac App Store build** - runs in the macOS App Sandbox with these permissions:
 
@@ -88,13 +88,13 @@ It cannot read anything else unless you grant access to a folder when macOS asks
 Neither build accesses:
 - Your contacts, calendar, or location
 - Your camera, microphone, or photos
-- Files other than the documents you open, what they reference, the names of the files in a folder you open, and QuickMD's own settings and themes
+- Files other than the documents you open, what they reference, the names of the files in a folder you open, and ClarityPad's own settings and themes
 
 ### Open Source
 
-QuickMD is **fully open source**. You can review the entire codebase at:
+ClarityPad is **fully open source**. You can review the entire codebase at:
 
-**https://github.com/b451c/quickmd**
+**https://github.com/Akifulutas/claritypad**
 
 See for yourself—there's no analytics, no tracking, no sneaky code. Just a simple Markdown viewer.
 
@@ -108,27 +108,27 @@ If we ever change this privacy policy (e.g., if we add optional features that re
 
 ### Data Security
 
-Since QuickMD doesn't collect data, there's no data to secure. Your Markdown files remain on your device and are processed entirely locally.
+Since ClarityPad doesn't collect data, there's no data to secure. Your Markdown files remain on your device and are processed entirely locally.
 
 ### Children's Privacy
 
-QuickMD does not knowingly collect any information from anyone, including children under 13. Since we collect zero data, the app is safe for all ages.
+ClarityPad does not knowingly collect any information from anyone, including children under 13. Since we collect zero data, the app is safe for all ages.
 
 ### International Users
 
-QuickMD works the same everywhere. We don't collect data from users in any country.
+ClarityPad works the same everywhere. We don't collect data from users in any country.
 
 ### Contact
 
 If you have questions about this privacy policy, please:
 
-- **Open an issue:** https://github.com/b451c/quickmd/issues
+- **Open an issue:** https://github.com/Akifulutas/claritypad/issues
 - **Email:** [Contact information will be added when available]
 
 ### Your Rights
 
 You have the right to:
-- Use QuickMD without providing any personal information (which is exactly how it works)
+- Use ClarityPad without providing any personal information (which is exactly how it works)
 - Know what data we collect (zero)
 - Request deletion of your data (there is no data to delete)
 
@@ -138,15 +138,15 @@ You have the right to:
 
 | Question | Answer |
 |----------|--------|
-| Does QuickMD collect my data? | **No** |
-| Does QuickMD use analytics? | **No** |
-| Does QuickMD track me? | **No** |
+| Does ClarityPad collect my data? | **No** |
+| Does ClarityPad use analytics? | **No** |
+| Does ClarityPad track me? | **No** |
 | Are my files sent to a server? | **No** |
-| Can QuickMD work offline? | **Yes** (except for remote images in your Markdown and Check for Updates) |
-| Is the code open source? | **Yes** - https://github.com/b451c/quickmd |
+| Can ClarityPad work offline? | **Yes** (except for remote images in your Markdown and Check for Updates) |
+| Is the code open source? | **Yes** - https://github.com/Akifulutas/claritypad |
 
 ---
 
-**QuickMD respects your privacy because we believe software should serve you, not spy on you.**
+**ClarityPad respects your privacy because we believe software should serve you, not spy on you.**
 
-If you appreciate privacy-focused software, consider [supporting QuickMD](https://buymeacoffee.com/bsroczynskh) ☕
+If you appreciate privacy-focused software, consider [supporting ClarityPad](https://buymeacoffee.com/bsroczynskh) ☕

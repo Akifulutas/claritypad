@@ -23926,7 +23926,7 @@ ${bodyTex}
         const parsed = parseSpaceJoinTarget(webM[0]);
         if (parsed) return { target: parsed, rawUrl: webM[0] };
       }
-      const schemeM = raw.match(/claritypad2?:\/\/space\/gh\/[^\s]+/i);
+      const schemeM = raw.match(/claritypad:\/\/space\/gh\/[^\s]+/i);
       if (schemeM) {
         const parsed = parseSpaceJoinTarget(schemeM[0]);
         if (parsed) return { target: parsed, rawUrl: schemeM[0] };
@@ -23959,7 +23959,7 @@ ${bodyTex}
       };
 
       // 1. Custom schemes: claritypad://space/gh/<owner>/<repo>?note=<path>&request=@user
-      const schemeMatch = trimmed.match(/^claritypad2?:\/\/space\/gh\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/i);
+      const schemeMatch = trimmed.match(/^claritypad:\/\/space\/gh\/([^/?#]+)\/([^/?#]+)(?:\?([^#]*))?$/i);
       if (schemeMatch) {
         owner = decodeURIComponent(schemeMatch[1]);
         repo = decodeURIComponent(schemeMatch[2]);
@@ -30102,7 +30102,7 @@ Open **Use with AI** from any shared folder or note menu to copy notes for ChatG
 
     function buildMacAppOpenUrl(target) {
       if (!target || !target.owner || !target.repo) return "#";
-      return `claritypad2://open?space=gh:${target.owner}/${target.repo}`;
+      return `claritypad://open?space=gh:${target.owner}/${target.repo}`;
     }
 
     function extractSpaceMarkdownTitle(mdText) {

@@ -122,7 +122,7 @@ Temporary Items
 ExportOptions.plist
 
 # Landing page (separate project)
-quickmd-landing-page-docs/
+claritypad-landing-page-docs/
 
 # Tool configs
 .qlty/
@@ -147,10 +147,10 @@ docs/roadmap.md
 docs/roadmap-*.md
 docs/archive/
 DEVELOPMENT.md
-QuickMD/AppStore-Metadata.md
-QuickMD/SCREENSHOT-PLAN.md
-QuickMD/demo-screenshot-v1.3.md
-QuickMD/Screenshots/TipJar-*.png
+ClarityPad/AppStore-Metadata.md
+ClarityPad/SCREENSHOT-PLAN.md
+ClarityPad/demo-screenshot-v1.3.md
+ClarityPad/Screenshots/TipJar-*.png
 PENDING-CHANGES.md
 
 # Local test fixtures (not for public repo)
@@ -195,7 +195,7 @@ coverage/
 *.lcov
 .nyc_output/
 
-# Local environment & secrets — defensive (none used in QuickMD today,
+# Local environment & secrets — defensive (none used in ClarityPad today,
 # but in case a future feature ever pulls a key from disk)
 .env
 .env.*

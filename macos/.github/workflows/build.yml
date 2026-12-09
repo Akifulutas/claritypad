@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
 
-# QuickMD has no remote dependencies — every job is a plain xcodebuild.
+# ClarityPad has no remote dependencies — every job is a plain xcodebuild.
 # CODE_SIGNING_ALLOWED=NO because CI runners have no signing identity;
 # signing/notarization happens only in the local release procedure.
 jobs:
@@ -18,8 +18,8 @@ jobs:
       - name: Run tests
         run: |
           xcodebuild \
-            -project QuickMD/QuickMD.xcodeproj \
-            -scheme QuickMD \
+            -project ClarityPad/ClarityPad.xcodeproj \
+            -scheme ClarityPad \
             -destination 'platform=macOS' \
             -resultBundlePath TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO \
@@ -37,8 +37,8 @@ jobs:
       - name: Build
         run: |
           xcodebuild \
-            -project QuickMD/QuickMD.xcodeproj \
-            -scheme QuickMD \
+            -project ClarityPad/ClarityPad.xcodeproj \
+            -scheme ClarityPad \
             -configuration Release \
             CODE_SIGNING_ALLOWED=NO \
             build
@@ -54,8 +54,8 @@ jobs:
         # variant still compiles.
         run: |
           xcodebuild \
-            -project QuickMD/QuickMD.xcodeproj \
-            -scheme QuickMD \
+            -project ClarityPad/ClarityPad.xcodeproj \
+            -scheme ClarityPad \
             -configuration Release \
             OTHER_SWIFT_FLAGS="-DAPPSTORE" \
             CODE_SIGNING_ALLOWED=NO \

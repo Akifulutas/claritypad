@@ -1,12 +1,12 @@
 # Custom Themes
 
-QuickMD supports user-defined themes via JSON files. Drop any `*.json` matching the schema below into:
+ClarityPad supports user-defined themes via JSON files. Drop any `*.json` matching the schema below into:
 
 ```
-~/Library/Application Support/QuickMD/Themes/
+~/Library/Application Support/ClarityPad/Themes/
 ```
 
-(GitHub and Homebrew builds. The Mac App Store build is sandboxed and keeps the same folder inside its container: `~/Library/Containers/pl.falami.studio.QuickMD/Data/Library/Application Support/QuickMD/Themes/`.)
+(GitHub and Homebrew builds. The Mac App Store build is sandboxed and keeps the same folder inside its container: `~/Library/Containers/pl.falami.studio.ClarityPad/Data/Library/Application Support/ClarityPad/Themes/`.)
 
 Or open it instantly via **Settings (⌘,) → Open Themes Folder**.
 
@@ -17,7 +17,7 @@ Themes appear under a **Custom** section in the picker (live reload — no resta
 ## JSON Schema
 
 All 14 colors are required. Hex strings accept 6 chars (`RRGGBB`) or 8 chars with alpha (`RRGGBBAA`). Leading `#` optional.
-The two font fields are optional (QuickMD 1.8+) — omit them to use the system fonts or whatever is chosen in Settings → Fonts.
+The two font fields are optional (ClarityPad 1.8+) — omit them to use the system fonts or whatever is chosen in Settings → Fonts.
 
 ```json
 {
