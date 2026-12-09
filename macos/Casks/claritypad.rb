@@ -1,6 +1,6 @@
 cask "claritypad" do
   version "1.16.0"
-  sha256 "10a62a29404c881923a0efd1c859e038bcb1e13052bbad92d1a92c5d766f59c6"
+  sha256 "68210c7b8917dcb8d0e7386f6ca5919cd8ba100234a89f4e596ad235c0f7ee95"
 
   url "https://github.com/Akifulutas/claritypad/releases/download/v#{version}/ClarityPad-v#{version}.zip"
   name "ClarityPad"
