@@ -13975,14 +13975,6 @@
         if (!isLast) reorderNoteInFolder(note.id, 1, true);
       });
 
-      const moveToBtn = makeItem("move-to", t("moveToFolder"), '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 16 15 12 19"/><line x1="8" y1="15" x2="16" y2="15"/>');
-      moveToBtn.addEventListener("click", e => {
-        e.stopPropagation();
-        const rowAnchor = document.querySelector(`#noteList [data-note-id="${escapeCssAttrSelector(note.id)}"]`) || anchorEl;
-        closeRowActionMenu();
-        openMoveNotePopover(note.id, rowAnchor);
-      });
-
       const sendCopyMdBtn = makeItem("send-copy-md", t("markdownFile"), '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>');
       sendCopyMdBtn.addEventListener("click", e => {
         e.stopPropagation();
@@ -14012,13 +14004,12 @@
       });
 
       if (sharedFolder && typeof appendSharedNoteMenuItems === "function") {
-        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Move · Create PDF · ─ · Delete
+        // §4.5 Shared note order: Copy Link · Version History · Use with AI ▸ · Send a Copy ▸ · ─ · Rename/Reorder · Create PDF · ─ · Delete
         appendSharedNoteMenuItems(menu, note, makeItem, [sendCopyMdBtn, sendCopyPdfBtn]);
         menu.appendChild(makeSep());
         menu.appendChild(renameBtn);
         menu.appendChild(moveUpBtn);
         menu.appendChild(moveDownBtn);
-        menu.appendChild(moveToBtn);
         menu.appendChild(createPdfBtn);
         menu.appendChild(makeSep());
         menu.appendChild(deleteBtn);
@@ -14026,7 +14017,6 @@
         menu.appendChild(renameBtn);
         menu.appendChild(moveUpBtn);
         menu.appendChild(moveDownBtn);
-        menu.appendChild(moveToBtn);
         appendExpandableMenuSubmenu(menu, {
           toggleAction: "send-copy-toggle",
           label: t("sendCopy"),
@@ -14378,12 +14368,9 @@
         if (typeof openFolderActionMenu === "function") openFolderActionMenu(folderId, li);
       });
 
-      let preClickCollapsed = null;
       li.addEventListener("click", e => {
         if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
-        if (e.detail >= 2) return;
         const wasCollapsed = collapsedProjectIds.has(folderId);
-        preClickCollapsed = wasCollapsed;
         if (wasCollapsed) collapsedProjectIds.delete(folderId);
         else collapsedProjectIds.add(folderId);
         renderLibrarySidebar();
@@ -14393,17 +14380,6 @@
         if (isMobileFolders || !sameActiveFolder || (wasCollapsed && !workspaceState.activeNoteId)) {
           selectFolder(folderId, { fromUserAction: true });
         }
-      });
-      li.addEventListener("dblclick", e => {
-        if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions")) return;
-        e.stopPropagation();
-        if (preClickCollapsed !== null) {
-          if (preClickCollapsed) collapsedProjectIds.add(folderId);
-          else collapsedProjectIds.delete(folderId);
-          preClickCollapsed = null;
-          renderLibrarySidebar();
-        }
-        startInlineRename("folder", folderId);
       });
       li.addEventListener("keydown", e => {
         if (e.target !== li) return;
@@ -14669,7 +14645,6 @@
           closeAllNoteSwipes();
           return;
         }
-        if (e.detail >= 2) return;
         selectNote(noteId, { fromUserAction: true });
       });
       li.addEventListener("contextmenu", e => {
@@ -14678,11 +14653,6 @@
         e.stopPropagation();
         closeAllNoteSwipes();
         openRowActionMenu(noteId, li);
-      });
-      li.addEventListener("dblclick", e => {
-        if (e.target && typeof e.target.closest === "function" && e.target.closest("button, input, .row-actions, .note-swipe-bg")) return;
-        e.stopPropagation();
-        startInlineRename("note", noteId);
       });
       li.addEventListener("keydown", e => {
         if (e.target !== li) return;

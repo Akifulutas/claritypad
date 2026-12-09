@@ -448,7 +448,6 @@ final class SidebarContextMenuTests: XCTestCase {
             searchText: "Local"
         )
 
-        var movedTarget: (String, String)?
         var didCreatePDF = false
         let linkedNoteItems = SidebarMenuFactory.treeNoteMenuItems(
             note: linkedNote,
@@ -456,8 +455,8 @@ final class SidebarContextMenuTests: XCTestCase {
             linkedSubdirectoriesByFolderId: [linkedFolder.id: ["Lectures", "Labs"]],
             l10n: l10n,
             onBeginRename: {},
-            onMoveToFolder: { movedTarget = ($0, "") },
-            onMoveToSubfolder: { movedTarget = ($0, $1) },
+            onMoveToFolder: { _ in },
+            onMoveToSubfolder: { _, _ in },
             onCompareConflict: {},
             onCopyNoteContent: {},
             onCopyNotePath: {},
@@ -471,7 +470,6 @@ final class SidebarContextMenuTests: XCTestCase {
             structureTokens(linkedNoteItems),
             [
                 "rename-note",
-                "move-to-folder",
                 "compare-conflict",
                 "---",
                 "copy-note-content",
@@ -483,6 +481,7 @@ final class SidebarContextMenuTests: XCTestCase {
                 "unlink-note",
             ]
         )
+        XCTAssertFalse(collectAllTitles(from: linkedNoteItems).contains(l10n[.moveToFolder]))
         XCTAssertFalse(linkedNoteItems.last?.isDestructive == true)
         XCTAssertEqual(linkedNoteItems.last?.systemImage, "minus.circle")
 
@@ -492,14 +491,6 @@ final class SidebarContextMenuTests: XCTestCase {
         XCTAssertNotNil(createPDFItem.image)
         _ = createPDFItem.target?.perform(createPDFItem.action, with: createPDFItem)
         XCTAssertTrue(didCreatePDF)
-
-        // Verify Move to Folder includes nested subfolder action and invokes onMoveToSubfolder
-        let moveSubmenu = try XCTUnwrap(linkedNoteMenu.items.first(where: { $0.identifier?.rawValue == "move-to-folder" })?.submenu)
-        let courseSubmenu = try XCTUnwrap(moveSubmenu.items.first(where: { $0.identifier?.rawValue == "move-folder-fld_linked" })?.submenu)
-        let lecturesItem = try XCTUnwrap(courseSubmenu.items.first(where: { $0.title == "Lectures" }))
-        _ = lecturesItem.target?.perform(lecturesItem.action, with: lecturesItem)
-        XCTAssertEqual(movedTarget?.0, linkedFolder.id)
-        XCTAssertEqual(movedTarget?.1, "Lectures")
 
         // Plain local internal note ends with destructive Delete Note (`trash`)
         let localNoteItems = SidebarMenuFactory.treeNoteMenuItems(
@@ -521,7 +512,7 @@ final class SidebarContextMenuTests: XCTestCase {
         XCTAssertEqual(localNoteItems.last?.systemImage, "trash")
         XCTAssertTrue(localNoteItems.last?.isDestructive == true)
 
-        // Bulk selection menu has SF symbols on every item including nested move subfolders
+        // Bulk selection menu has SF symbols on every item and no Move to Folder action
         let bulkItems = SidebarMenuFactory.treeNoteMenuItems(
             note: linkedNote,
             folders: [linkedFolder, localFolder],
@@ -539,7 +530,7 @@ final class SidebarContextMenuTests: XCTestCase {
         )
         let bulkMenu = SidebarAppKitMenuBuilder.buildMenu(from: bulkItems)
         assertEveryItemHasSFSymbol(items: bulkItems, menu: bulkMenu, context: "BulkTreeNote")
-        XCTAssertEqual(structureTokens(bulkItems), ["move-selection", "clear-selection", "---", "unlink-selection"])
+        XCTAssertEqual(structureTokens(bulkItems), ["clear-selection", "---", "unlink-selection"])
     }
 
     // MARK: - 5. Sort Order Works Across Plain Local, Shared, AND Linked Folders
@@ -649,11 +640,16 @@ final class SidebarContextMenuTests: XCTestCase {
         XCTAssertTrue(foldersSource.contains("onCreatePDF: onSendCopyPDF"))
         XCTAssertTrue(workspaceSource.contains("onUnlinkSubfolder:"))
         XCTAssertTrue(workspaceSource.contains("store.unlinkSubfolder(inFolderId: folderId, subfolderRelativePath: subdir)"))
-        // Instant 0ms expand/collapse: zero .onTapGesture(count: 2) delay & zero 140ms animation lag
+        // Instant 0ms expand/collapse & no double-click rename anywhere; no Move to Folder in menus
         XCTAssertFalse(foldersSource.contains(".onTapGesture(count: 2)"))
+        XCTAssertFalse(notesColumnSource.contains(".onTapGesture(count: 2)"))
+        XCTAssertFalse(foldersSource.contains("NSApp.currentEvent?.clickCount"))
         XCTAssertFalse(foldersSource.contains("withAnimation(.easeOut(duration: 0.14))"))
         XCTAssertTrue(foldersSource.contains("tx.disablesAnimations = true"))
-        XCTAssertTrue(foldersSource.contains("NSApp.currentEvent?.clickCount"))
+        XCTAssertFalse(menuEngineSource.contains("l10n[.moveToFolder]"))
+        XCTAssertFalse(menuEngineSource.contains("moveNotesCountTo"))
+        XCTAssertFalse(foldersSource.contains("moveNotesCountTo"))
+        XCTAssertFalse(notesColumnSource.contains("l10n[.moveToFolder]"))
         // Bottom sidebar footer Settings gear button
         XCTAssertTrue(foldersSource.contains("SidebarSettingsButton("))
         XCTAssertTrue(foldersSource.contains("accessibilityIdentifier(\"sidebar-settings-button\")"))

@@ -523,10 +523,7 @@ private struct NoteCardRowView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            onBeginRename()
-        }
-        .onTapGesture(count: 1) {
+        .onTapGesture {
             if !isRenaming {
                 onSelect()
             }
@@ -576,7 +573,6 @@ private struct NoteCardRowView: View {
 
                 Divider()
                 Button(l10n[.rename], action: onBeginRename)
-                Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
                 if allowReorder {
                     Button(l10n[.moveUp]) { onMoveStep(-1) }
                     Button(l10n[.moveDown]) { onMoveStep(1) }
@@ -587,7 +583,6 @@ private struct NoteCardRowView: View {
             } else {
                 // §4.5 Note in local folder: existing items + Send a Copy ▸, destructive last
                 Button(l10n[.rename], action: onBeginRename)
-                Button(l10n[.moveToFolder]) { isMovingPopoverPresented = true }
                 if allowReorder {
                     Button(l10n[.moveUp]) { onMoveStep(-1) }
                     Button(l10n[.moveDown]) { onMoveStep(1) }

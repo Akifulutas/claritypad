@@ -485,38 +485,6 @@ struct LibraryFoldersColumnView: View {
 
             Spacer(minLength: 4)
 
-            if folders.count > 1 || folders.contains(where: { !(linkedSubdirectoriesByFolderId[$0.id] ?? []).isEmpty }) {
-                Menu {
-                    ForEach(visibleProjects) { target in
-                        let subdirs = linkedSubdirectoriesByFolderId[target.id] ?? []
-                        if target.isLinkedFinderProject && !subdirs.isEmpty {
-                            Menu(target.name) {
-                                Button(target.name) {
-                                    triggerBulkMoveSelectedNotes(toFolderId: target.id, subfolderRelativePath: "")
-                                }
-                                Divider()
-                                ForEach(subdirs.sorted { FolderListing.finderOrder($0, $1) }, id: \.self) { subdir in
-                                    Button(subdir) {
-                                        triggerBulkMoveSelectedNotes(toFolderId: target.id, subfolderRelativePath: subdir)
-                                    }
-                                }
-                            }
-                        } else {
-                            Button(target.name) {
-                                triggerBulkMoveSelectedNotes(toFolderId: target.id)
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "folder")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .frame(width: 22, height: 22)
-                }
-                .menuStyle(.borderlessButton)
-                .help(l10n.moveNotesCountTo(selectedNoteIds.count))
-            }
-
             Button {
                 triggerBulkDeleteSelectedNotes()
             } label: {
@@ -766,17 +734,6 @@ struct LibraryFoldersColumnView: View {
                 }
                 if willExpand && (visibleNotes(for: folder).isEmpty || activeNoteId == nil) {
                     onSelectFolder(folder.id)
-                }
-            },
-            onRestoreExpanded: { shouldBeExpanded in
-                var tx = Transaction()
-                tx.disablesAnimations = true
-                withTransaction(tx) {
-                    if shouldBeExpanded {
-                        collapsedFolderIds.remove(folder.id)
-                    } else {
-                        collapsedFolderIds.insert(folder.id)
-                    }
                 }
             },
             onBeginRename: {
@@ -1247,12 +1204,7 @@ private struct TreeNoteRowView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard !isRenaming else { return }
-            let clicks = NSApp.currentEvent?.clickCount ?? 1
-            if clicks >= 2 {
-                onBeginRename()
-            } else {
-                onSelect()
-            }
+            onSelect()
         }
         .onHover { hovering in
             isHovered = hovering
@@ -1333,7 +1285,6 @@ private struct FolderRowView: View {
     let palette: ClarityGlassPalette
     let l10n: ClarityL10n
     let onSelect: () -> Void
-    var onRestoreExpanded: ((Bool) -> Void)? = nil
     let onBeginRename: () -> Void
     let onCommitRename: () -> Void
     let onCancelRename: () -> Void
@@ -1365,7 +1316,6 @@ private struct FolderRowView: View {
     @State private var isHovered = false
     @State private var isDropTargeted = false
     @State private var isMenuOpen = false
-    @State private var expandedBeforeSingleTap: Bool? = nil
     @FocusState private var isNameFieldFocused: Bool
 
     private var isSharedVisible: Bool {
@@ -1491,17 +1441,7 @@ private struct FolderRowView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             guard !isRenaming else { return }
-            let clicks = NSApp.currentEvent?.clickCount ?? 1
-            if clicks >= 2 {
-                if let previous = expandedBeforeSingleTap {
-                    onRestoreExpanded?(previous)
-                    expandedBeforeSingleTap = nil
-                }
-                onBeginRename()
-            } else {
-                expandedBeforeSingleTap = isExpanded
-                onSelect()
-            }
+            onSelect()
         }
         .onHover { hovering in
             isHovered = hovering

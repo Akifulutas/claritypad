@@ -583,23 +583,6 @@ enum SidebarMenuFactory {
         var items: [SidebarMenuItem] = []
 
         if isBulkSelected && selectedCount > 1 {
-            if let onMoveSelectionToFolder {
-                let destinations = moveDestinationItems(
-                    folders: folders,
-                    excludedPlainFolderId: nil,
-                    linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
-                    onMove: onMoveSelectionToFolder
-                )
-                if !destinations.isEmpty {
-                    items.append(.submenu(
-                        id: "move-selection",
-                        title: l10n.moveNotesCountTo(selectedCount),
-                        systemImage: "folder",
-                        items: destinations
-                    ))
-                }
-            }
-
             if let onClearSelection {
                 items.append(.action(
                     id: "clear-selection",
@@ -629,29 +612,6 @@ enum SidebarMenuFactory {
             systemImage: "pencil",
             action: onBeginRename
         ))
-
-        let moveTargets = moveDestinationItems(
-            folders: folders,
-            excludedPlainFolderId: note.folderId,
-            linkedSubdirectoriesByFolderId: linkedSubdirectoriesByFolderId,
-            onMove: { targetFolderId, subdir in
-                if !subdir.isEmpty, let onMoveToSubfolder {
-                    onMoveToSubfolder(targetFolderId, subdir)
-                } else if let onMoveToSubfolder, targetFolderId == note.folderId {
-                    onMoveToSubfolder(targetFolderId, "")
-                } else {
-                    onMoveToFolder(targetFolderId)
-                }
-            }
-        )
-        if !moveTargets.isEmpty {
-            items.append(.submenu(
-                id: "move-to-folder",
-                title: l10n[.moveToFolder],
-                systemImage: "folder",
-                items: moveTargets
-            ))
-        }
 
         if note.isConflictLocalCopy, let onCompareConflict {
             items.append(.action(
@@ -719,54 +679,6 @@ enum SidebarMenuFactory {
         ))
 
         return SidebarMenuItem.normalized(items)
-    }
-
-    private static func moveDestinationItems(
-        folders: [LibraryFolder],
-        excludedPlainFolderId: String?,
-        linkedSubdirectoriesByFolderId: [String: [String]],
-        onMove: @escaping (String, String) -> Void
-    ) -> [SidebarMenuItem] {
-        var result: [SidebarMenuItem] = []
-
-        for target in folders {
-            let subdirs = (linkedSubdirectoriesByFolderId[target.id] ?? [])
-                .sorted { FolderListing.finderOrder($0, $1) }
-            if target.isLinkedFinderProject && !subdirs.isEmpty {
-                var subitems: [SidebarMenuItem] = [
-                    .action(
-                        id: "move-folder-root-\(target.id)",
-                        title: target.name,
-                        systemImage: "folder",
-                        action: { onMove(target.id, "") }
-                    ),
-                    .separator,
-                ]
-                for subdir in subdirs {
-                    subitems.append(.action(
-                        id: "move-subfolder-\(target.id)-\(subdir)",
-                        title: subdir,
-                        systemImage: "folder",
-                        action: { onMove(target.id, subdir) }
-                    ))
-                }
-                result.append(.submenu(
-                    id: "move-folder-\(target.id)",
-                    title: target.name,
-                    systemImage: "folder",
-                    items: subitems
-                ))
-            } else if target.id != excludedPlainFolderId {
-                result.append(.action(
-                    id: "move-folder-\(target.id)",
-                    title: target.name,
-                    systemImage: "folder",
-                    action: { onMove(target.id, "") }
-                ))
-            }
-        }
-
-        return result
     }
 }
 

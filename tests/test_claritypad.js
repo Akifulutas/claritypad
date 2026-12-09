@@ -7225,9 +7225,19 @@ function runAllTests(htmlFilePath) {
       createPdfI18nOk &&
       localNoteTopActs.includes("create-pdf") &&
       sharedNoteTopActs.includes("create-pdf") &&
+      !localNoteTopActs.includes("move-to") &&
+      !sharedNoteTopActs.includes("move-to") &&
       Boolean(localCreatePdfBtn && localCreatePdfBtn.innerHTML.includes("<svg") && localCreatePdfBtn.innerHTML.includes("Create PDF")) &&
       Boolean(sharedCreatePdfBtn && sharedCreatePdfBtn.innerHTML.includes("<svg") && sharedCreatePdfBtn.innerHTML.includes("Create PDF")) &&
       printedNoteId === pNoteZ.id;
+
+    // 4b. Double-clicking project/folder or note rows does NOT trigger inline rename (rename is menu-only)
+    const noDoubleClickRenameOk = (() => {
+      const fRow = parityVm.sb.createFolderRowElement(pFolderLocal.id);
+      const nRow = parityVm.sb.createNoteRowElement(pNoteZ.id);
+      return !(fRow._listeners && fRow._listeners.dblclick && fRow._listeners.dblclick.length > 0) &&
+        !(nRow._listeners && nRow._listeners.dblclick && nRow._listeners.dblclick.length > 0);
+    })();
 
     // 5. tree-note-row has non-nested div wrapper + hover ⋯ button (data-action="note-menu"), and BOTH ⋯ and right-click open openRowActionMenu
     const folderListEl = parityVm.sb.document.getElementById("folderList");
@@ -7318,9 +7328,9 @@ function runAllTests(htmlFilePath) {
       shareBackdrop.classList.contains("open") &&
       spAuthGate.runtime.shareDialogFolderId === gateFolder.id;
 
-    test("Web Polish & Parity: Visible menu dividers, Share dot/caret i18n preservation, + / Account menu icons, Create PDF, tree-note hover ⋯, instant folder toggle, footer Settings gear & sign-in-before-share gate",
-      menuSeparatorCssOk && shareI18nHtmlOk && shareDotSurvivesI18nOk && plusMenuAllIconsOk && acctMenuAllIconsOk && createPdfMenuOk && treeNoteNonNestedOk && treeNoteEllipsisOpensOk && treeNoteRightClickOpensOk && instantFolderToggleOk && footerSettingsOk && signedOutOpensAuthOnlyOk && afterSignInAutoOpensShareOk,
-      `sepCss=${menuSeparatorCssOk}, shareHtml=${shareI18nHtmlOk}, dotSurvives=${shareDotSurvivesI18nOk}, plusIcons=${plusMenuAllIconsOk}, acctIcons=${acctMenuAllIconsOk}, createPdf=${createPdfMenuOk}, treeRow=${treeNoteNonNestedOk}, treeEllipsis=${treeNoteEllipsisOpensOk}, treeCtx=${treeNoteRightClickOpensOk}, instantToggle=${instantFolderToggleOk}, footerGear=${footerSettingsOk}, authFirst=${signedOutOpensAuthOnlyOk}, autoShare=${afterSignInAutoOpensShareOk}`
+    test("Web Polish & Parity: Visible menu dividers, Share dot/caret i18n preservation, + / Account menu icons, Create PDF, no Move to Folder, no dblclick rename, tree-note hover ⋯, instant folder toggle, footer Settings gear & sign-in-before-share gate",
+      menuSeparatorCssOk && shareI18nHtmlOk && shareDotSurvivesI18nOk && plusMenuAllIconsOk && acctMenuAllIconsOk && createPdfMenuOk && noDoubleClickRenameOk && treeNoteNonNestedOk && treeNoteEllipsisOpensOk && treeNoteRightClickOpensOk && instantFolderToggleOk && footerSettingsOk && signedOutOpensAuthOnlyOk && afterSignInAutoOpensShareOk,
+      `sepCss=${menuSeparatorCssOk}, shareHtml=${shareI18nHtmlOk}, dotSurvives=${shareDotSurvivesI18nOk}, plusIcons=${plusMenuAllIconsOk}, acctIcons=${acctMenuAllIconsOk}, createPdf=${createPdfMenuOk}, noDblClick=${noDoubleClickRenameOk}, treeRow=${treeNoteNonNestedOk}, treeEllipsis=${treeNoteEllipsisOpensOk}, treeCtx=${treeNoteRightClickOpensOk}, instantToggle=${instantFolderToggleOk}, footerGear=${footerSettingsOk}, authFirst=${signedOutOpensAuthOnlyOk}, autoShare=${afterSignInAutoOpensShareOk}`
     );
 
     console.log(`\n======================================================`);
