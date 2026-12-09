@@ -28,7 +28,8 @@ Inspired by the familiar Apple Notes experience, it brings the same simplicity t
 
 - **Web** — Use ClarityPad directly in your browser, without installation.  
   [Open ClarityPad](https://akifulutas.github.io/claritypad)
-- **macOS** — A native SwiftUI application with direct Markdown file editing and Finder Quick Look integration (`macos/`).
+- **macOS** — A native SwiftUI application with direct Markdown file editing and Finder Quick Look integration (`macos/`).  
+  [Download for macOS (GitHub Releases)](https://github.com/Akifulutas/claritypad/releases/latest)
 
 ## Our Philosophy
 
